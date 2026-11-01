@@ -10,7 +10,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  padding: 20px;
+  padding: 16px;
   overflow-y: auto;
 }
 
@@ -18,7 +18,7 @@
   background: #f1f5f9;
   border-radius: 12px;
   width: 100%;
-  max-width: 900px;
+  max-width: 880px;
   display: flex;
   flex-direction: column;
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
@@ -27,7 +27,7 @@
 
 .contract-pdf-toolbar {
   background: #ffffff;
-  padding: 14px 24px;
+  padding: 12px 20px;
   border-top-left-radius: 12px;
   border-top-right-radius: 12px;
   border-bottom: 1px solid #e2e8f0;
@@ -48,7 +48,7 @@
 
 .contract-pdf-title-info h3 {
   margin: 0;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
   color: #0f172a;
 }
@@ -63,14 +63,14 @@
 .contract-pdf-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .contract-pdf-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 14px;
+  padding: 7px 13px;
   font-size: 13px;
   font-weight: 600;
   border-radius: 8px;
@@ -98,33 +98,84 @@
 }
 
 .contract-pdf-scroll-container {
-  padding: 30px 20px;
+  padding: 24px 16px;
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
   overflow-x: auto;
-  background: #64748b;
+  overflow-y: auto;
+  background: #334155;
+  width: 100%;
+  box-sizing: border-box;
 }
 
-/* Authentic A4 Paper styling */
+/* Multi-page container stack */
+.contract-pages-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  align-items: center;
+}
+
+/* Authentic A4 Paper styling with fixed geometry (ISO 210mm x 297mm @ 96DPI: 794px x 1123px) */
 .contract-a4-page {
   background: #ffffff;
-  width: 100%;
-  max-width: 794px; /* A4 width at 96 DPI */
-  min-height: 1123px; /* A4 height at 96 DPI */
-  padding: 48px 54px;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
+  width: 794px;
+  min-width: 794px;
+  max-width: 794px;
+  height: 1123px;
+  min-height: 1123px;
+  max-height: 1123px;
+  padding: 42px 48px 28px 48px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
   color: #1e293b;
   font-family: 'Times New Roman', Times, serif;
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 1.46;
   box-sizing: border-box;
   position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
+}
+
+.contract-page-body {
+  flex: 1;
+  overflow: hidden;
+}
+
+.contract-page-footer {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #cbd5e1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  color: #64748b;
+  font-style: italic;
+  font-family: Arial, sans-serif;
+}
+
+.contract-mini-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  color: #64748b;
+  border-bottom: 1px solid #cbd5e1;
+  padding-bottom: 6px;
+  margin-bottom: 14px;
+  font-style: italic;
+  font-family: Arial, sans-serif;
 }
 
 /* Legal Header */
 .contract-legal-header {
   text-align: center;
-  margin-bottom: 24px;
+  margin-bottom: 14px;
 }
 
 .national-motto-country {
@@ -145,83 +196,89 @@
   width: 160px;
   height: 1px;
   background: #334155;
-  margin: 0 auto 16px;
+  margin: 0 auto 10px;
 }
 
 .contract-document-title {
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 800;
   text-transform: uppercase;
   color: #0f172a;
-  margin: 16px 0 4px;
+  margin: 8px 0 4px;
 }
 
 .contract-document-code {
-  font-size: 13px;
+  font-size: 12px;
   font-style: italic;
   color: #475569;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 
 .contract-preamble {
   font-style: italic;
-  font-size: 13px;
-  margin-bottom: 16px;
-  text-align: justify;
+  font-size: 12.5px;
+  margin-bottom: 10px;
+  text-align: left;
 }
 
 /* Sections & Clauses */
 .contract-section {
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 
 .contract-section-heading {
   font-weight: 700;
-  font-size: 14px;
+  font-size: 13.5px;
   text-transform: uppercase;
   margin-bottom: 8px;
   color: #0f172a;
 }
 
+/* Parties layout: Using robust Flexbox instead of Grid to guarantee zero overlap */
 .contract-parties-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 20px;
-  margin-bottom: 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 12px;
 }
 
 .contract-party-box {
+  flex: 1;
+  width: calc(50% - 7px);
   background: #f8fafc;
   border: 1px solid #e2e8f0;
   border-radius: 6px;
-  padding: 12px 14px;
-  font-size: 13px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  box-sizing: border-box;
 }
 
 .contract-party-role {
   font-weight: 700;
   text-transform: uppercase;
-  font-size: 12px;
+  font-size: 11.5px;
   color: #167c5a;
-  margin-bottom: 6px;
+  margin-bottom: 5px;
 }
 
 .contract-party-box p {
-  margin: 4px 0;
+  margin: 3px 0;
+  line-height: 1.4;
+  word-break: break-word;
 }
 
 /* Table of financial details */
 .contract-table {
   width: 100%;
   border-collapse: collapse;
-  margin: 10px 0 16px;
-  font-size: 13px;
+  margin: 8px 0 12px;
+  font-size: 12.5px;
 }
 
 .contract-table th,
 .contract-table td {
   border: 1px solid #cbd5e1;
-  padding: 8px 12px;
+  padding: 7px 10px;
   text-align: left;
 }
 
@@ -232,38 +289,42 @@
 
 .contract-clause-item {
   margin-bottom: 8px;
-  text-align: justify;
+  text-align: left;
+  line-height: 1.45;
 }
 
 .contract-clause-title {
   font-weight: 700;
 }
 
-/* Digital Signature Stamps Box */
+/* Digital Signature Stamps Box: Using robust Flexbox */
 .contract-signatures-container {
-  margin-top: 30px;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 24px;
+  margin-top: 18px;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
   page-break-inside: avoid;
 }
 
 .contract-signature-column {
+  flex: 1;
+  width: calc(50% - 8px);
   text-align: center;
+  box-sizing: border-box;
 }
 
 .signature-role-title {
   font-weight: 700;
   text-transform: uppercase;
-  font-size: 13px;
-  margin-bottom: 4px;
+  font-size: 12.5px;
+  margin-bottom: 3px;
 }
 
 .signature-role-subtitle {
-  font-size: 12px;
+  font-size: 11.5px;
   font-style: italic;
   color: #64748b;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
 }
 
 /* Official VNPT SmartCA digital stamp seal */
@@ -271,13 +332,13 @@
   border: 2px solid #dc2626; /* Con dấu đỏ truyền thống pháp lý */
   border-radius: 8px;
   padding: 10px 12px;
-  background: rgba(254, 242, 242, 0.6);
+  background: #fff5f5;
   text-align: left;
   font-family: Arial, sans-serif;
   font-size: 11px;
   line-height: 1.4;
   position: relative;
-  box-shadow: 0 2px 8px rgba(220, 38, 38, 0.1);
+  box-sizing: border-box;
 }
 
 .vnpt-stamp-header {
@@ -286,7 +347,7 @@
   gap: 6px;
   color: #dc2626;
   font-weight: 800;
-  font-size: 12px;
+  font-size: 11.5px;
   border-bottom: 1px dashed #f87171;
   padding-bottom: 4px;
   margin-bottom: 6px;
@@ -295,13 +356,14 @@
 .vnpt-stamp-signer {
   font-weight: 700;
   color: #991b1b;
-  font-size: 12px;
+  font-size: 11.5px;
   margin-bottom: 2px;
 }
 
 .vnpt-stamp-detail {
   color: #4b5563;
-  margin: 1px 0;
+  margin: 2px 0;
+  word-break: break-all;
 }
 
 .vnpt-stamp-footer {
@@ -319,7 +381,7 @@
 .unsigned-stamp-placeholder {
   border: 2px dashed #cbd5e1;
   border-radius: 8px;
-  padding: 30px 15px;
+  padding: 24px 12px;
   color: #94a3b8;
   font-style: italic;
   font-size: 12px;
@@ -333,16 +395,21 @@
   }
 
   .contract-pdf-overlay {
-    position: static;
-    background: transparent;
-    padding: 0;
-    overflow: visible;
+    position: static !important;
+    background: transparent !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    display: block !important;
   }
 
   .contract-pdf-modal {
-    box-shadow: none;
-    background: transparent;
-    max-width: 100%;
+    box-shadow: none !important;
+    background: transparent !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: block !important;
   }
 
   .contract-pdf-toolbar {
@@ -350,26 +417,41 @@
   }
 
   .contract-pdf-scroll-container {
-    background: transparent;
-    padding: 0;
-    overflow: visible;
+    background: transparent !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    display: block !important;
   }
 
-  #contract-pdf-render-area,
-  #contract-pdf-render-area * {
-    visibility: visible;
+  .contract-pages-stack,
+  .contract-pages-stack * {
+    visibility: visible !important;
   }
 
-  #contract-pdf-render-area {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
-    max-width: 100%;
-    margin: 0;
-    padding: 15mm 20mm;
-    box-shadow: none;
-    border: none;
+  .contract-pages-stack {
+    display: block !important;
+    gap: 0 !important;
+  }
+
+  .contract-a4-page {
+    width: 210mm !important;
+    min-width: 210mm !important;
+    max-width: 210mm !important;
+    height: 297mm !important;
+    min-height: 297mm !important;
+    max-height: 297mm !important;
+    padding: 16mm 18mm 14mm 18mm !important;
+    margin: 0 auto !important;
+    box-shadow: none !important;
+    border: none !important;
+    page-break-after: always !important;
+    break-after: page !important;
+    box-sizing: border-box !important;
+  }
+
+  .contract-a4-page:last-child {
+    page-break-after: avoid !important;
+    break-after: avoid !important;
   }
 
   @page {
