@@ -111,4 +111,12 @@ public class NotificationDtos {
     public record UnreadCountResponse(
             long unreadCount
     ) {}
+
+    @Builder
+    public record NavBadgesResponse(
+            long unreadChatCount,
+            long newContractsCount,
+            long newInvoicesCount,
+            long totalUnreadCount
+    ) {}
 }

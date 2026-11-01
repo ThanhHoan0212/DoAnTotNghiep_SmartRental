@@ -16,9 +16,13 @@ public interface NotificationService {
 
     UnreadCountResponse getUnreadCount(String email);
 
+    NavBadgesResponse getNavBadges(String email);
+
     NotificationResponse markAsRead(UUID id, String email);
 
     void markAllAsRead(String email);
+
+    void markTypeAsRead(NotificationType type, String email);
 
     void deleteNotification(UUID id, String email);
 

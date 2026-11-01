@@ -63,4 +63,13 @@ export const notificationService = {
     const res = await api.post<number>('/notifications/admin/broadcast', payload);
     return res.data;
   },
+
+  async getNavBadges(): Promise<import('../types/notification').NavBadges> {
+    const res = await api.get<import('../types/notification').NavBadges>('/notifications/nav-badges');
+    return res.data;
+  },
+
+  async markTypeAsRead(type: NotificationType): Promise<void> {
+    await api.patch(`/notifications/read-by-type?type=${type}`);
+  },
 };

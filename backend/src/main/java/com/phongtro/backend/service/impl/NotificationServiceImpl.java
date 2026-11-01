@@ -184,6 +184,23 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public NavBadgesResponse getNavBadges(String email) {
+        User user = getUser(email);
+        long unreadChat = notificationRepository.countByRecipientIdAndTypeAndIsReadFalse(user.getId(), NotificationType.CHAT);
+        long newContracts = notificationRepository.countByRecipientIdAndTypeAndIsReadFalse(user.getId(), NotificationType.CONTRACT);
+        long newInvoices = notificationRepository.countByRecipientIdAndTypeAndIsReadFalse(user.getId(), NotificationType.INVOICE);
+        long totalUnread = notificationRepository.countByRecipientIdAndIsReadFalse(user.getId());
+
+        return NavBadgesResponse.builder()
+                .unreadChatCount(unreadChat)
+                .newContractsCount(newContracts)
+                .newInvoicesCount(newInvoices)
+                .totalUnreadCount(totalUnread)
+                .build();
+    }
+
+    @Override
     @Transactional
     public NotificationResponse markAsRead(UUID id, String email) {
         User user = getUser(email);
@@ -208,6 +225,13 @@ public class NotificationServiceImpl implements NotificationService {
     public void markAllAsRead(String email) {
         User user = getUser(email);
         notificationRepository.markAllAsReadByRecipientId(user.getId());
+    }
+
+    @Override
+    @Transactional
+    public void markTypeAsRead(NotificationType type, String email) {
+        User user = getUser(email);
+        notificationRepository.markAllAsReadByRecipientIdAndType(user.getId(), type);
     }
 
     @Override

@@ -49,6 +49,9 @@ class ContractServiceTest {
     @Mock
     private ContractMapper contractMapper;
 
+    @Mock
+    private NotificationService notificationService;
+
     @InjectMocks
     private ContractServiceImpl contractService;
 

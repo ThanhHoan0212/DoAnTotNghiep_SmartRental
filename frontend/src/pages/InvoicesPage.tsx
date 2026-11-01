@@ -15,12 +15,19 @@ import { useAuth } from '../context/AuthContext';
 import type { InvoiceSummary, InvoiceDetail, InvoiceStatus } from '../types/invoice';
 import { InvoiceDetailModal } from '../components/InvoiceDetailModal';
 import { CreateInvoiceModal } from '../components/CreateInvoiceModal';
+import { notificationService } from '../services/notificationService';
 import './InvoicesPage.css';
 
 export const InvoicesPage: React.FC = () => {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialContractId = searchParams.get('contractId') || '';
+
+  useEffect(() => {
+    notificationService.markTypeAsRead('INVOICE').then(() => {
+      window.dispatchEvent(new Event('smartrental:notifications-updated'));
+    }).catch(() => {});
+  }, []);
 
   const [invoices, setInvoices] = useState<InvoiceSummary[]>([]);
   const [contracts, setContracts] = useState<Contract[]>([]);

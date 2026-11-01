@@ -5,6 +5,9 @@ import com.phongtro.backend.entity.*;
 import com.phongtro.backend.exception.*;
 import com.phongtro.backend.repository.*;
 import lombok.RequiredArgsConstructor;
+import com.phongtro.backend.dto.notification.NotificationDtos.SendNotificationCommand;
+import com.phongtro.backend.entity.NotificationPriority;
+import com.phongtro.backend.entity.NotificationType;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,6 +21,7 @@ public class ChatService {
     private final RoomRepository rooms;
     private final UserRepository users;
     private final ChatImageRepository images;
+    private final NotificationService notificationService;
 
     private ChatMessage editableMessage(UUID id, UUID messageId, User user) {
         participant(id, user);
@@ -96,6 +100,7 @@ public class ChatService {
         m.setContent(caption == null || caption.isBlank() ? "🎬 Video" : caption.strip()); m.setSentAt(Instant.now()); m.setHasVideo(true);
         c.setUpdatedAt(m.getSentAt()); conversations.save(c); messages.saveAndFlush(m);
         ChatImage media = new ChatImage(); media.setMessageId(m.getId()); media.setContentType("video/mp4"); media.setData(bytes); images.save(media);
+        notifyChatMessage(c, sender, m.getContent());
         return messageView(m);
     }
 
@@ -154,6 +159,7 @@ public class ChatService {
         ChatImage image = new ChatImage();
         image.setMessageId(m.getId()); image.setContentType(contentType); image.setData(data);
         images.save(image);
+        notifyChatMessage(c, sender, m.getContent());
         return messageView(m);
     }
 
@@ -234,7 +240,32 @@ public class ChatService {
         m.setConversation(c); m.setSender(sender); m.setContent(content.strip()); m.setSentAt(Instant.now());
         c.setUpdatedAt(m.getSentAt());
         conversations.save(c);
-        return messageView(messages.save(m));
+        ChatMessage saved = messages.save(m);
+        notifyChatMessage(c, sender, m.getContent());
+        return messageView(saved);
+    }
+
+    private void notifyChatMessage(ChatConversation c, User sender, String preview) {
+        try {
+            User recipient = sender.getId().equals(c.getTenant().getId()) ? c.getLandlord() : c.getTenant();
+            String snippet = preview != null ? preview.strip() : "";
+            if (snippet.length() > 80) snippet = snippet.substring(0, 77) + "...";
+            notificationService.sendNotification(
+                    SendNotificationCommand.builder()
+                            .recipientId(recipient.getId())
+                            .senderId(sender.getId())
+                            .title("Tin nhắn mới từ " + sender.getFullName())
+                            .content(snippet)
+                            .type(NotificationType.CHAT)
+                            .targetType("CHAT_CONVERSATION")
+                            .targetId(c.getId().toString())
+                            .actionUrl("/chat?conversation=" + c.getId())
+                            .priority(NotificationPriority.NORMAL)
+                            .build()
+            );
+        } catch (Exception ex) {
+            // Do not block chat delivery if notification dispatch fails
+        }
     }
 
     private Message messageView(ChatMessage m) {

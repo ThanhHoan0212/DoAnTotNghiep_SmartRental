@@ -17,6 +17,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
+import com.phongtro.backend.dto.notification.NotificationDtos.SendNotificationCommand;
+import com.phongtro.backend.entity.NotificationPriority;
+import com.phongtro.backend.entity.NotificationType;
+import com.phongtro.backend.service.NotificationService;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -35,6 +39,7 @@ public class SmartCaServiceImpl implements SmartCaService {
     private final UserRepository userRepository;
     private final VnptSmartCaClient vnptSmartCaClient;
     private final ContractMapper contractMapper;
+    private final NotificationService notificationService;
 
     @Override
     @Transactional
@@ -259,6 +264,21 @@ public class SmartCaServiceImpl implements SmartCaService {
 
             log.info("Both parties signed contract [{}]. Contract is now ACTIVE and room [{}] is RENTED",
                     contract.getId(), room.getId());
+
+            String activeMsg = "Hợp đồng thuê phòng \"" + contract.getRoom().getTitle() + "\" (Mã: " + contract.getContractCode() + ") đã được hai bên ký số điện tử VNPT SmartCA và chính thức có hiệu lực!";
+            sendSmartCaNotification(contract.getTenant().getId(), null, "Hợp đồng chính thức có hiệu lực", activeMsg, contract.getId().toString(), NotificationPriority.HIGH);
+            sendSmartCaNotification(contract.getLandlord().getId(), null, "Hợp đồng chính thức có hiệu lực", activeMsg, contract.getId().toString(), NotificationPriority.HIGH);
+        } else {
+            User other = isTenant ? contract.getLandlord() : contract.getTenant();
+            String roleStr = isTenant ? "Khách thuê " + user.getFullName() : "Chủ nhà " + user.getFullName();
+            sendSmartCaNotification(
+                    other.getId(),
+                    user.getId(),
+                    roleStr + " đã ký số hợp đồng",
+                    roleStr + " đã hoàn tất ký số điện tử VNPT SmartCA cho hợp đồng \"" + contract.getContractCode() + "\". Vui lòng thực hiện ký số để hoàn tất.",
+                    contract.getId().toString(),
+                    NotificationPriority.HIGH
+            );
         }
 
         Contract savedContract = contractRepository.save(contract);
@@ -328,5 +348,25 @@ public class SmartCaServiceImpl implements SmartCaService {
     private boolean hasOpenClosure(Contract contract) {
         return contract.getClosureRequests() != null && contract.getClosureRequests().stream().anyMatch(r ->
                 r.getStatus() == ContractClosure.Status.PENDING || r.getStatus() == ContractClosure.Status.ACCEPTED);
+    }
+
+    private void sendSmartCaNotification(UUID recipientId, UUID senderId, String title, String content, String contractId, NotificationPriority priority) {
+        try {
+            notificationService.sendNotification(
+                    SendNotificationCommand.builder()
+                            .recipientId(recipientId)
+                            .senderId(senderId)
+                            .title(title)
+                            .content(content)
+                            .type(NotificationType.CONTRACT)
+                            .targetType("CONTRACT")
+                            .targetId(contractId)
+                            .actionUrl("/contracts")
+                            .priority(priority != null ? priority : NotificationPriority.NORMAL)
+                            .build()
+            );
+        } catch (Exception ex) {
+            log.warn("Failed to dispatch SmartCA notification: {}", ex.getMessage());
+        }
     }
 }

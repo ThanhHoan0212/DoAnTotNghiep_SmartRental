@@ -46,6 +46,14 @@ public class NotificationController {
         ));
     }
 
+    @Operation(summary = "Lấy số lượng huy hiệu điều hướng (tin nhắn chưa đọc, hợp đồng mới, hóa đơn mới)")
+    @GetMapping("/nav-badges")
+    public ResponseEntity<ApiResponse<NavBadgesResponse>> getNavBadges(Authentication auth) {
+        return ResponseEntity.ok(ApiResponse.success(
+                notificationService.getNavBadges(auth.getName())
+        ));
+    }
+
     @Operation(summary = "Đánh dấu 1 thông báo là đã đọc")
     @PutMapping("/{id}/read")
     public ResponseEntity<ApiResponse<NotificationResponse>> markAsRead(
@@ -61,6 +69,15 @@ public class NotificationController {
     public ResponseEntity<ApiResponse<String>> markAllAsRead(Authentication auth) {
         notificationService.markAllAsRead(auth.getName());
         return ResponseEntity.ok(ApiResponse.success("Đã đánh dấu tất cả thông báo là đã đọc."));
+    }
+
+    @Operation(summary = "Đánh dấu tất cả thông báo thuộc một loại là đã đọc (CHAT, CONTRACT, INVOICE,...)")
+    @PatchMapping("/read-by-type")
+    public ResponseEntity<ApiResponse<String>> markTypeAsRead(
+            @RequestParam NotificationType type,
+            Authentication auth) {
+        notificationService.markTypeAsRead(type, auth.getName());
+        return ResponseEntity.ok(ApiResponse.success("Đã đánh dấu đã đọc tất cả thông báo loại " + type));
     }
 
     @Operation(summary = "Xóa một thông báo")

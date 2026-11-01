@@ -24,6 +24,7 @@ import ContractDisputeModal from '../components/ContractDisputeModal';
 import type { Contract, ContractStatus } from '../types/contract';
 import ContractSupportPanel from '../components/ContractSupportPanel';
 import { Modal } from '../components/AdminShared';
+import { notificationService } from '../services/notificationService';
 import './ContractsPage.css';
 
 export default function ContractsPage() {
@@ -32,6 +33,12 @@ export default function ContractsPage() {
   const requestedContractId = searchParams.get('contractId');
   const [supportTarget, setSupportTarget] = useState<Contract | null>(null);
   const [supportBusy, setSupportBusy] = useState(false);
+
+  useEffect(() => {
+    notificationService.markTypeAsRead('CONTRACT').then(() => {
+      window.dispatchEvent(new Event('smartrental:notifications-updated'));
+    }).catch(() => {});
+  }, []);
 
   // Active Tab: 'tenant' (Hợp đồng thuê của tôi) hoặc 'landlord' (Quản lý khách thuê)
   const isLandlordOrAdmin = user?.role === 'LANDLORD' || user?.role === 'ADMIN';

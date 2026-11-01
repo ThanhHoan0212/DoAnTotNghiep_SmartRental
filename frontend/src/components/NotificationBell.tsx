@@ -55,8 +55,16 @@ export const NotificationBell: React.FC = () => {
   useEffect(() => {
     fetchUnreadCount();
     const interval = setInterval(fetchUnreadCount, 30000);
-    return () => clearInterval(interval);
-  }, []);
+    const handleSync = () => {
+      fetchUnreadCount();
+      if (isOpen) fetchDropdownNotifications();
+    };
+    window.addEventListener('smartrental:notifications-updated', handleSync);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('smartrental:notifications-updated', handleSync);
+    };
+  }, [isOpen]);
 
   useEffect(() => {
     if (isOpen) {
@@ -85,6 +93,7 @@ export const NotificationBell: React.FC = () => {
       await notificationService.markAllAsRead();
       setUnreadCount(0);
       setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      window.dispatchEvent(new Event('smartrental:notifications-updated'));
     } catch (err: any) {
       alert(err.message || 'Không thể đánh dấu đã đọc.');
     }
@@ -98,6 +107,7 @@ export const NotificationBell: React.FC = () => {
         setNotifications((prev) =>
           prev.map((n) => (n.id === notif.id ? { ...n, isRead: true } : n))
         );
+        window.dispatchEvent(new Event('smartrental:notifications-updated'));
       }
     } catch {
       // ignore

@@ -68,3 +68,10 @@ export interface BroadcastPayload {
   sendEmail?: boolean;
   sendSms?: boolean;
 }
+
+export interface NavBadges {
+  unreadChatCount: number;
+  newContractsCount: number;
+  newInvoicesCount: number;
+  totalUnreadCount: number;
+}

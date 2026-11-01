@@ -26,9 +26,15 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
 
     long countByRecipientIdAndIsReadFalse(UUID recipientId);
 
+    long countByRecipientIdAndTypeAndIsReadFalse(UUID recipientId, NotificationType type);
+
     @Modifying
     @Query("UPDATE Notification n SET n.isRead = true, n.readAt = CURRENT_TIMESTAMP WHERE n.recipient.id = :recipientId AND n.isRead = false")
     void markAllAsReadByRecipientId(@Param("recipientId") UUID recipientId);
+
+    @Modifying
+    @Query("UPDATE Notification n SET n.isRead = true, n.readAt = CURRENT_TIMESTAMP WHERE n.recipient.id = :recipientId AND n.type = :type AND n.isRead = false")
+    void markAllAsReadByRecipientIdAndType(@Param("recipientId") UUID recipientId, @Param("type") NotificationType type);
 
     @Modifying
     @Query("DELETE FROM Notification n WHERE n.recipient.id = :recipientId AND n.isRead = true")

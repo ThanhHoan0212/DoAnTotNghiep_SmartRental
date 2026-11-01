@@ -200,4 +200,32 @@ class NotificationServiceTest {
         assertEquals(2, count);
         verify(notificationRepository, atLeast(2)).save(any(Notification.class));
     }
+
+    @Test
+    @DisplayName("Lấy số lượng nav badges cho các danh mục")
+    void testGetNavBadges_Success() {
+        when(userRepository.findByEmail(recipient.getEmail())).thenReturn(Optional.of(recipient));
+        when(notificationRepository.countByRecipientIdAndTypeAndIsReadFalse(recipient.getId(), NotificationType.CHAT)).thenReturn(3L);
+        when(notificationRepository.countByRecipientIdAndTypeAndIsReadFalse(recipient.getId(), NotificationType.CONTRACT)).thenReturn(2L);
+        when(notificationRepository.countByRecipientIdAndTypeAndIsReadFalse(recipient.getId(), NotificationType.INVOICE)).thenReturn(1L);
+        when(notificationRepository.countByRecipientIdAndIsReadFalse(recipient.getId())).thenReturn(6L);
+
+        NavBadgesResponse badges = notificationService.getNavBadges(recipient.getEmail());
+
+        assertNotNull(badges);
+        assertEquals(3L, badges.unreadChatCount());
+        assertEquals(2L, badges.newContractsCount());
+        assertEquals(1L, badges.newInvoicesCount());
+        assertEquals(6L, badges.totalUnreadCount());
+    }
+
+    @Test
+    @DisplayName("Đánh dấu tất cả thông báo của một loại là đã đọc")
+    void testMarkTypeAsRead_Success() {
+        when(userRepository.findByEmail(recipient.getEmail())).thenReturn(Optional.of(recipient));
+
+        notificationService.markTypeAsRead(NotificationType.CONTRACT, recipient.getEmail());
+
+        verify(notificationRepository).markAllAsReadByRecipientIdAndType(recipient.getId(), NotificationType.CONTRACT);
+    }
 }
