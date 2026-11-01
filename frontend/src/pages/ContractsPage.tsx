@@ -11,6 +11,7 @@ import {
   ExternalLink,
   ShieldCheck,
   Building,
+  Scale,
 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -18,6 +19,7 @@ import { contractService } from '../services/contractService';
 import ContractClosurePanel from '../components/ContractClosurePanel';
 import SmartCaSignModal from '../components/SmartCaSignModal';
 import ContractPdfModal from '../components/ContractPdfModal';
+import ContractDisputeModal from '../components/ContractDisputeModal';
 import type { Contract, ContractStatus } from '../types/contract';
 import ContractSupportPanel from '../components/ContractSupportPanel';
 import { Modal } from '../components/AdminShared';
@@ -101,6 +103,7 @@ export default function ContractsPage() {
 
   const filteredContracts = contracts;
   const [closureTarget, setClosureTarget] = useState<Contract | null>(null);
+  const [disputeTarget, setDisputeTarget] = useState<Contract | null>(null);
 
   useEffect(() => {
     if (!requestedContractId) return;
@@ -626,6 +629,21 @@ export default function ContractsPage() {
                         {contract.closureRequests?.some(r => r.status === 'PENDING' || r.status === 'ACCEPTED') ? 'Xem yêu cầu hủy / chấm dứt' : contract.status === 'ACTIVE' ? 'Yêu cầu chấm dứt hợp đồng' : 'Yêu cầu hủy sau đặt cọc'}
                       </button>
                     )}
+
+                    {/* Chức năng riêng: TRANH CHẤP HỢP ĐỒNG (Req 2, 4, 6, 7, 8, 10) */}
+                    {(user?.id === contract.tenantId || user?.id === contract.landlordId || user?.role === 'ADMIN') && (
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        style={{ padding: '6px 14px', borderColor: '#0284c7', color: '#0284c7', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                        onClick={() => setDisputeTarget(contract)}
+                        disabled={isProcessingAction}
+                        title="Quản lý và giải quyết tranh chấp hợp đồng"
+                      >
+                        <Scale size={15} />
+                        Tranh chấp hợp đồng
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -683,6 +701,13 @@ export default function ContractsPage() {
           <ContractPdfModal
             contract={pdfTarget}
             onClose={() => setPdfTarget(null)}
+          />
+        )}
+        {disputeTarget && (
+          <ContractDisputeModal
+            contract={disputeTarget}
+            onClose={() => setDisputeTarget(null)}
+            onUpdated={() => loadContracts(true)}
           />
         )}
         {/* Modal nhập lý do Từ chối / Hủy / Thanh lý */}
