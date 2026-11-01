@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import { Building2, ChevronDown, ShieldCheck } from "lucide-react";
+import { NotificationBell } from "./NotificationBell";
 
 export default function Header() {
   const { user, isAuthenticated, logout } = useAuth();
@@ -77,6 +78,8 @@ export default function Header() {
             </Link>
           )}
 
+          {isAuthenticated && <NotificationBell />}
+
           {isAuthenticated && user ? (
             <div className="user-menu" ref={dropdownRef} style={{ position: "relative" }}>
               <button type="button" className="header-account" onClick={() => setDropdownOpen(!dropdownOpen)}
@@ -118,6 +121,23 @@ export default function Header() {
                   </div>
 
                   {user.role === 'ADMIN' && <Link to="/admin" onClick={() => setDropdownOpen(false)} style={{ display: 'block', padding: '12px 16px', fontWeight: 700, color: '#167c5a' }}>Trung tâm quản trị</Link>}
+                  
+                  <Link
+                    to="/notifications"
+                    onClick={() => setDropdownOpen(false)}
+                    style={{
+                      display: "block",
+                      padding: "10px 16px",
+                      fontSize: "14px",
+                      color: "#1b2430",
+                      transition: "background 0.2s",
+                    }}
+                    onMouseEnter={(e) => (e.currentTarget.style.background = "#f8fafc")}
+                    onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                  >
+                    🔔 Trung tâm thông báo
+                  </Link>
+
                   <Link
                     to="/profile"
                     onClick={() => setDropdownOpen(false)}

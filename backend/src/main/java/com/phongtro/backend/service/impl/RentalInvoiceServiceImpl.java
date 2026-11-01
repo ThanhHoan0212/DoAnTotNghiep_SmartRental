@@ -29,6 +29,11 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
+import com.phongtro.backend.service.NotificationService;
+import com.phongtro.backend.dto.notification.NotificationDtos.SendNotificationCommand;
+import com.phongtro.backend.entity.NotificationPriority;
+import com.phongtro.backend.entity.NotificationType;
+
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -39,6 +44,7 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
     private final ContractRepository contractRepository;
     private final UserRepository userRepository;
     private final VnpayProperties vnpayProperties;
+    private final NotificationService notificationService;
 
     private static final ZoneId ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final DateTimeFormatter VNPAY_DATE_FORMAT =
@@ -171,6 +177,14 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
         RentalInvoice saved = invoiceRepository.save(invoice);
         log.info("Đã tạo hóa đơn {} (Kỳ {}/{}) cho hợp đồng {}", saved.getInvoiceCode(), saved.getBillingMonth(), saved.getBillingYear(), contract.getContractCode());
 
+        if (saved.getStatus() == InvoiceStatus.ISSUED) {
+            sendInvoiceNotification(saved,
+                    String.format("Hóa đơn tiền trọ Kỳ %02d/%d", saved.getBillingMonth(), saved.getBillingYear()),
+                    String.format("Chủ nhà đã phát hành hóa đơn %s cho phòng \"%s\". Tổng tiền: %,.0f VNĐ.",
+                            saved.getInvoiceCode(), contract.getRoom().getTitle(), saved.getTotalAmount()),
+                    NotificationType.INVOICE);
+        }
+
         return toDetailResponse(saved);
     }
 
@@ -278,6 +292,14 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
         invoice.setStatus(InvoiceStatus.ISSUED);
         RentalInvoice saved = invoiceRepository.save(invoice);
         log.info("Phát hành hóa đơn {}", saved.getInvoiceCode());
+
+        sendInvoiceNotification(saved,
+                String.format("Hóa đơn tiền trọ Kỳ %02d/%d", saved.getBillingMonth(), saved.getBillingYear()),
+                String.format("Chủ nhà đã phát hành hóa đơn %s cho phòng \"%s\". Tổng tiền: %,.0f VNĐ. Hạn nộp: %s.",
+                        saved.getInvoiceCode(), saved.getRoom().getTitle(), saved.getTotalAmount(),
+                        saved.getDueDate() != null ? saved.getDueDate() : "Theo quy định"),
+                NotificationType.INVOICE);
+
         return toDetailResponse(saved);
     }
 
@@ -298,6 +320,14 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
         }
         RentalInvoice saved = invoiceRepository.save(invoice);
         log.info("Hủy hóa đơn {}", saved.getInvoiceCode());
+
+        sendInvoiceNotification(saved,
+                "Hóa đơn tiền trọ đã bị hủy",
+                String.format("Hóa đơn %s (Kỳ %02d/%d) đã bị chủ nhà hủy. Lý do: %s.",
+                        saved.getInvoiceCode(), saved.getBillingMonth(), saved.getBillingYear(),
+                        reason != null && !reason.isBlank() ? reason : "Không có lý do"),
+                NotificationType.INVOICE);
+
         return toDetailResponse(saved);
     }
 
@@ -326,6 +356,13 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
 
         RentalInvoice saved = invoiceRepository.save(invoice);
         log.info("Chủ nhà đã xác nhận thanh toán tiền mặt/chuyển khoản cho hóa đơn {}: {} VNĐ", saved.getInvoiceCode(), paidAmt);
+
+        sendInvoiceNotification(saved,
+                "Xác nhận thanh toán tiền trọ thành công",
+                String.format("Chủ nhà đã xác nhận thanh toán %,.0f VNĐ cho hóa đơn %s qua hình thức %s.",
+                        paidAmt, saved.getInvoiceCode(), saved.getPaymentMethod().getDisplayName()),
+                NotificationType.PAYMENT);
+
         return toDetailResponse(saved);
     }
 
@@ -518,6 +555,13 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
 
         RentalInvoice saved = invoiceRepository.save(invoice);
         log.info("Đã xác nhận thanh toán VNPAY Sandbox cho hóa đơn {}", saved.getInvoiceCode());
+
+        sendInvoiceNotification(saved,
+                "Thanh toán VNPAY thành công",
+                String.format("Hóa đơn %s đã được thanh toán thành công qua VNPAY với số tiền %,.0f VNĐ.",
+                        saved.getInvoiceCode(), saved.getPaidAmount()),
+                NotificationType.PAYMENT);
+
         return toDetailResponse(saved);
     }
 
@@ -728,5 +772,24 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
                 .createdAt(i.getCreatedAt())
                 .updatedAt(i.getUpdatedAt())
                 .build();
+    }
+
+    private void sendInvoiceNotification(RentalInvoice invoice, String title, String content, NotificationType type) {
+        try {
+            if (invoice.getTenant() == null) return;
+            notificationService.sendNotification(SendNotificationCommand.builder()
+                    .recipientId(invoice.getTenant().getId())
+                    .senderId(invoice.getLandlord() != null ? invoice.getLandlord().getId() : null)
+                    .title(title)
+                    .content(content)
+                    .type(type)
+                    .targetType("INVOICE")
+                    .targetId(invoice.getId().toString())
+                    .actionUrl("/invoices?contractId=" + (invoice.getContract() != null ? invoice.getContract().getId() : ""))
+                    .priority(NotificationPriority.HIGH)
+                    .build());
+        } catch (Exception e) {
+            log.error("Lỗi khi bắn thông báo đa kênh cho hóa đơn {}: {}", invoice.getInvoiceCode(), e.getMessage());
+        }
     }
 }

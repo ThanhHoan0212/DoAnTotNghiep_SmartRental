@@ -49,6 +49,9 @@ class RentalInvoiceServiceTest {
     @Mock
     private VnpayProperties vnpayProperties;
 
+    @Mock
+    private NotificationService notificationService;
+
     @InjectMocks
     private RentalInvoiceServiceImpl invoiceService;
 
