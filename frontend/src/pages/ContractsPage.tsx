@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Building,
   Scale,
+  Receipt,
 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -643,6 +644,19 @@ export default function ContractsPage() {
                         <Scale size={15} />
                         Tranh chấp hợp đồng
                       </button>
+                    )}
+
+                    {/* Chức năng: HÓA ĐƠN TIỀN TRỌ HÀNG THÁNG */}
+                    {contract.status === 'ACTIVE' && (user?.id === contract.tenantId || user?.id === contract.landlordId || user?.role === 'ADMIN') && (
+                      <Link
+                        to="/invoices"
+                        className="btn btn-outline"
+                        style={{ padding: '6px 14px', borderColor: '#16a34a', color: '#16a34a', display: 'inline-flex', alignItems: 'center', gap: '4px', textDecoration: 'none' }}
+                        title="Quản lý hóa đơn tiền phòng và điện nước hàng tháng"
+                      >
+                        <Receipt size={15} />
+                        Hóa đơn tiền trọ
+                      </Link>
                     )}
                   </div>
                 </div>

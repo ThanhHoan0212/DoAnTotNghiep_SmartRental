@@ -57,6 +57,7 @@ export default function Header() {
           {user?.role === 'ADMIN' && <NavLink to="/admin">Quản trị</NavLink>}
           <NavLink to="/favorites">Yêu thích</NavLink>
           {isAuthenticated && <NavLink to="/contracts">Hợp đồng</NavLink>}
+          {isAuthenticated && <NavLink to="/invoices">Hóa đơn</NavLink>}
           {isAuthenticated && <NavLink to="/chat">Tin nhắn</NavLink>}
         </nav>
 
