@@ -54,6 +54,10 @@ export interface Contract {
   roomTitle?: string;
   roomAddress?: string;
   roomDistrict?: string;
+  roomWard?: string;
+  roomCity?: string;
+  roomArea?: number;
+  roomAmenities?: string[];
   primaryImageUrl?: string;
   room?: ContractRoomSummary;
 
@@ -62,6 +66,9 @@ export interface Contract {
   tenantName?: string;
   tenantEmail?: string;
   tenantPhone?: string;
+  tenantIdCardNumber?: string;
+  tenantIdCardAddress?: string;
+  tenantIdCardIssueDate?: string;
   tenant?: ContractUserSummary;
 
   // Landlord fields
@@ -69,6 +76,9 @@ export interface Contract {
   landlordName?: string;
   landlordEmail?: string;
   landlordPhone?: string;
+  landlordIdCardNumber?: string;
+  landlordIdCardAddress?: string;
+  landlordIdCardIssueDate?: string;
   landlord?: ContractUserSummary;
 
   // Duration & Finance

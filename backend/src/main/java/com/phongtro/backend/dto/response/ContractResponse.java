@@ -61,6 +61,18 @@ public class ContractResponse {
     @Schema(description = "Ảnh đại diện phòng trọ")
     private String primaryImageUrl;
 
+    @Schema(description = "Diện tích phòng (m2)", example = "25.0")
+    private Double roomArea;
+
+    @Schema(description = "Phường / Xã", example = "Phường 25")
+    private String roomWard;
+
+    @Schema(description = "Tỉnh / Thành phố", example = "Hồ Chí Minh")
+    private String roomCity;
+
+    @Schema(description = "Danh sách tiện ích phòng trọ bàn giao")
+    private java.util.List<String> roomAmenities;
+
     // Tenant info
     @Schema(description = "ID người thuê")
     private UUID tenantId;
@@ -74,6 +86,15 @@ public class ContractResponse {
     @Schema(description = "Số điện thoại người thuê")
     private String tenantPhone;
 
+    @Schema(description = "Số CCCD/Hộ chiếu người thuê")
+    private String tenantIdCardNumber;
+
+    @Schema(description = "Nơi thường trú/Địa chỉ người thuê")
+    private String tenantIdCardAddress;
+
+    @Schema(description = "Ngày cấp CCCD người thuê")
+    private String tenantIdCardIssueDate;
+
     // Landlord info
     @Schema(description = "ID chủ nhà")
     private UUID landlordId;
@@ -86,6 +107,15 @@ public class ContractResponse {
 
     @Schema(description = "Số điện thoại chủ nhà")
     private String landlordPhone;
+
+    @Schema(description = "Số CCCD/Hộ chiếu chủ nhà")
+    private String landlordIdCardNumber;
+
+    @Schema(description = "Nơi thường trú/Địa chỉ chủ nhà")
+    private String landlordIdCardAddress;
+
+    @Schema(description = "Ngày cấp CCCD chủ nhà")
+    private String landlordIdCardIssueDate;
 
     // Terms and prices
     @Schema(description = "Ngày bắt đầu thuê", example = "2026-10-01")
