@@ -155,19 +155,45 @@ public class RentalInvoiceController {
         ));
     }
 
-    // 12. Xác nhận thanh toán Sandbox cho hóa đơn
+    // 12. Xác nhận thanh toán Sandbox cho hóa đơn theo ID
     @PostMapping("/invoices/{id}/vnpay/sandbox-confirm")
     public ResponseEntity<ApiResponse<InvoiceDetailResponse>> confirmVnpayPaymentSandbox(
             @PathVariable UUID id,
             @RequestBody(required = false) Map<String, String> body,
             Authentication auth) {
         String reference = body != null ? body.get("paymentReference") : null;
-        if (reference == null || reference.isBlank()) {
-            InvoiceDetailResponse invoice = invoiceService.getInvoiceDetail(id, auth.getName());
-            reference = invoice.paymentReference();
-        }
+        return ResponseEntity.ok(ApiResponse.success(
+                invoiceService.confirmVnpayPaymentSandbox(id, reference, auth.getName())
+        ));
+    }
+
+    // 12b. Xác nhận thanh toán Sandbox theo mã tham chiếu
+    @PostMapping("/invoices/vnpay/sandbox-confirm-ref/{reference}")
+    public ResponseEntity<ApiResponse<InvoiceDetailResponse>> confirmVnpayPaymentSandboxByReference(
+            @PathVariable String reference,
+            Authentication auth) {
         return ResponseEntity.ok(ApiResponse.success(
                 invoiceService.confirmVnpayPaymentSandbox(reference, auth.getName())
+        ));
+    }
+
+    // 12c. Xử lý kết quả trả về từ VNPAY cho hóa đơn
+    @PostMapping("/invoices/vnpay/return")
+    public ResponseEntity<ApiResponse<InvoiceDetailResponse>> processVnpayReturn(
+            @RequestBody Map<String, String> fields,
+            Authentication auth) {
+        return ResponseEntity.ok(ApiResponse.success(
+                invoiceService.processVnpayReturn(fields, auth.getName())
+        ));
+    }
+
+    // 12d. Tra cứu trạng thái hóa đơn theo mã tham chiếu VNPAY
+    @GetMapping("/invoices/vnpay/status/{reference}")
+    public ResponseEntity<ApiResponse<InvoiceDetailResponse>> getInvoiceStatusByReference(
+            @PathVariable String reference,
+            Authentication auth) {
+        return ResponseEntity.ok(ApiResponse.success(
+                invoiceService.getInvoiceByPaymentReference(reference, auth.getName())
         ));
     }
 

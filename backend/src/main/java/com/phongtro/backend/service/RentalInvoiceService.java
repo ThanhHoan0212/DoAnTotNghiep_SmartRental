@@ -34,6 +34,12 @@ public interface RentalInvoiceService {
 
     InvoiceDetailResponse confirmVnpayPaymentSandbox(String reference, String email);
 
+    InvoiceDetailResponse confirmVnpayPaymentSandbox(UUID invoiceId, String reference, String email);
+
+    InvoiceDetailResponse processVnpayReturn(java.util.Map<String, String> fields, String email);
+
+    InvoiceDetailResponse getInvoiceByPaymentReference(String reference, String email);
+
     InvoiceAttachmentResponse uploadAttachment(UUID id, String attachmentType, MultipartFile file, String email);
 
     byte[] downloadAttachment(UUID id, UUID attachmentId, String email);

@@ -130,3 +130,37 @@ export interface CreateClosureRequest {
   refundAmount: number;
   settlementNote: string;
 }
+
+export interface ContractActivityLog {
+  id: string;
+  contractId: string;
+  actorId?: string;
+  actorName: string;
+  actorRole: string;
+  actionType: string;
+  title: string;
+  description?: string;
+  metadataJson?: string;
+  createdAt: string;
+}
+
+export interface ContractFinancialSummary {
+  contractId: string;
+  contractCode: string;
+  monthlyRent: number;
+  depositAmount: number;
+  depositStatus: string;
+  depositPaidAt?: string;
+  paymentReference?: string;
+  totalInvoicesCount: number;
+  paidInvoicesCount: number;
+  unpaidInvoicesCount: number;
+  totalInvoiceAmount: number;
+  totalPaidInvoiceAmount: number;
+  totalRemainingInvoiceAmount: number;
+  totalPayable: number;
+  totalPaid: number;
+  totalDebt: number;
+  nextPaymentDueDate?: string;
+  invoices: any[];
+}

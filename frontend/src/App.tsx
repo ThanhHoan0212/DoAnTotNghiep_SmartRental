@@ -13,6 +13,7 @@ import RoomDetailPage from "./pages/RoomDetailPage";
 import RoomsPage from "./pages/RoomsPage";
 import FavoritesPage from "./pages/FavoritesPage";
 import ContractsPage from "./pages/ContractsPage";
+import ContractDetailPage from "./pages/ContractDetailPage";
 import InvoicesPage from "./pages/InvoicesPage";
 import NotificationsPage from "./pages/NotificationsPage";
 import EkycPage from "./pages/EkycPage";
@@ -66,6 +67,14 @@ function App() {
           element={
             <ProtectedRoute>
               <ContractsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/contracts/:id"
+          element={
+            <ProtectedRoute>
+              <ContractDetailPage />
             </ProtectedRoute>
           }
         />

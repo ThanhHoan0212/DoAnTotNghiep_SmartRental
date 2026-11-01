@@ -30,6 +30,25 @@ import java.util.UUID;
 public class ContractController {
 
     private final ContractService contractService;
+    private final com.phongtro.backend.service.ContractActivityLogService activityLogService;
+
+    @GetMapping("/{id}/activities")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Lấy nhật ký hoạt động / lịch sử kiểm toán của hợp đồng")
+    public ResponseEntity<ApiResponse<java.util.List<com.phongtro.backend.dto.contract.ContractDetailDtos.ContractActivityLogResponse>>> getActivities(
+            Authentication authentication,
+            @PathVariable UUID id) {
+        return ResponseEntity.ok(ApiResponse.success(activityLogService.getContractActivities(id, authentication.getName())));
+    }
+
+    @GetMapping("/{id}/financial-summary")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Lấy tổng quan tài chính và lịch sử thanh toán của hợp đồng")
+    public ResponseEntity<ApiResponse<com.phongtro.backend.dto.contract.ContractDetailDtos.ContractFinancialSummaryResponse>> getFinancialSummary(
+            Authentication authentication,
+            @PathVariable UUID id) {
+        return ResponseEntity.ok(ApiResponse.success(activityLogService.getFinancialSummary(id, authentication.getName())));
+    }
 
     @PostMapping
     @PreAuthorize("isAuthenticated()")

@@ -19,9 +19,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.List;
-import java.util.Optional;
-import java.util.UUID;
+import java.util.*;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import com.phongtro.backend.common.PageResponse;
@@ -328,5 +326,71 @@ class RentalInvoiceServiceTest {
         assertEquals("INV-202611-ADMIN01", result.getContent().get(0).invoiceCode());
         assertEquals(InvoiceStatus.PAID, result.getContent().get(0).status());
         assertEquals("Đã thanh toán", result.getContent().get(0).statusDisplayName());
+    }
+
+    @Test
+    void testProcessVnpayReturn_Success() {
+        String reference = "INVTEST12345678";
+        RentalInvoice inv = RentalInvoice.builder()
+                .id(UUID.randomUUID())
+                .invoiceCode("INV-202611-PAY01")
+                .contract(contract)
+                .room(room)
+                .landlord(landlord)
+                .tenant(tenant)
+                .billingMonth(11)
+                .billingYear(2026)
+                .totalAmount(3500000.0)
+                .paymentReference(reference)
+                .status(InvoiceStatus.ISSUED)
+                .createdAt(Instant.now())
+                .build();
+
+        when(invoiceRepository.findByPaymentReference(reference)).thenReturn(Optional.of(inv));
+        when(userRepository.findByEmail(tenant.getEmail())).thenReturn(Optional.of(tenant));
+        when(invoiceRepository.save(any(RentalInvoice.class))).thenAnswer(i -> i.getArgument(0));
+
+        Map<String, String> fields = new HashMap<>();
+        fields.put("vnp_TxnRef", reference);
+        fields.put("vnp_ResponseCode", "00");
+        fields.put("vnp_TransactionStatus", "00");
+        fields.put("vnp_TransactionNo", "14567890");
+
+        InvoiceDetailResponse response = invoiceService.processVnpayReturn(fields, tenant.getEmail());
+
+        assertNotNull(response);
+        assertEquals(InvoiceStatus.PAID, response.status());
+        assertEquals(3500000.0, response.paidAmount());
+        verify(invoiceRepository, times(1)).save(any(RentalInvoice.class));
+    }
+
+    @Test
+    void testConfirmVnpayPaymentSandbox_AutoGenerateRef() {
+        UUID invoiceId = UUID.randomUUID();
+        RentalInvoice inv = RentalInvoice.builder()
+                .id(invoiceId)
+                .invoiceCode("INV-202611-SANDBOX01")
+                .contract(contract)
+                .room(room)
+                .landlord(landlord)
+                .tenant(tenant)
+                .billingMonth(11)
+                .billingYear(2026)
+                .totalAmount(4200000.0)
+                .paymentReference(null)
+                .status(InvoiceStatus.ISSUED)
+                .createdAt(Instant.now())
+                .build();
+
+        when(invoiceRepository.findById(invoiceId)).thenReturn(Optional.of(inv));
+        when(userRepository.findByEmail(tenant.getEmail())).thenReturn(Optional.of(tenant));
+        when(invoiceRepository.save(any(RentalInvoice.class))).thenAnswer(i -> i.getArgument(0));
+
+        InvoiceDetailResponse response = invoiceService.confirmVnpayPaymentSandbox(invoiceId, null, tenant.getEmail());
+
+        assertNotNull(response);
+        assertEquals(InvoiceStatus.PAID, response.status());
+        assertNotNull(inv.getPaymentReference());
+        assertTrue(inv.getPaymentReference().startsWith("INV"));
     }
 }

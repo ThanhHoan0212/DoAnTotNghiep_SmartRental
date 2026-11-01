@@ -43,6 +43,7 @@ public class ContractServiceImpl implements ContractService {
     private final UserRepository userRepository;
     private final ContractMapper contractMapper;
     private final NotificationService notificationService;
+    private final com.phongtro.backend.service.ContractActivityLogService activityLogService;
 
     @Override
     @Transactional
@@ -119,6 +120,15 @@ public class ContractServiceImpl implements ContractService {
 
         Contract saved = contractRepository.save(contract);
         log.info("Tenant [{}] created rental contract request [{}] for room [{}]", tenantEmail, contractCode, room.getId());
+
+        activityLogService.logActivity(
+                saved,
+                tenant,
+                "CONTRACT_CREATED",
+                "Gửi yêu cầu thuê phòng",
+                "Khách thuê " + tenant.getFullName() + " đã gửi yêu cầu thuê phòng \"" + room.getTitle() + "\" (Mã HĐ: " + contractCode + ").",
+                null
+        );
 
         sendContractNotification(
                 room.getLandlord().getId(),
@@ -352,6 +362,16 @@ public class ContractServiceImpl implements ContractService {
 
         contract.setStatus(targetStatus);
         Contract updated = contractRepository.save(contract);
+
+        String actionTitle = switch (targetStatus) {
+            case AWAITING_DEPOSIT -> "Duyệt yêu cầu thuê & mở đặt cọc";
+            case REJECTED -> "Từ chối yêu cầu thuê phòng";
+            case CANCELLED -> "Hủy yêu cầu thuê phòng";
+            case EXPIRED -> "Hợp đồng hết hạn";
+            default -> "Cập nhật trạng thái sang " + targetStatus;
+        };
+        activityLogService.logActivity(updated, user, "STATUS_" + targetStatus, actionTitle,
+                request.getReason() != null && !request.getReason().isBlank() ? request.getReason() : actionTitle, null);
 
         return contractMapper.toContractResponse(updated);
     }

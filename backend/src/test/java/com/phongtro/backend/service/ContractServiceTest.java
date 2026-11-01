@@ -52,6 +52,9 @@ class ContractServiceTest {
     @Mock
     private NotificationService notificationService;
 
+    @Mock
+    private ContractActivityLogService activityLogService;
+
     @InjectMocks
     private ContractServiceImpl contractService;
 

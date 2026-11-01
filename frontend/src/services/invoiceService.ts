@@ -12,6 +12,8 @@ import type {
 } from '../types/invoice';
 import type { PageResponse } from './roomService';
 
+export type { InvoiceDetail, InvoiceSummary, InvoiceStatus } from '../types/invoice';
+
 export const invoiceService = {
   async createInvoice(payload: CreateInvoicePayload): Promise<InvoiceDetail> {
     const res = await api.post<InvoiceDetail>('/invoices', payload);
@@ -94,6 +96,21 @@ export const invoiceService = {
 
   async confirmVnpayPaymentSandbox(id: string, paymentReference?: string): Promise<InvoiceDetail> {
     const res = await api.post<InvoiceDetail>(`/invoices/${id}/vnpay/sandbox-confirm`, { paymentReference });
+    return res.data;
+  },
+
+  async confirmVnpayPaymentSandboxByReference(reference: string): Promise<InvoiceDetail> {
+    const res = await api.post<InvoiceDetail>(`/invoices/vnpay/sandbox-confirm-ref/${reference}`);
+    return res.data;
+  },
+
+  async processVnpayReturn(fields: Record<string, string>): Promise<InvoiceDetail> {
+    const res = await api.post<InvoiceDetail>('/invoices/vnpay/return', fields);
+    return res.data;
+  },
+
+  async getInvoiceByPaymentReference(reference: string): Promise<InvoiceDetail> {
+    const res = await api.get<InvoiceDetail>(`/invoices/vnpay/status/${reference}`);
     return res.data;
   },
 

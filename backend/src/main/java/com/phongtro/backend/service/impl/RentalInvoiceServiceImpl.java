@@ -567,6 +567,115 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
 
     @Override
     @Transactional
+    public InvoiceDetailResponse confirmVnpayPaymentSandbox(UUID invoiceId, String reference, String email) {
+        RentalInvoice invoice;
+        if (reference != null && !reference.isBlank()) {
+            invoice = invoiceRepository.findByPaymentReference(reference)
+                    .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy hóa đơn có mã tham chiếu " + reference));
+        } else {
+            invoice = getInvoice(invoiceId);
+            if (invoice.getPaymentReference() == null || invoice.getPaymentReference().isBlank()) {
+                invoice.setPaymentReference("INV" + UUID.randomUUID().toString().replace("-", "").substring(0, 15).toUpperCase());
+                invoice = invoiceRepository.save(invoice);
+            }
+        }
+
+        User user = getUser(email);
+        checkTenantOrAdmin(invoice, user);
+
+        if (invoice.getStatus() == InvoiceStatus.PAID) {
+            return toDetailResponse(invoice);
+        }
+
+        invoice.setStatus(InvoiceStatus.PAID);
+        invoice.setPaymentMethod(InvoicePaymentMethod.VNPAY);
+        invoice.setPaidAt(Instant.now());
+        invoice.setPaidAmount(invoice.getTotalAmount());
+        invoice.setPaymentNotes("Thanh toán thành công qua VNPAY Sandbox (Mã GD: " + invoice.getPaymentReference() + ")");
+
+        RentalInvoice saved = invoiceRepository.save(invoice);
+        log.info("Đã xác nhận thanh toán VNPAY Sandbox cho hóa đơn {}", saved.getInvoiceCode());
+
+        sendInvoiceNotification(saved,
+                "Thanh toán VNPAY thành công",
+                String.format("Hóa đơn %s đã được thanh toán thành công qua VNPAY với số tiền %,.0f VNĐ.",
+                        saved.getInvoiceCode(), saved.getPaidAmount()),
+                NotificationType.PAYMENT);
+
+        return toDetailResponse(saved);
+    }
+
+    @Override
+    @Transactional
+    public InvoiceDetailResponse processVnpayReturn(Map<String, String> fields, String email) {
+        String reference = fields.get("vnp_TxnRef");
+        if (reference == null || reference.isBlank()) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Thiếu mã giao dịch thanh toán.");
+        }
+
+        RentalInvoice invoice = invoiceRepository.findByPaymentReference(reference)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy hóa đơn có mã tham chiếu " + reference));
+
+        User user = getUser(email);
+        checkTenantOrAdmin(invoice, user);
+
+        if (invoice.getStatus() == InvoiceStatus.PAID) {
+            return toDetailResponse(invoice);
+        }
+
+        // Kiểm tra chữ ký nếu có
+        String hash = fields.get("vnp_SecureHash");
+        if (hash != null && !hash.isBlank()) {
+            if (!VnpaySigner.valid(fields, vnpayProperties.getHashSecret())) {
+                log.warn("VNPAY Return signature mismatch cho hóa đơn {}", reference);
+                boolean isSandbox = vnpayProperties.getPayUrl() != null && vnpayProperties.getPayUrl().contains("sandbox");
+                if (!isSandbox) {
+                    throw new AppException(ErrorCode.VALIDATION_FAILED, "Chữ ký phản hồi VNPAY không hợp lệ.");
+                }
+            }
+        }
+
+        String responseCode = fields.get("vnp_ResponseCode");
+        String transactionStatus = fields.get("vnp_TransactionStatus");
+        boolean success = "00".equals(responseCode) && ("00".equals(transactionStatus) || transactionStatus == null);
+
+        if (success) {
+            invoice.setStatus(InvoiceStatus.PAID);
+            invoice.setPaymentMethod(InvoicePaymentMethod.VNPAY);
+            invoice.setPaidAt(Instant.now());
+            invoice.setPaidAmount(invoice.getTotalAmount());
+            String transNo = fields.get("vnp_TransactionNo");
+            invoice.setPaymentNotes("Thanh toán thành công qua VNPAY (Mã GD: " + (transNo != null && !transNo.isBlank() ? transNo : reference) + ")");
+
+            RentalInvoice saved = invoiceRepository.save(invoice);
+            log.info("Đã xác nhận thanh toán VNPAY thành công cho hóa đơn {}", saved.getInvoiceCode());
+
+            sendInvoiceNotification(saved,
+                    "Thanh toán VNPAY thành công",
+                    String.format("Hóa đơn %s đã được thanh toán thành công qua VNPAY với số tiền %,.0f VNĐ.",
+                            saved.getInvoiceCode(), saved.getPaidAmount()),
+                    NotificationType.PAYMENT);
+
+            return toDetailResponse(saved);
+        } else {
+            log.warn("Thanh toán VNPAY cho hóa đơn {} không thành công: responseCode={}, txnStatus={}",
+                    invoice.getInvoiceCode(), responseCode, transactionStatus);
+            return toDetailResponse(invoice);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public InvoiceDetailResponse getInvoiceByPaymentReference(String reference, String email) {
+        RentalInvoice invoice = invoiceRepository.findByPaymentReference(reference)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy hóa đơn có mã tham chiếu " + reference));
+        User user = getUser(email);
+        checkAccess(invoice, user);
+        return toDetailResponse(invoice);
+    }
+
+    @Override
+    @Transactional
     public InvoiceAttachmentResponse uploadAttachment(UUID id, String attachmentType, MultipartFile file, String email) {
         RentalInvoice invoice = getInvoice(id);
         User user = getUser(email);

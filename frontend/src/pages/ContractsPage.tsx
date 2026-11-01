@@ -13,6 +13,7 @@ import {
   Building,
   Scale,
   Receipt,
+  Eye,
 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -444,7 +445,14 @@ export default function ContractsPage() {
                   {/* Header: Contract Number & Status */}
                   <div className="contract-card-header">
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                      <span className="contract-code">{code}</span>
+                      <Link
+                        to={`/contracts/${contract.id}`}
+                        className="contract-code"
+                        style={{ textDecoration: 'none', cursor: 'pointer' }}
+                        title="Xem chi tiết hợp đồng"
+                      >
+                        {code}
+                      </Link>
                       {renderStatusBadge(contract.status)}
                       <span style={{ fontSize: '12px', color: '#738174' }}>
                         Tạo ngày {new Date(contract.createdAt).toLocaleDateString('vi-VN')}
@@ -473,7 +481,13 @@ export default function ContractsPage() {
                     {/* Cột trái: Thông tin phòng & Đối tác */}
                     <div>
                       <h4 style={{ margin: '0 0 6px', fontSize: '16px', color: '#233c2e' }}>
-                        {roomTitle}
+                        <Link
+                          to={`/contracts/${contract.id}`}
+                          style={{ color: '#233c2e', textDecoration: 'none' }}
+                          title="Xem chi tiết hợp đồng"
+                        >
+                          {roomTitle}
+                        </Link>
                       </h4>
                       {fullAddress && (
                         <p style={{ margin: '0 0 14px', fontSize: '13px', color: '#738174' }}>
@@ -552,6 +566,15 @@ export default function ContractsPage() {
                   </div>
                   {/* Actions Bar */}
                   <div className="contract-actions">
+                    <Link
+                      to={`/contracts/${contract.id}`}
+                      className="btn btn-primary"
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', textDecoration: 'none' }}
+                      title="Xem chi tiết hợp đồng này"
+                    >
+                      <Eye size={15} />
+                      Chi tiết hợp đồng
+                    </Link>
                     {(user?.id === contract.tenantId || user?.id === contract.landlordId) && <button type="button" className="btn btn-outline" onClick={() => setSupportTarget(contract)}>Hỗ trợ hợp đồng</button>}
                     {contract.status === 'AWAITING_DEPOSIT' && user?.id === contract.tenantId && (
                       <button className="btn btn-primary" disabled={isProcessingAction || Boolean(contract.depositDeadline && new Date(contract.depositDeadline).getTime() <= now)}
