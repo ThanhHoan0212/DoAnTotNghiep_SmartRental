@@ -98,12 +98,13 @@ public class RentalInvoiceController {
     public ResponseEntity<ApiResponse<PageResponse<InvoiceSummaryResponse>>> getMyInvoices(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size,
+            @RequestParam(required = false) UUID contractId,
             @RequestParam(required = false) InvoiceStatus status,
             @RequestParam(required = false) Integer month,
             @RequestParam(required = false) Integer year,
             Authentication auth) {
         return ResponseEntity.ok(ApiResponse.success(
-                invoiceService.getMyInvoices(page, size, status, month, year, auth.getName())
+                invoiceService.getMyInvoices(page, size, contractId, status, month, year, auth.getName())
         ));
     }
 
@@ -113,12 +114,13 @@ public class RentalInvoiceController {
     public ResponseEntity<ApiResponse<PageResponse<InvoiceSummaryResponse>>> getAllInvoicesAdmin(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size,
+            @RequestParam(required = false) UUID contractId,
             @RequestParam(required = false) InvoiceStatus status,
             @RequestParam(required = false) Integer month,
             @RequestParam(required = false) Integer year,
             Authentication auth) {
         return ResponseEntity.ok(ApiResponse.success(
-                invoiceService.getAllInvoicesAdmin(page, size, status, month, year, auth.getName())
+                invoiceService.getAllInvoicesAdmin(page, size, contractId, status, month, year, auth.getName())
         ));
     }
 

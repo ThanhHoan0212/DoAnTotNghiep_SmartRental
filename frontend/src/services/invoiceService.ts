@@ -46,11 +46,13 @@ export const invoiceService = {
   async getMyInvoices(
     page = 0,
     size = 10,
+    contractId?: string,
     status?: InvoiceStatus,
     month?: number,
     year?: number
   ): Promise<PageResponse<InvoiceSummary>> {
     let url = `/invoices/mine?page=${page}&size=${size}`;
+    if (contractId) url += `&contractId=${contractId}`;
     if (status) url += `&status=${status}`;
     if (month) url += `&month=${month}`;
     if (year) url += `&year=${year}`;
@@ -61,11 +63,13 @@ export const invoiceService = {
   async getAllInvoicesAdmin(
     page = 0,
     size = 10,
+    contractId?: string,
     status?: InvoiceStatus,
     month?: number,
     year?: number
   ): Promise<PageResponse<InvoiceSummary>> {
     let url = `/invoices/admin/all?page=${page}&size=${size}`;
+    if (contractId) url += `&contractId=${contractId}`;
     if (status) url += `&status=${status}`;
     if (month) url += `&month=${month}`;
     if (year) url += `&year=${year}`;

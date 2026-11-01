@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   FileText,
   PlusCircle,
@@ -18,12 +19,16 @@ import './InvoicesPage.css';
 
 export const InvoicesPage: React.FC = () => {
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialContractId = searchParams.get('contractId') || '';
+
   const [invoices, setInvoices] = useState<InvoiceSummary[]>([]);
   const [contracts, setContracts] = useState<Contract[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   // Filters
+  const [selectedContractId, setSelectedContractId] = useState<string>(initialContractId);
   const [selectedStatus, setSelectedStatus] = useState<InvoiceStatus | ''>('');
   const [selectedMonth, setSelectedMonth] = useState<number | ''>('');
   const [selectedYear, setSelectedYear] = useState<number | ''>('');
@@ -42,6 +47,7 @@ export const InvoicesPage: React.FC = () => {
       const res = await invoiceService.getMyInvoices(
         0,
         50,
+        selectedContractId || undefined,
         selectedStatus || undefined,
         selectedMonth !== '' ? selectedMonth : undefined,
         selectedYear !== '' ? selectedYear : undefined
@@ -70,7 +76,7 @@ export const InvoicesPage: React.FC = () => {
 
   useEffect(() => {
     fetchInvoices();
-  }, [selectedStatus, selectedMonth, selectedYear]);
+  }, [selectedContractId, selectedStatus, selectedMonth, selectedYear]);
 
   useEffect(() => {
     if (isLandlord) {
@@ -214,9 +220,39 @@ export const InvoicesPage: React.FC = () => {
               Bản nháp
             </button>
           )}
+          <button
+            className={`invoices-tab-btn ${selectedStatus === 'CANCELLED' ? 'active' : ''}`}
+            onClick={() => setSelectedStatus('CANCELLED')}
+          >
+            Đã hủy
+          </button>
         </div>
 
         <div className="invoices-date-filters">
+          {contracts.length > 0 && (
+            <select
+              className="invoices-date-select"
+              value={selectedContractId}
+              onChange={(e) => {
+                const val = e.target.value;
+                setSelectedContractId(val);
+                if (val) {
+                  setSearchParams({ contractId: val });
+                } else {
+                  setSearchParams({});
+                }
+              }}
+              style={{ minWidth: 200, maxWidth: 280 }}
+            >
+              <option value="">Tất cả hợp đồng / phòng</option>
+              {contracts.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.room?.title || c.contractCode} ({c.tenant?.fullName || 'Khách thuê'})
+                </option>
+              ))}
+            </select>
+          )}
+
           <select
             className="invoices-date-select"
             value={selectedMonth}

@@ -24,9 +24,9 @@ public interface RentalInvoiceService {
 
     List<InvoiceSummaryResponse> getInvoicesByContract(UUID contractId, String email);
 
-    PageResponse<InvoiceSummaryResponse> getMyInvoices(int page, int size, InvoiceStatus status, Integer month, Integer year, String email);
+    PageResponse<InvoiceSummaryResponse> getMyInvoices(int page, int size, UUID contractId, InvoiceStatus status, Integer month, Integer year, String email);
 
-    PageResponse<InvoiceSummaryResponse> getAllInvoicesAdmin(int page, int size, InvoiceStatus status, Integer month, Integer year, String email);
+    PageResponse<InvoiceSummaryResponse> getAllInvoicesAdmin(int page, int size, UUID contractId, InvoiceStatus status, Integer month, Integer year, String email);
 
     PreviousMeterIndexesResponse getPreviousMeterIndexes(UUID contractId, String email);
 

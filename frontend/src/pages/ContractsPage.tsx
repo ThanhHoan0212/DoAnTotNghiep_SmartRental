@@ -649,10 +649,10 @@ export default function ContractsPage() {
                     {/* Chức năng: HÓA ĐƠN TIỀN TRỌ HÀNG THÁNG */}
                     {contract.status === 'ACTIVE' && (user?.id === contract.tenantId || user?.id === contract.landlordId || user?.role === 'ADMIN') && (
                       <Link
-                        to="/invoices"
+                        to={`/invoices?contractId=${contract.id}`}
                         className="btn btn-outline"
                         style={{ padding: '6px 14px', borderColor: '#16a34a', color: '#16a34a', display: 'inline-flex', alignItems: 'center', gap: '4px', textDecoration: 'none' }}
-                        title="Quản lý hóa đơn tiền phòng và điện nước hàng tháng"
+                        title="Quản lý hóa đơn tiền phòng và điện nước hàng tháng của hợp đồng này"
                       >
                         <Receipt size={15} />
                         Hóa đơn tiền trọ

@@ -354,15 +354,17 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
 
     @Override
     @Transactional(readOnly = true)
-    public PageResponse<InvoiceSummaryResponse> getMyInvoices(int page, int size, InvoiceStatus status, Integer month, Integer year, String email) {
+    public PageResponse<InvoiceSummaryResponse> getMyInvoices(int page, int size, UUID contractId, InvoiceStatus status, Integer month, Integer year, String email) {
         User user = getUser(email);
         Pageable pageable = PageRequest.of(Math.max(0, page), Math.max(1, size));
 
         Page<RentalInvoice> pageData;
-        if (user.getRole() == Role.LANDLORD) {
-            pageData = invoiceRepository.findLandlordInvoices(user.getId(), status, month, year, pageable);
+        if (user.getRole() == Role.ADMIN) {
+            pageData = invoiceRepository.findAllAdminInvoices(contractId, status, month, year, pageable);
+        } else if (user.getRole() == Role.LANDLORD) {
+            pageData = invoiceRepository.findLandlordInvoices(user.getId(), contractId, status, month, year, pageable);
         } else {
-            pageData = invoiceRepository.findTenantInvoices(user.getId(), status, month, year, pageable);
+            pageData = invoiceRepository.findTenantInvoices(user.getId(), contractId, status, month, year, pageable);
         }
 
         return PageResponse.<InvoiceSummaryResponse>builder()
@@ -377,13 +379,13 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
 
     @Override
     @Transactional(readOnly = true)
-    public PageResponse<InvoiceSummaryResponse> getAllInvoicesAdmin(int page, int size, InvoiceStatus status, Integer month, Integer year, String email) {
+    public PageResponse<InvoiceSummaryResponse> getAllInvoicesAdmin(int page, int size, UUID contractId, InvoiceStatus status, Integer month, Integer year, String email) {
         User user = getUser(email);
         if (user.getRole() != Role.ADMIN) {
             throw new AppException(ErrorCode.UNAUTHORIZED, "Chỉ Quản trị viên mới có quyền xem toàn bộ hóa đơn.");
         }
         Pageable pageable = PageRequest.of(Math.max(0, page), Math.max(1, size));
-        Page<RentalInvoice> pageData = invoiceRepository.findAllAdminInvoices(status, month, year, pageable);
+        Page<RentalInvoice> pageData = invoiceRepository.findAllAdminInvoices(contractId, status, month, year, pageable);
 
         return PageResponse.<InvoiceSummaryResponse>builder()
                 .content(pageData.getContent().stream().map(this::toSummaryResponse).toList())

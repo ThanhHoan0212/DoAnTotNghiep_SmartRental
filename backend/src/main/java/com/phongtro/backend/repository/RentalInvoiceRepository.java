@@ -30,35 +30,41 @@ public interface RentalInvoiceRepository extends JpaRepository<RentalInvoice, UU
             UUID contractId, Integer billingMonth, Integer billingYear, InvoiceStatus status);
 
     @Query("SELECT i FROM RentalInvoice i WHERE i.landlord.id = :userId " +
+            "AND (:contractId IS NULL OR i.contract.id = :contractId) " +
             "AND (:status IS NULL OR i.status = :status) " +
             "AND (:month IS NULL OR i.billingMonth = :month) " +
             "AND (:year IS NULL OR i.billingYear = :year) " +
             "ORDER BY i.createdAt DESC")
     Page<RentalInvoice> findLandlordInvoices(
             @Param("userId") UUID userId,
+            @Param("contractId") UUID contractId,
             @Param("status") InvoiceStatus status,
             @Param("month") Integer month,
             @Param("year") Integer year,
             Pageable pageable);
 
     @Query("SELECT i FROM RentalInvoice i WHERE i.tenant.id = :userId " +
+            "AND (:contractId IS NULL OR i.contract.id = :contractId) " +
             "AND (:status IS NULL OR i.status = :status) " +
             "AND (:month IS NULL OR i.billingMonth = :month) " +
             "AND (:year IS NULL OR i.billingYear = :year) " +
             "ORDER BY i.createdAt DESC")
     Page<RentalInvoice> findTenantInvoices(
             @Param("userId") UUID userId,
+            @Param("contractId") UUID contractId,
             @Param("status") InvoiceStatus status,
             @Param("month") Integer month,
             @Param("year") Integer year,
             Pageable pageable);
 
     @Query("SELECT i FROM RentalInvoice i WHERE " +
-            "(:status IS NULL OR i.status = :status) " +
+            "(:contractId IS NULL OR i.contract.id = :contractId) " +
+            "AND (:status IS NULL OR i.status = :status) " +
             "AND (:month IS NULL OR i.billingMonth = :month) " +
             "AND (:year IS NULL OR i.billingYear = :year) " +
             "ORDER BY i.createdAt DESC")
     Page<RentalInvoice> findAllAdminInvoices(
+            @Param("contractId") UUID contractId,
             @Param("status") InvoiceStatus status,
             @Param("month") Integer month,
             @Param("year") Integer year,

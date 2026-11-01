@@ -19,11 +19,16 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import com.phongtro.backend.common.PageResponse;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -235,5 +240,90 @@ class RentalInvoiceServiceTest {
         assertEquals(3500.0, resp.electricityUnitPrice());
         assertEquals(25000.0, resp.waterUnitPrice());
         assertEquals(3500000.0, resp.monthlyRent());
+    }
+
+    @Test
+    @DisplayName("Người lập hóa đơn (Chủ nhà) xem danh sách hóa đơn đã lập và trạng thái")
+    void testGetMyInvoices_AsLandlord_Success() {
+        RentalInvoice inv1 = RentalInvoice.builder()
+                .id(UUID.randomUUID())
+                .invoiceCode("INV-202611-001")
+                .contract(contract)
+                .room(room)
+                .landlord(landlord)
+                .tenant(tenant)
+                .billingMonth(11)
+                .billingYear(2026)
+                .totalAmount(4000000.0)
+                .status(InvoiceStatus.ISSUED)
+                .createdAt(Instant.now())
+                .build();
+
+        RentalInvoice inv2 = RentalInvoice.builder()
+                .id(UUID.randomUUID())
+                .invoiceCode("INV-202610-002")
+                .contract(contract)
+                .room(room)
+                .landlord(landlord)
+                .tenant(tenant)
+                .billingMonth(10)
+                .billingYear(2026)
+                .totalAmount(3900000.0)
+                .status(InvoiceStatus.PAID)
+                .createdAt(Instant.now().minusSeconds(86400))
+                .build();
+
+        when(userRepository.findByEmail(landlord.getEmail())).thenReturn(Optional.of(landlord));
+        when(invoiceRepository.findLandlordInvoices(eq(landlord.getId()), eq(contract.getId()), eq(InvoiceStatus.ISSUED), eq(11), eq(2026), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(inv1)));
+
+        PageResponse<InvoiceSummaryResponse> result = invoiceService.getMyInvoices(
+                0, 10, contract.getId(), InvoiceStatus.ISSUED, 11, 2026, landlord.getEmail()
+        );
+
+        assertNotNull(result);
+        assertEquals(1, result.getContent().size());
+        assertEquals("INV-202611-001", result.getContent().get(0).invoiceCode());
+        assertEquals(InvoiceStatus.ISSUED, result.getContent().get(0).status());
+        assertEquals("Đã phát hành - Chờ thanh toán", result.getContent().get(0).statusDisplayName());
+    }
+
+    @Test
+    @DisplayName("Người lập hóa đơn (Quản trị viên) xem hóa đơn đã lập và trạng thái")
+    void testGetMyInvoices_AsAdmin_Success() {
+        User admin = User.builder()
+                .id(UUID.randomUUID())
+                .email("admin@smartrental.vn")
+                .fullName("Quản Trị Viên")
+                .role(Role.ADMIN)
+                .build();
+
+        RentalInvoice inv = RentalInvoice.builder()
+                .id(UUID.randomUUID())
+                .invoiceCode("INV-202611-ADMIN01")
+                .contract(contract)
+                .room(room)
+                .landlord(landlord)
+                .tenant(tenant)
+                .billingMonth(11)
+                .billingYear(2026)
+                .totalAmount(4500000.0)
+                .status(InvoiceStatus.PAID)
+                .createdAt(Instant.now())
+                .build();
+
+        when(userRepository.findByEmail(admin.getEmail())).thenReturn(Optional.of(admin));
+        when(invoiceRepository.findAllAdminInvoices(eq(null), eq(InvoiceStatus.PAID), eq(11), eq(2026), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(inv)));
+
+        PageResponse<InvoiceSummaryResponse> result = invoiceService.getMyInvoices(
+                0, 10, null, InvoiceStatus.PAID, 11, 2026, admin.getEmail()
+        );
+
+        assertNotNull(result);
+        assertEquals(1, result.getContent().size());
+        assertEquals("INV-202611-ADMIN01", result.getContent().get(0).invoiceCode());
+        assertEquals(InvoiceStatus.PAID, result.getContent().get(0).status());
+        assertEquals("Đã thanh toán", result.getContent().get(0).statusDisplayName());
     }
 }
