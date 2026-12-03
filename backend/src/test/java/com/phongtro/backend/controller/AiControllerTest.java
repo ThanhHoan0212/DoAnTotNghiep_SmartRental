@@ -29,6 +29,10 @@ class AiControllerTest {
 
     @Mock
     private UserRepository userRepository;
+    @Mock
+    private com.phongtro.backend.service.RentalChatbotService rentalChatbotService;
+    @Mock
+    private com.phongtro.backend.service.RoomRecommendationService roomRecommendationService;
 
     @InjectMocks
     private AiController aiController;
@@ -74,11 +78,7 @@ class AiControllerTest {
         when(aiServiceClient.checkListingFraud(any(FraudCheckRequest.class)))
                 .thenReturn(Optional.empty());
 
-        ResponseEntity<ApiResponse<FraudCheckResponse>> response = aiController.checkListingFraud(sampleFraudRequest);
-
-        assertNotNull(response);
-        assertEquals(200, response.getStatusCode().value());
-        assertEquals("approved", response.getBody().getData().getRecommendation());
+        assertThrows(com.phongtro.backend.exception.AppException.class, () -> aiController.checkListingFraud(sampleFraudRequest));
     }
 
     @Test
@@ -95,8 +95,7 @@ class AiControllerTest {
                 ))
                 .build();
 
-        when(aiServiceClient.getRecommendations(eq(0L), eq(10)))
-                .thenReturn(Optional.of(recResponse));
+        when(roomRecommendationService.recommend(null, 10, null)).thenReturn(recResponse);
 
         ResponseEntity<ApiResponse<RecommendationResponse>> response = aiController.getRecommendations(null, 10);
 
@@ -119,10 +118,9 @@ class AiControllerTest {
                 .confidence(0.96)
                 .build();
 
-        when(aiServiceClient.sendChatMessage(any(ChatbotRequestDto.class)))
-                .thenReturn(Optional.of(chatResp));
+        when(rentalChatbotService.respond(chatReq, null)).thenReturn(chatResp);
 
-        ResponseEntity<ApiResponse<ChatbotResponseDto>> response = aiController.sendChatMessage(chatReq);
+        ResponseEntity<ApiResponse<ChatbotResponseDto>> response = aiController.sendChatMessage(chatReq, null);
 
         assertNotNull(response);
         assertEquals(200, response.getStatusCode().value());

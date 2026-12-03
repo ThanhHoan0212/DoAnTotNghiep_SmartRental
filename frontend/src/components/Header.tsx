@@ -85,6 +85,7 @@ export default function Header() {
         <nav className="nav">
           <NavLink to="/" end>Trang chủ</NavLink>
           <NavLink to="/rooms">Phòng trọ</NavLink>
+          {(user?.role === 'LANDLORD' || user?.role === 'ADMIN') && <NavLink to="/my-rooms">Tin của tôi</NavLink>}
           {user?.role === 'ADMIN' && <NavLink to="/admin">Quản trị</NavLink>}
           <NavLink to="/favorites">Yêu thích</NavLink>
           {isAuthenticated && (
@@ -277,6 +278,9 @@ export default function Header() {
                     )}
                   </Link>
 
+                  {isLandlordOrAdmin && (
+                    <Link to="/my-rooms" onClick={() => setDropdownOpen(false)} style={{ display: 'block', padding: '10px 16px', color: '#167c5a', fontWeight: 600 }}>Tin đăng của tôi</Link>
+                  )}
                   {isLandlordOrAdmin && (
                     <Link
                       to="/post-room"

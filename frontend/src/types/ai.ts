@@ -5,6 +5,7 @@ export interface FraudCheckRequest {
   area: number;
   district: string;
   address: string;
+  image_urls?: string[];
   landlord_id?: number;
   room_type?: string;
 }
@@ -19,29 +20,33 @@ export interface FraudCheckResponse {
 }
 
 export interface RecommendationItem {
-  room_id: number;
+  room_id: string | number;
   score: number;
   reason?: string;
   match_factors?: Record<string, unknown>;
 }
 
 export interface RecommendationResponse {
-  user_id: number;
-  recommendations: RecommendationItem[];
+  user_id: string | number;
+  recommended_room_ids?: Array<string | number>;
+  items?: RecommendationItem[];
+  recommendations?: RecommendationItem[];
   strategy: string;
 }
 
 export interface PersonalizedRecommendRequest {
-  user_id?: number;
-  viewed_room_ids?: number[];
-  favorite_room_ids?: number[];
+  user_id?: string | number;
+  viewed_room_ids?: Array<string | number>;
+  favorite_room_ids?: Array<string | number>;
+  preferred_district?: string;
+  preferred_max_price?: number;
   preferred_districts?: string[];
-  target_room_id?: number;
+  target_room_id?: string | number;
   limit?: number;
 }
 
 export interface ChatbotContext {
-  room_id?: number;
+  room_id?: string | number;
   district?: string;
   current_page?: string;
 }
@@ -49,12 +54,12 @@ export interface ChatbotContext {
 export interface ChatbotRequest {
   session_id: string;
   message: string;
-  user_id?: number;
+  user_id?: string | number;
   context?: ChatbotContext;
 }
 
 export interface SuggestedRoom {
-  room_id: number;
+  room_id: string | number;
   title: string;
   price: number;
   district: string;
@@ -65,6 +70,15 @@ export interface ChatbotResponse {
   intent: string;
   confidence: number;
   suggested_rooms?: Array<number | SuggestedRoom>;
+  sources?: ChatbotSource[];
+  follow_up_questions?: string[];
+}
+
+export interface ChatbotSource {
+  title: string;
+  url: string;
+  verified_at: string;
+  effective_from?: string;
 }
 
 export interface ChatMessage {
@@ -74,6 +88,8 @@ export interface ChatMessage {
   timestamp: string;
   intent?: string;
   suggestedRooms?: Array<number | SuggestedRoom>;
+  sources?: ChatbotSource[];
+  followUps?: string[];
 }
 
 export interface PricePredictionResponse {

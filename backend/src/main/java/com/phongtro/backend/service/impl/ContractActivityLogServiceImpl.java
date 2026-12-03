@@ -98,7 +98,9 @@ public class ContractActivityLogServiceImpl implements ContractActivityLogServic
             depositStatus = "SETTLED";
         }
 
-        List<InvoiceSummaryResponse> invoices = invoiceService.getInvoicesByContract(contractId, userEmail);
+        List<InvoiceSummaryResponse> invoices = invoiceService.getInvoicesByContract(contractId, userEmail).stream()
+                .filter(inv -> inv.status() == InvoiceStatus.ISSUED || inv.status() == InvoiceStatus.OVERDUE || inv.status() == InvoiceStatus.PAID)
+                .toList();
 
         int totalInvoicesCount = invoices.size();
         int paidInvoicesCount = 0;
@@ -126,7 +128,8 @@ public class ContractActivityLogServiceImpl implements ContractActivityLogServic
         }
 
         double totalRemainingInvoiceAmount = Math.max(0.0, totalInvoiceAmount - totalPaidInvoiceAmount);
-        double totalPayable = depositAmount + totalInvoiceAmount;
+        double depositPayable = depositPaid || contract.getStatus() == ContractStatus.AWAITING_DEPOSIT ? depositAmount : 0;
+        double totalPayable = depositPayable + totalInvoiceAmount;
         double totalPaid = (depositPaid ? depositAmount : 0.0) + totalPaidInvoiceAmount;
         double totalDebt = Math.max(0.0, totalPayable - totalPaid);
 

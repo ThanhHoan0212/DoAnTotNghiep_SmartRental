@@ -13,6 +13,7 @@ class RecommendationItem(BaseModel):
         default=None,
         examples=["Phù hợp với sở thích về khu vực Bình Thạnh và tầm giá dưới 4 triệu của bạn"]
     )
+    match_factors: Optional[Dict[str, Any]] = None
 
 
 class RecommendationResponse(BaseModel):
@@ -47,15 +48,6 @@ class UserInteractionSync(BaseModel):
     )
 
 
-class PersonalizedRecommendRequest(BaseModel):
-    user_id: Union[str, int] = Field(..., examples=[123, "a0000000-0000-0000-0000-000000000001"])
-    limit: int = Field(default=10, ge=1, le=50, examples=[10])
-    favorite_room_ids: Optional[List[Union[str, int]]] = Field(default=[], examples=[["b0000000-0000-0000-0000-000000000001", 15]])
-    viewed_room_ids: Optional[List[Union[str, int]]] = Field(default=[], examples=[["b0000000-0000-0000-0000-000000000002", 25]])
-    preferred_district: Optional[str] = Field(default=None, examples=["Bình Thạnh"])
-    preferred_max_price: Optional[float] = Field(default=None, examples=[5000000.0])
-
-
 class RoomFeatureItem(BaseModel):
     room_id: Union[str, int] = Field(..., examples=["b0000000-0000-0000-0000-000000000001", 45])
     title: str = Field(..., examples=["Phòng trọ cao cấp Bình Thạnh"])
@@ -65,5 +57,22 @@ class RoomFeatureItem(BaseModel):
     amenities: List[str] = Field(
         default=[],
         examples=[["Điều hòa nhiệt độ", "Bình nóng lạnh", "Wifi tốc độ cao", "Chỗ để xe miễn phí"]]
+    )
+
+
+class PersonalizedRecommendRequest(BaseModel):
+    user_id: Union[str, int] = Field(..., examples=[123, "a0000000-0000-0000-0000-000000000001"])
+    limit: int = Field(default=10, ge=1, le=50, examples=[10])
+    favorite_room_ids: Optional[List[Union[str, int]]] = Field(default_factory=list)
+    viewed_room_ids: Optional[List[Union[str, int]]] = Field(default_factory=list)
+    preferred_district: Optional[str] = Field(default=None, examples=["Bình Thạnh"])
+    preferred_max_price: Optional[float] = Field(default=None, gt=0, examples=[5000000.0])
+    candidate_rooms: Optional[List[RoomFeatureItem]] = Field(
+        default=None,
+        description="Snapshot phòng còn trống từ backend; khi có trường này chỉ xếp hạng các phòng trong snapshot, kể cả khi danh sách rỗng.",
+    )
+    reference_rooms: List[RoomFeatureItem] = Field(
+        default_factory=list,
+        description="Đặc trưng phòng đã lưu/đã xem để tạo hồ sơ; không tự trở thành ứng viên gợi ý.",
     )
 

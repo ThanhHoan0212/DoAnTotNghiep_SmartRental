@@ -36,7 +36,7 @@ export default function SmartCaSignModal({
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [customCccd, setCustomCccd] = useState(userCccd || '');
+  const [acceptedDocument, setAcceptedDocument] = useState(false);
 
   const [initData, setInitData] = useState<SmartCaInitiateResponse | null>(null);
   const [statusData, setStatusData] = useState<SmartCaStatusResponse | null>(null);
@@ -58,17 +58,18 @@ export default function SmartCaSignModal({
 
   // Initiate signing request
   const handleInitiate = async () => {
+    if (!acceptedDocument) return;
     setLoading(true);
     setError(null);
     try {
       const res = await smartcaService.initiate(contract.id, {
-        idCardNumber: customCccd.trim() || undefined,
+        idCardNumber: undefined,
       });
       setInitData(res);
       setStep(2);
       startPolling(res.transactionId);
-    } catch (err: any) {
-      setError(err?.message || 'Không thể kết nối dịch vụ VNPT SmartCA. Vui lòng thử lại.');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Không thể kết nối dịch vụ VNPT SmartCA. Vui lòng thử lại.');
     } finally {
       setLoading(false);
     }
@@ -93,7 +94,7 @@ export default function SmartCaSignModal({
             onSuccess(res.contract);
           }
         }
-      } catch (e) {
+      } catch {
         // Polling error silently tolerated
       }
     }, 3500);
@@ -121,8 +122,8 @@ export default function SmartCaSignModal({
       } else {
         setError(res.message || 'Mã PIN hoặc mật khẩu SmartCA không chính xác.');
       }
-    } catch (err: any) {
-      setError(err?.message || 'Xác nhận ký số không thành công. Vui lòng kiểm tra lại PIN.');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Xác nhận ký số không thành công. Vui lòng kiểm tra lại PIN.');
     } finally {
       setLoading(false);
     }
@@ -148,8 +149,8 @@ export default function SmartCaSignModal({
       } else {
         setError(res.message || 'Lỗi xác thực Sandbox.');
       }
-    } catch (err: any) {
-      setError(err?.message || 'Không thể hoàn tất ký Sandbox.');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Không thể hoàn tất ký Sandbox.');
     } finally {
       setLoading(false);
     }
@@ -172,7 +173,7 @@ export default function SmartCaSignModal({
             </div>
             <div className="smartca-title-group">
               <h3>Ký số từ xa VNPT SmartCA</h3>
-              <span>Chứng thực chữ ký điện tử Cloud Signing theo chuẩn VNPT-CA</span>
+              <span>Đọc hợp đồng và xác nhận bằng tài khoản của bạn</span>
             </div>
           </div>
           <button className="smartca-close-btn" onClick={onClose} disabled={loading}>
@@ -238,26 +239,16 @@ export default function SmartCaSignModal({
                 </div>
               </div>
 
-              <div className="smartca-input-group">
-                <label>Số CCCD / CMND đăng ký chữ ký số SmartCA:</label>
-                <input
-                  type="text"
-                  className="smartca-input"
-                  value={customCccd}
-                  onChange={e => setCustomCccd(e.target.value)}
-                  placeholder="Ví dụ: 0131930813216"
-                  disabled={loading}
-                />
-                <span style={{ fontSize: '11px', color: '#64748b' }}>
-                  * Hệ thống sẽ tự động đối chiếu chứng thư số VNPT SmartCA theo số CCCD này.
-                </span>
-              </div>
+              <p>Thông tin định danh được lấy từ hồ sơ tài khoản của bạn: {userCccd || 'Chưa có thông tin CCCD trong hồ sơ'}.</p>
+              <details><summary>Đọc nội dung hợp đồng trước khi ký</summary><pre style={{ whiteSpace: 'pre-wrap', maxHeight: 280, overflowY: 'auto' }}>{contract.documentContent || 'Chưa có văn bản hợp đồng.'}</pre></details>
+              <label style={{ display: 'flex', gap: 8, marginTop: 16 }}><input type="checkbox" checked={acceptedDocument} onChange={e => setAcceptedDocument(e.target.checked)} />Tôi đã đọc và đồng ý với nội dung hợp đồng này.</label>
             </>
           )}
 
           {/* STEP 2: Authorization / Polling / PIN */}
           {step === 2 && initData && (
             <>
+              {initData.sandbox && <p role="status">Đây là chế độ thử nghiệm do máy chủ bật, không tạo chữ ký số thật.</p>}
               <div className="smartca-info-card">
                 <div className="smartca-info-row">
                   <span className="smartca-info-label">Mã giao dịch SmartCA:</span>
@@ -347,7 +338,7 @@ export default function SmartCaSignModal({
               <div className="smartca-success-icon">
                 <FileCheck2 size={32} />
               </div>
-              <h3 className="smartca-success-title">Ký số điện tử VNPT SmartCA thành công!</h3>
+              <h3 className="smartca-success-title">{initData?.sandbox ? 'Đã xác nhận ký thử nghiệm' : 'Đã hoàn tất bước ký SmartCA'}</h3>
               <p style={{ margin: 0, fontSize: '13px', color: '#15803d' }}>
                 Chữ ký số hợp lệ đã được đính kèm và niêm phong toàn vẹn vào hợp đồng.
               </p>
@@ -362,7 +353,7 @@ export default function SmartCaSignModal({
                 </div>
                 {statusData.contractCompleted && (
                   <div style={{ marginTop: '8px', padding: '6px 10px', background: '#dcfce7', borderRadius: '6px', color: '#166534', fontWeight: 600 }}>
-                    🎉 Cả hai bên đã hoàn tất ký số! Hợp đồng chính thức có hiệu lực (ACTIVE).
+                    {initData?.sandbox ? 'Hai bên đã hoàn tất ký thử nghiệm. Đây không phải chữ ký số thật.' : 'Hai bên đã hoàn tất ký hợp đồng.'}
                   </div>
                 )}
               </div>
@@ -373,7 +364,7 @@ export default function SmartCaSignModal({
         {/* Footer */}
         <div className="smartca-footer">
           <div>
-            {step === 2 && (
+            {step === 2 && initData?.sandbox && (
               <button
                 type="button"
                 className="btn btn-outline"
@@ -391,7 +382,7 @@ export default function SmartCaSignModal({
                 title="Sử dụng khi thử nghiệm chấm điểm đồ án mà không có SIM/app VNPT SmartCA thật"
               >
                 <Sparkles size={14} color="#d97706" />
-                Hoàn tất ký số Sandbox / Demo
+                Xác nhận ký thử nghiệm
               </button>
             )}
           </div>
@@ -406,7 +397,7 @@ export default function SmartCaSignModal({
                   type="button"
                   className="btn btn-primary"
                   onClick={handleInitiate}
-                  disabled={loading}
+                  disabled={loading || !acceptedDocument || !contract.documentContent}
                   style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
                 >
                   {loading ? <Loader2 size={16} className="animate-spin" /> : <ShieldCheck size={16} />}

@@ -18,6 +18,9 @@ public class FraudCheckRequest {
     private String district;
     private String address;
 
+    @JsonProperty("image_urls")
+    private java.util.List<String> imageUrls;
+
     @JsonProperty("landlord_id")
     private Long landlordId;
 

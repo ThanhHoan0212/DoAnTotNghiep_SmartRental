@@ -46,7 +46,8 @@ public class RoomMapper {
         if (room == null) return null;
 
         List<RoomImageResponse> imageResponses = room.getImages() != null
-                ? room.getImages().stream().map(this::toRoomImageResponse).collect(Collectors.toList())
+                // Fetching images together with amenities can repeat an image per amenity.
+                ? room.getImages().stream().map(this::toRoomImageResponse).distinct().collect(Collectors.toList())
                 : Collections.emptyList();
 
         List<AmenityResponse> amenityResponses = room.getAmenities() != null
@@ -93,8 +94,11 @@ public class RoomMapper {
                 .price(room.getPrice())
                 .area(room.getArea())
                 .address(room.getAddress())
+                .ward(room.getWard())
                 .district(room.getDistrict())
                 .city(room.getCity())
+                .latitude(room.getLatitude())
+                .longitude(room.getLongitude())
                 .primaryImageUrl(primaryImageUrl)
                 .status(room.getStatus())
                 .viewCount(room.getViewCount())
@@ -155,8 +159,6 @@ public class RoomMapper {
         if (request.getLongitude() != null) {
             room.setLongitude(request.getLongitude());
         }
-        if (request.getStatus() != null) {
-            room.setStatus(request.getStatus());
-        }
+        // Status transitions belong to the moderation/contract services.
     }
 }

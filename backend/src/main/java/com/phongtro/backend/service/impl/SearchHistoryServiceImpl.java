@@ -12,6 +12,7 @@ import com.phongtro.backend.service.SearchHistoryService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Collections;
@@ -26,6 +27,7 @@ public class SearchHistoryServiceImpl implements SearchHistoryService {
 
     private final SearchHistoryRepository searchHistoryRepository;
     private final UserRepository userRepository;
+    private final JdbcTemplate jdbc;
 
     @Override
     @Transactional
@@ -37,15 +39,16 @@ public class SearchHistoryServiceImpl implements SearchHistoryService {
 
         User user = getUserByEmail(userEmail);
 
-        SearchHistory history = SearchHistory.builder()
-                .user(user)
-                .queryText(request.getQueryText() != null ? request.getQueryText().trim() : null)
-                .district(request.getDistrict() != null ? request.getDistrict().trim() : null)
-                .minPrice(request.getMinPrice())
-                .maxPrice(request.getMaxPrice())
-                .build();
-
-        searchHistoryRepository.save(history);
+        // The generated criteria key and unique index handle concurrent clicks and
+        // separate browser tabs as well as retries. Reuse the ID and promote recency.
+        jdbc.update("""
+                INSERT INTO search_histories(id, user_id, query_text, district, min_price, max_price, searched_at)
+                VALUES (?, ?, ?, ?, ?, ?, clock_timestamp())
+                ON CONFLICT (user_id, search_key) DO UPDATE
+                SET query_text = EXCLUDED.query_text, district = EXCLUDED.district,
+                    searched_at = GREATEST(search_histories.searched_at, EXCLUDED.searched_at)
+                """, UUID.randomUUID(), user.getId(), clean(request.getQueryText()), clean(request.getDistrict()),
+                request.getMinPrice(), request.getMaxPrice());
         log.info("Saved search history for user [{}]: query=[{}]", userEmail, request.getQueryText());
     }
 
@@ -105,5 +108,9 @@ public class SearchHistoryServiceImpl implements SearchHistoryService {
 
     private boolean isEmpty(String str) {
         return str == null || str.trim().isBlank();
+    }
+
+    private String clean(String text) {
+        return text == null || text.isBlank() ? null : text.strip().replaceAll("\\s+", " ");
     }
 }

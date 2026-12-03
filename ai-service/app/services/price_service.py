@@ -23,6 +23,7 @@ class PricePredictionService:
         self.models_dir = settings.MODELS_DIR
         self.regressor = None
         self.rmse: float = 85000.0
+        self.interval_radius: Optional[float] = None
         self.encoder: Optional[PriceFeatureEncoder] = None
         self.district_stats: Dict[str, Dict[str, Any]] = {}
         self.load_models()
@@ -38,6 +39,7 @@ class PricePredictionService:
                 artifact = joblib.load(model_path)
                 self.regressor = artifact["regressor"]
                 self.rmse = artifact.get("rmse", 85000.0)
+                self.interval_radius = artifact.get("interval_radius")
 
             if stats_path.exists():
                 self.district_stats = joblib.load(stats_path)
@@ -120,8 +122,9 @@ class PricePredictionService:
         else:
             trend = TrendDirection.STABLE
 
-        # Tính 95% Khoảng tin cậy (Confidence Interval: y ± 1.96 * RMSE)
-        margin = 1.96 * self.rmse
+        # Prefer a held-out calibration residual radius. Legacy RMSE intervals
+        # remain approximate reference ranges, without a coverage guarantee.
+        margin = self.interval_radius if self.interval_radius is not None else 1.96 * self.rmse
         ci_lower = round(max(0.0, predicted_next_month - margin) / 50000) * 50000
         ci_upper = round((predicted_next_month + margin) / 50000) * 50000
 

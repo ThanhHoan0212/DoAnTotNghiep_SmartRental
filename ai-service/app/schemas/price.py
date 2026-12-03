@@ -18,7 +18,7 @@ class PricePredictionResponse(BaseModel):
     confidence_interval: List[float] = Field(
         ...,
         examples=[[3100000.0, 3600000.0]],
-        description="Khoảng tin cậy 95% [giá_tối_thiểu, giá_tối_đa]"
+        description="Khoảng giá tham khảo [giá_tối_thiểu, giá_tối_đa]; không bảo đảm độ phủ 95% trên dữ liệu thực tế"
     )
     change_percentage: Optional[float] = Field(default=None, examples=[4.69], description="Tỷ lệ biến động giá dự kiến (%)")
     factors: List[str] = Field(

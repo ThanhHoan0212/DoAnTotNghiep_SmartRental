@@ -4,13 +4,22 @@
 
 1. Người thuê gửi yêu cầu `PENDING`, mã `YC-...`.
 2. Chủ phòng chấp nhận: `AWAITING_DEPOSIT`, phòng `RESERVED`, hạn cọc 24 giờ.
-3. Thanh toán cọc giả lập: lưu thời điểm và mã `SIM-PAY-...`, tạo văn bản cố định, chuyển `AWAITING_SIGNATURES`.
-4. Hai bên đọc và ký giả lập bằng tài khoản riêng. Đủ hai chữ ký: `ACTIVE`, phòng `RENTED`.
+3. Thanh toán cọc qua VNPAY: lưu thời điểm và mã giao dịch, tạo văn bản cố định cùng mã SHA-256, chuyển `AWAITING_SIGNATURES`. Cọc phải là số nguyên từ 5.000 đến 9.999.999.999 đồng. Endpoint thanh toán giả lập cũ đã tắt.
+4. Hai bên đọc và ký SmartCA bằng tài khoản riêng. Mã giao dịch ký gắn với đúng bên ký và mã SHA-256 của cùng văn bản. Đủ hai chữ ký: `ACTIVE`, phòng `RENTED`. Thông tin chữ ký lưu riêng, không chèn vào văn bản đã chốt. Bản PDF dùng nội dung đã lưu, không dựng lại từ hồ sơ/phòng có thể đã thay đổi.
+5. Chế độ ký thử nghiệm chỉ do server bật trong profile dev/test/local; client không thể ép bật, không tự giả lập khi API thật thiếu chữ ký. Endpoint ký giả lập cũ đã tắt. Kết quả thử nghiệm được ghi rõ trên giao diện và thông tin xác nhận chữ ký.
+
+## Hạn ký và kỳ thanh toán
+
+- Hạn ký là 72 giờ sau khi ghi nhận cọc, không vượt quá hết ngày kết thúc thuê theo giờ Việt Nam. Bước khởi tạo, xác nhận và truy vấn kết quả ký đều kiểm tra lại trạng thái, hạn ký, yêu cầu hủy, mã giao dịch, mã băm và phòng đang được giữ.
+- Quá hạn ký: `SIGNING_EXPIRED`, dừng ký và mở lại phòng nếu phòng không đang thuộc hợp đồng khác. Tiền cọc và chữ ký đã có được giữ nguyên; không tự hoàn hoặc coi như mất cọc. Hai bên vẫn gửi/phản hồi yêu cầu hủy với phương án cọc. Xử lý cọc của hợp đồng cũ không mở lại phòng đang được giữ/thuê cho hợp đồng mới.
+- V33 cấp tối đa 72 giờ từ lúc nâng cấp cho hợp đồng cũ còn chờ ký, không vượt ngày kết thúc thuê. Không sửa văn bản/chữ ký đã lưu. Trường hợp đã có chữ ký cũ nhưng thiếu mã băm phải liên hệ hỗ trợ hoặc thỏa thuận hủy, không tự suy diễn rằng chữ ký cũ xác nhận văn bản mới.
+- `paymentDueDay` mặc định ngày 05 hằng tháng, được lưu cùng hợp đồng và dùng chung cho văn bản, trang chi tiết và PDF. Ngày bắt đầu thuê không tự quyết định ngày đóng tiền.
+- Tổng quan công nợ chỉ tính hóa đơn `ISSUED`, `OVERDUE`, `PAID`; loại `DRAFT`, `CANCELLED`. Tiền cọc đề xuất ở `PENDING`, hoặc cọc chưa trả của yêu cầu đã hủy/hết hạn, không được ghi thành nợ phải trả.
 
 ## Chưa có hiệu lực
 
 - Chưa trả cọc (`PENDING` / `AWAITING_DEPOSIT`): người thuê nhập lý do và xác nhận hủy. Hệ thống chuyển `CANCELLED`; nếu đang giữ phòng thì mở lại phòng. Hủy một yêu cầu chưa được duyệt không mở phòng đang thuộc yêu cầu khác.
-- Đã trả cọc, đang chờ ký: một bên tạo **yêu cầu hủy**, nêu lý do và đề xuất xử lý tiền cọc. Yêu cầu có trạng thái riêng `PENDING`; hợp đồng vẫn `AWAITING_SIGNATURES`, phòng vẫn `RESERVED`.
+- Đã trả cọc, đang chờ ký: một bên tạo **yêu cầu hủy**, nêu lý do và đề xuất xử lý tiền cọc. Yêu cầu có trạng thái riêng `PENDING`; hợp đồng vẫn `AWAITING_SIGNATURES`, phòng vẫn `RESERVED` cho tới hạn ký hoặc khi hai bên đồng ý hủy. Trường hợp `SIGNING_EXPIRED` vẫn được thỏa thuận xử lý cọc, phòng không còn được giữ cho hợp đồng cũ.
 - Tạm dừng ký trong lúc chờ xác nhận hủy để tránh hợp đồng phát sinh hiệu lực giữa lúc đang thỏa thuận.
 - Chỉ bên còn lại được đồng ý hoặc từ chối. Đồng ý: hợp đồng `CANCELLED`, phòng được mở lại. Từ chối: tiếp tục chờ ký. Lịch sử yêu cầu và phản hồi được giữ lại.
 

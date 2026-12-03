@@ -17,13 +17,12 @@ class FraudCheckRequest(BaseModel):
     )
     title: str = Field(
         ...,
-        min_length=5,
+        min_length=1,
         examples=["Cho thuê phòng trọ cao cấp full nội thất"],
         description="Tiêu đề tin đăng phòng"
     )
     description: str = Field(
-        ...,
-        min_length=10,
+        default="",
         examples=["Phòng mới xây, đầy đủ máy lạnh, tủ lạnh, giường nệm. Giờ giấc tự do, có bảo vệ 24/7."],
         description="Nội dung mô tả chi tiết phòng trọ"
     )
@@ -44,6 +43,7 @@ class FraudCheckRequest(BaseModel):
         examples=[25.0],
         description="Diện tích phòng (m²)"
     )
+    address: Optional[str] = Field(default=None, description="Địa chỉ do người đăng cung cấp, chưa được xác minh")
     image_urls: Optional[List[str]] = Field(
         default=[],
         examples=[["https://example.com/room1.jpg", "https://example.com/room2.jpg"]],

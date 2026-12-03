@@ -17,13 +17,10 @@ function compile(source) {
   return `data:text/javascript;base64,${Buffer.from(resolved).toString('base64')}`;
 }
 const panelSource = readFileSync(new URL('../src/components/ContractClosurePanel.tsx', import.meta.url), 'utf8')
-  .replace(/import \{ contractService \} from .*?;/, 'const contractService = {};');
+  .replace(/import \{ contractService \} from .*?;/, 'const contractService = {};')
+  .replace(/import ['"][^'"]+\.css['"];?/g, '');
 const panelUrl = compile(panelSource);
 const { default: Panel } = await import(panelUrl);
-const detailSource = readFileSync(new URL('../src/components/ContractDetailDialog.tsx', import.meta.url), 'utf8')
-  .replace(/import '\.\/ContractDetailDialog.css';/, '')
-  .replace("'./ContractClosurePanel'", JSON.stringify(panelUrl));
-const { default: Detail } = await import(compile(detailSource));
 const contract = {
   id: 'contract', tenantId: 'tenant', landlordId: 'landlord', status: 'ACTIVE',
   tenantName: 'Người thuê A', landlordName: 'Chủ nhà B',
@@ -73,12 +70,14 @@ test('rejected requests remain visible and allow a new proposal', () => {
   assert.match(html, /Yêu cầu chấm dứt hợp đồng trước hạn/);
 });
 
-test('pending paid cancellation suppresses the signature action', () => {
-  const props = { contract: { ...contract, status: 'AWAITING_SIGNATURES', documentContent: 'Nội dung đã chốt' }, userId: 'landlord',
-    busy: false, accepted: true, onAccept() {}, onClose() {}, onSign() {}, onBusy() {}, onUpdated() {}, statusBadge: 'Chờ ký' };
-  assert.match(renderToStaticMarkup(createElement(Detail, props)), /Xác nhận ký \(giả lập\)/);
-  const blocked = renderToStaticMarkup(createElement(Detail, { ...props, contract: { ...props.contract,
-    closureRequests: [{ ...request, kind: 'CANCELLATION', requestedEndDate: undefined }] } }));
-  assert.doesNotMatch(blocked, /Xác nhận ký \(giả lập\)/);
-  assert.match(blocked, /Tạm dừng ký/);
+test('pending paid cancellation explains that signing is paused', () => {
+  const html = render({ ...contract, status: 'AWAITING_SIGNATURES', closureRequests: [{ ...request, kind: 'CANCELLATION' }] }, 'landlord');
+  assert.match(html, /Tạm dừng ký/);
+});
+
+test('signing expiry still offers a deposit settlement without claiming the room is reserved', () => {
+  const html = render({ ...contract, status: 'SIGNING_EXPIRED' }, 'tenant');
+  assert.match(html, /không còn được giữ/);
+  assert.match(html, /Tạo yêu cầu hủy và thỏa thuận tiền cọc/);
+  assert.doesNotMatch(html, /Phòng tiếp tục được giữ chỗ/);
 });

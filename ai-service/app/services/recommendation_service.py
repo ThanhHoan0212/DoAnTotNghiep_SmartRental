@@ -186,6 +186,9 @@ class RecommendationService:
         """
         Gợi ý theo ngữ cảnh thời gian thực khi Backend gửi trực tiếp danh sách phòng yêu thích/đã xem
         """
+        if req.candidate_rooms is not None:
+            return self._recommend_from_live_snapshot(req)
+
         # Nếu Backend gửi danh sách phòng yêu thích hoặc đã xem
         vectors = []
         weights = []
@@ -246,6 +249,105 @@ class RecommendationService:
             strategy="content_based",
             items=items,
             recommendations=items
+        )
+
+    def _recommend_from_live_snapshot(self, req: PersonalizedRecommendRequest) -> RecommendationResponse:
+        """Rank a current backend snapshot without mixing it with stored demo artifacts.
+
+        Reference rooms can influence the profile but can never enter the candidate
+        pool on their own. No request mutates the legacy encoder or user profiles.
+        """
+        candidates: Dict[str, Dict[str, Any]] = {}
+        for room in req.candidate_rooms or []:
+            key = str(room.room_id).strip()
+            if key not in candidates:
+                candidates[key] = {**room.model_dump(), "room_id": key}
+
+        room_lookup = dict(candidates)
+        for room in req.reference_rooms:
+            key = str(room.room_id).strip()
+            if key not in room_lookup:
+                room_lookup[key] = {**room.model_dump(), "room_id": key}
+
+        favorite_ids = {str(rid).strip() for rid in req.favorite_room_ids or []}
+        weights = {str(rid).strip(): 1.0 for rid in req.viewed_room_ids or []}
+        weights.update({rid: 3.0 for rid in favorite_ids})
+        references = [(room_lookup[rid], weight) for rid, weight in weights.items() if rid in room_lookup]
+        strategy = "content_based" if references else "cold_start_available"
+
+        eligible = [
+            room for rid, room in candidates.items()
+            if rid not in favorite_ids
+            and (not req.preferred_district
+                 or room["district"].strip().casefold() == req.preferred_district.strip().casefold())
+            and (req.preferred_max_price is None or room["price"] <= req.preferred_max_price)
+        ]
+
+        if not eligible:
+            return RecommendationResponse(user_id=req.user_id, recommended_room_ids=[], strategy=strategy,
+                                          items=[], recommendations=[])
+
+        if not references:
+            items = [RecommendationItem(
+                room_id=room["room_id"], title=room["title"], district=room["district"],
+                price=room["price"], area=room["area"], score=0.0,
+                reason="Phòng còn trống trong danh sách hiện tại. Chưa có đủ lịch sử để cá nhân hóa gợi ý.",
+                match_factors={"personalized": False},
+            ) for room in eligible[:req.limit]]
+        else:
+            all_rooms = list(room_lookup.values())
+            encoder = RoomFeatureEncoder(
+                districts=list({room["district"] for room in all_rooms}),
+                amenities=list({amenity for room in all_rooms for amenity in room["amenities"]}),
+            ).fit(all_rooms)
+            total_weight = sum(weight for _, weight in references)
+            user_vector = sum(encoder.transform_single(room) * weight for room, weight in references) / total_weight
+            matrix = encoder.transform_all(eligible)
+            similarities = cosine_similarity([user_vector], matrix)[0]
+            order = np.argsort(-similarities, kind="stable")[:req.limit]
+
+            reference_price = sum(room["price"] * weight for room, weight in references) / total_weight
+            reference_area = sum(room["area"] * weight for room, weight in references) / total_weight
+            reference_districts = {room["district"].strip().casefold() for room, _ in references}
+            reference_amenities = {amenity for room, _ in references for amenity in room["amenities"]}
+            items = []
+            for index in order:
+                room = eligible[int(index)]
+                same_district = room["district"].strip().casefold() in reference_districts
+                common_amenities = sorted(set(room["amenities"]) & reference_amenities)
+                price_delta = (room["price"] - reference_price) / reference_price * 100
+                area_delta = (room["area"] - reference_area) / reference_area * 100
+                reasons = []
+                if same_district:
+                    reasons.append(f"cùng khu vực {room['district']} với phòng bạn quan tâm")
+                if abs(price_delta) <= 20:
+                    reasons.append("giá thuê gần mức tham chiếu từ các phòng bạn quan tâm")
+                if abs(area_delta) <= 20:
+                    reasons.append("diện tích tương đương các phòng bạn quan tâm")
+                if common_amenities:
+                    reasons.append("có chung tiện ích: " + ", ".join(common_amenities[:3]))
+                reason = "; ".join(reasons)
+                if not reason:
+                    reason = "Xếp theo độ tương đồng tổng hợp về khu vực, giá, diện tích và tiện ích"
+                else:
+                    reason = reason[0].upper() + reason[1:]
+                items.append(RecommendationItem(
+                    room_id=room["room_id"], title=room["title"], district=room["district"],
+                    price=room["price"], area=room["area"],
+                    score=round(float(np.clip(similarities[int(index)], 0.0, 1.0)), 4),
+                    reason=reason + ".",
+                    match_factors={
+                        "personalized": True, "same_district": same_district,
+                        "common_amenities": common_amenities,
+                        "reference_price": round(reference_price), "reference_area": round(reference_area, 1),
+                        "price_difference_percent": round(price_delta, 1),
+                        "area_difference_percent": round(area_delta, 1),
+                    },
+                ))
+
+        return RecommendationResponse(
+            user_id=req.user_id, recommended_room_ids=[item.room_id for item in items],
+            strategy=strategy, items=items, recommendations=items,
         )
 
     def record_interaction(self, interaction: UserInteractionSync):

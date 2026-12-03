@@ -1,6 +1,5 @@
 package com.phongtro.backend.service.impl;
 
-import com.phongtro.backend.dto.response.ContractResponse;
 import com.phongtro.backend.dto.smartca.*;
 import com.phongtro.backend.entity.*;
 import com.phongtro.backend.exception.AppException;
@@ -16,16 +15,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.nio.charset.StandardCharsets;
 import com.phongtro.backend.dto.notification.NotificationDtos.SendNotificationCommand;
 import com.phongtro.backend.entity.NotificationPriority;
 import com.phongtro.backend.entity.NotificationType;
 import com.phongtro.backend.service.NotificationService;
-import java.security.MessageDigest;
 import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.UUID;
 
@@ -41,313 +35,176 @@ public class SmartCaServiceImpl implements SmartCaService {
     private final ContractMapper contractMapper;
     private final NotificationService notificationService;
 
+    private final com.phongtro.backend.config.VnptSmartCaProperties signingConfig;
+
     @Override
     @Transactional
-    public SmartCaInitiateResponse initiateSigning(UUID contractId, String userEmail, SmartCaInitiateRequest request) {
-        Contract contract = getContractById(contractId);
-        User user = getUserByEmail(userEmail);
-
-        boolean isTenant = contract.getTenant().getId().equals(user.getId());
-        boolean isLandlord = contract.getLandlord().getId().equals(user.getId());
-
-        if (!isTenant && !isLandlord) {
-            throw new AppException(ErrorCode.UNAUTHORIZED, "Chỉ hai bên trong hợp đồng mới có quyền ký số");
+    public SmartCaInitiateResponse initiateSigning(UUID id, String email, SmartCaInitiateRequest request) {
+        Contract contract = getContractById(id);
+        User user = getUserByEmail(email);
+        boolean tenant = requireParty(contract, user);
+        requireSigningState(contract);
+        if (signedAt(contract, tenant) != null) throw invalid("Bạn đã ký hợp đồng này.");
+        String identity = signerIdentity(user);
+        if (request != null && request.getIdCardNumber() != null && !request.getIdCardNumber().isBlank()
+                && !identity.equals(request.getIdCardNumber().trim())) {
+            throw invalid("Thông tin người ký phải khớp hồ sơ đã xác thực của tài khoản.");
         }
-
-        if (hasOpenClosure(contract)) {
-            throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Đang có yêu cầu hủy chờ xác nhận, chưa thể ký hợp đồng");
+        String hash = contract.getDocumentHash();
+        if ((contract.getTenantSignedAt() != null && contract.getTenantSignHash() == null)
+                || (contract.getLandlordSignedAt() != null && contract.getLandlordSignHash() == null)) {
+            throw invalid("Hợp đồng cũ thiếu thông tin đối chiếu chữ ký. Vui lòng liên hệ hỗ trợ để xử lý trước khi ký tiếp.");
         }
-
-        if (contract.getStatus() != ContractStatus.AWAITING_SIGNATURES && contract.getStatus() != ContractStatus.ACTIVE) {
-            throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Chỉ có thể ký hợp đồng đang ở trạng thái chờ ký (AWAITING_SIGNATURES)");
+        String txn = "SP_CA_" + UUID.randomUUID();
+        var result = vnptSmartCaClient.initiateSign(identity, user.getFullName(), txn, contract.getContractCode(), hash,
+                request != null ? request.getSerialNumber() : "");
+        if (!result.success() || !txn.equals(result.transactionId()) || (!signingConfig.isSandboxMode() && result.isSandbox())) {
+            throw invalid("Chưa khởi tạo được giao dịch ký. Vui lòng thử lại sau.");
         }
-
-        if (contract.getDepositPaidAt() == null) {
-            throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Hợp đồng chưa được xác nhận thanh toán cọc");
-        }
-
-        if (contract.getDocumentContent() == null || contract.getDocumentContent().trim().isEmpty()) {
-            throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Văn bản hợp đồng chưa được khởi tạo");
-        }
-
-        if (contract.getEndDate().isBefore(LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")))) {
-            throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Hợp đồng đã quá thời hạn thuê");
-        }
-
-        // Check if user already signed
-        if (isTenant && contract.getTenantSignedAt() != null) {
-            throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Người thuê đã hoàn tất ký số hợp đồng này trước đó");
-        }
-        if (isLandlord && contract.getLandlordSignedAt() != null) {
-            throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Chủ nhà đã hoàn tất ký số hợp đồng này trước đó");
-        }
-
-        // Identify Signer's Citizen ID (CCCD)
-        String cccd = request != null && request.getIdCardNumber() != null && !request.getIdCardNumber().trim().isEmpty()
-                ? request.getIdCardNumber().trim()
-                : (user.getIdCardNumber() != null && !user.getIdCardNumber().trim().isEmpty()
-                    ? user.getIdCardNumber().trim()
-                    : "001010101001");
-
-        String docId = contract.getContractCode() != null ? contract.getContractCode() : "HD-" + contract.getId().toString().substring(0, 8);
-        String dataHashHex = computeSha256Hex(contract.getDocumentContent());
-
-        String roleSuffix = isTenant ? "T" : "L";
-        String txnId = "SP_CA_" + System.currentTimeMillis() + "_" + roleSuffix;
-
-        String serialNumber = request != null ? request.getSerialNumber() : "";
-
-        log.info("Initiating VNPT SmartCA signing for contract [{}] user [{}] role [{}] txn [{}]",
-                contract.getId(), user.getEmail(), isTenant ? "TENANT" : "LANDLORD", txnId);
-
-        VnptSmartCaClient.SmartCaSignInitResult initResult = vnptSmartCaClient.initiateSign(
-                cccd,
-                user.getFullName(),
-                txnId,
-                docId,
-                dataHashHex,
-                serialNumber
-        );
-
-        if (isTenant) {
-            contract.setTenantSignTxnId(txnId);
+        if (tenant) {
+            contract.setTenantSignTxnId(txn); contract.setTenantSignHash(hash); contract.setTenantSignatureSandbox(result.isSandbox());
         } else {
-            contract.setLandlordSignTxnId(txnId);
+            contract.setLandlordSignTxnId(txn); contract.setLandlordSignHash(hash); contract.setLandlordSignatureSandbox(result.isSandbox());
         }
         contractRepository.save(contract);
-
-        return SmartCaInitiateResponse.builder()
-                .contractId(contract.getId())
-                .transactionId(txnId)
-                .docId(docId)
-                .dataHash(dataHashHex)
-                .signerCccd(cccd)
-                .signerName(user.getFullName())
-                .signerRole(isTenant ? "TENANT" : "LANDLORD")
-                .status(initResult.status())
-                .message(initResult.message())
-                .sandbox(initResult.isSandbox())
-                .build();
+        return SmartCaInitiateResponse.builder().contractId(id).transactionId(txn).docId(contract.getContractCode())
+                .dataHash(hash).signerCccd(identity).signerName(user.getFullName()).signerRole(tenant ? "TENANT" : "LANDLORD")
+                .status(result.status()).message(result.message()).sandbox(result.isSandbox()).build();
     }
 
     @Override
     @Transactional
-    public SmartCaStatusResponse confirmSigning(UUID contractId, String userEmail, SmartCaConfirmRequest request) {
-        Contract contract = getContractById(contractId);
-        User user = getUserByEmail(userEmail);
-
-        boolean isTenant = contract.getTenant().getId().equals(user.getId());
-        boolean isLandlord = contract.getLandlord().getId().equals(user.getId());
-
-        if (!isTenant && !isLandlord) {
-            throw new AppException(ErrorCode.UNAUTHORIZED, "Chỉ hai bên trong hợp đồng mới có quyền xác nhận ký số");
+    public SmartCaStatusResponse confirmSigning(UUID id, String email, SmartCaConfirmRequest request) {
+        Contract contract = getContractById(id);
+        User user = getUserByEmail(email);
+        boolean tenant = requireParty(contract, user);
+        requireTransaction(contract, tenant, request.getTransactionId());
+        if (signedAt(contract, tenant) != null) return signedResponse(contract, tenant);
+        requireSigningState(contract);
+        boolean sandbox = Boolean.TRUE.equals(tenant ? contract.getTenantSignatureSandbox() : contract.getLandlordSignatureSandbox());
+        if (sandbox && !signingConfig.isSandboxMode() || request.isSandboxConfirm() && !sandbox) {
+            throw invalid("Giao dịch này không cho phép ký giả lập. Vui lòng tạo lại bước ký.");
         }
-
-        String txnId = request.getTransactionId();
-        String cccd = user.getIdCardNumber() != null && !user.getIdCardNumber().trim().isEmpty()
-                ? user.getIdCardNumber().trim()
-                : "001010101001";
-
-        log.info("Confirming VNPT SmartCA signing for contract [{}] user [{}] txn [{}]", contractId, userEmail, txnId);
-
-        VnptSmartCaClient.SmartCaConfirmResult confirmResult = vnptSmartCaClient.confirmSign(
-                cccd,
-                user.getFullName(),
-                txnId,
-                request.getPin(),
-                "",
-                request.isSandboxConfirm()
-        );
-
-        if (!confirmResult.success() || !"SIGNED".equalsIgnoreCase(confirmResult.status())) {
-            return SmartCaStatusResponse.builder()
-                    .contractId(contract.getId())
-                    .transactionId(txnId)
-                    .status(confirmResult.status())
-                    .message(confirmResult.message())
-                    .contractCompleted(false)
-                    .contract(contractMapper.toContractResponse(contract))
-                    .build();
+        var result = vnptSmartCaClient.confirmSign(signerIdentity(user), user.getFullName(), request.getTransactionId(),
+                request.getPin(), "", sandbox);
+        if (!request.getTransactionId().equals(result.transactionId())) throw invalid("Kết quả ký không khớp giao dịch.");
+        if (result.success() && "SIGNED".equalsIgnoreCase(result.status())) {
+            return applySignature(contract, user, tenant, result.signatureValue(), result.certSerial());
         }
-
-        // Apply digital signature to contract
-        return applySignatureAndActivateIfReady(contract, user, isTenant, confirmResult.signatureValue(), confirmResult.certSerial(), confirmResult.certSubject(), txnId);
+        return pendingResponse(contract, request.getTransactionId(), result.status(), result.message());
     }
 
     @Override
     @Transactional
-    public SmartCaStatusResponse getSigningStatus(UUID contractId, String userEmail, String transactionId) {
-        Contract contract = getContractById(contractId);
-        User user = getUserByEmail(userEmail);
-
-        boolean isTenant = contract.getTenant().getId().equals(user.getId());
-        boolean isLandlord = contract.getLandlord().getId().equals(user.getId());
-
-        if (!isTenant && !isLandlord) {
-            throw new AppException(ErrorCode.UNAUTHORIZED, "Chỉ hai bên trong hợp đồng mới có quyền xem trạng thái ký");
+    public SmartCaStatusResponse getSigningStatus(UUID id, String email, String transactionId) {
+        Contract contract = getContractById(id);
+        User user = getUserByEmail(email);
+        boolean tenant = requireParty(contract, user);
+        requireTransaction(contract, tenant, transactionId);
+        if (signedAt(contract, tenant) != null) return signedResponse(contract, tenant);
+        requireSigningState(contract);
+        if (Boolean.TRUE.equals(tenant ? contract.getTenantSignatureSandbox() : contract.getLandlordSignatureSandbox())
+                && !signingConfig.isSandboxMode()) throw invalid("Chế độ ký thử nghiệm đã tắt. Vui lòng tạo lại bước ký.");
+        var result = vnptSmartCaClient.checkSignStatus(transactionId, signerIdentity(user), user.getFullName());
+        if (!transactionId.equals(result.transactionId())) throw invalid("Kết quả ký không khớp giao dịch.");
+        if (result.success() && result.isSigned() && "SIGNED".equalsIgnoreCase(result.status())) {
+            return applySignature(contract, user, tenant, result.signatureValue(), result.certSerial());
         }
-
-        // If user already signed in DB
-        if ((isTenant && contract.getTenantSignedAt() != null) || (isLandlord && contract.getLandlordSignedAt() != null)) {
-            return SmartCaStatusResponse.builder()
-                    .contractId(contract.getId())
-                    .transactionId(transactionId)
-                    .status("SIGNED")
-                    .certSerial(isTenant ? contract.getTenantCertSerial() : contract.getLandlordCertSerial())
-                    .signedAt(isTenant ? contract.getTenantSignedAt().toString() : contract.getLandlordSignedAt().toString())
-                    .signatureValue(isTenant ? contract.getTenantSignature() : contract.getLandlordSignature())
-                    .contractCompleted(contract.getStatus() == ContractStatus.ACTIVE)
-                    .message("Đã hoàn tất ký số")
-                    .contract(contractMapper.toContractResponse(contract))
-                    .build();
-        }
-
-        String cccd = user.getIdCardNumber() != null ? user.getIdCardNumber() : "001010101001";
-        VnptSmartCaClient.SmartCaStatusResult statusResult = vnptSmartCaClient.checkSignStatus(transactionId, cccd, user.getFullName());
-
-        if (statusResult.isSigned() || "SIGNED".equalsIgnoreCase(statusResult.status())) {
-            return applySignatureAndActivateIfReady(contract, user, isTenant, statusResult.signatureValue(), statusResult.certSerial(), statusResult.certSubject(), transactionId);
-        }
-
-        return SmartCaStatusResponse.builder()
-                .contractId(contract.getId())
-                .transactionId(transactionId)
-                .status(statusResult.status())
-                .message(statusResult.message())
-                .contractCompleted(false)
-                .contract(contractMapper.toContractResponse(contract))
-                .build();
+        return pendingResponse(contract, transactionId, result.status(), result.message());
     }
 
     @Override
-    public List<SmartCaCertificateInfo> getCertificates(String userEmail) {
-        User user = getUserByEmail(userEmail);
-        String cccd = user.getIdCardNumber() != null ? user.getIdCardNumber() : "";
-        return vnptSmartCaClient.getCertificates(cccd);
+    public List<SmartCaCertificateInfo> getCertificates(String email) {
+        return vnptSmartCaClient.getCertificates(signerIdentity(getUserByEmail(email)));
     }
 
-    private SmartCaStatusResponse applySignatureAndActivateIfReady(
-            Contract contract, User user, boolean isTenant,
-            String signatureValue, String certSerial, String certSubject, String txnId) {
+    private void requireSigningState(Contract contract) {
+        if (contract.getStatus() != ContractStatus.AWAITING_SIGNATURES || contract.getDepositPaidAt() == null
+                || contract.getDocumentContent() == null || contract.getDocumentContent().isBlank()) {
+            throw invalid("Chỉ được ký hợp đồng đã cọc và đang chờ hai bên ký.");
+        }
+        if (hasOpenClosure(contract)) throw invalid("Đang có yêu cầu hủy chờ xác nhận, tạm dừng ký hợp đồng.");
+        if (!com.phongtro.backend.service.ContractDocument.deadline(contract).isAfter(Instant.now())) {
+            throw invalid("Hợp đồng đã quá hạn ký. Vui lòng thỏa thuận xử lý tiền cọc.");
+        }
+        Room room = roomRepository.findByIdForUpdate(contract.getRoom().getId()).orElseThrow(() -> invalid("Không tìm thấy phòng."));
+        if (room.getStatus() != RoomStatus.RESERVED) throw invalid("Phòng không còn được giữ cho hợp đồng này.");
+        String hash = com.phongtro.backend.service.ContractDocument.hash(contract.getDocumentContent());
+        if (contract.getDocumentHash() != null && !hash.equals(contract.getDocumentHash())) {
+            throw invalid("Nội dung hợp đồng đã thay đổi. Chưa thể xác nhận chữ ký.");
+        }
+        if (contract.getDocumentHash() == null) contract.setDocumentHash(hash);
+    }
 
+    private void requireTransaction(Contract contract, boolean tenant, String txn) {
+        String expected = tenant ? contract.getTenantSignTxnId() : contract.getLandlordSignTxnId();
+        String hash = tenant ? contract.getTenantSignHash() : contract.getLandlordSignHash();
+        if (txn == null || !txn.equals(expected) || hash == null || contract.getDocumentContent() == null
+                || !hash.equals(com.phongtro.backend.service.ContractDocument.hash(contract.getDocumentContent()))
+                || !hash.equals(contract.getDocumentHash())) {
+            throw invalid("Giao dịch ký không khớp người ký hoặc nội dung hợp đồng. Vui lòng mở lại bước ký.");
+        }
+    }
+
+    private SmartCaStatusResponse applySignature(Contract contract, User user, boolean tenant, String signature, String serial) {
+        requireSigningState(contract);
+        if (signature == null || signature.isBlank() || serial == null || serial.isBlank()) throw invalid("Chưa nhận được đầy đủ bằng chứng chữ ký.");
         Instant now = Instant.now();
-        if (isTenant) {
-            contract.setTenantSignedAt(now);
-            contract.setTenantSignature(signatureValue);
-            contract.setTenantCertSerial(certSerial);
-            contract.setTenantSignTxnId(txnId);
-        } else {
-            contract.setLandlordSignedAt(now);
-            contract.setLandlordSignature(signatureValue);
-            contract.setLandlordCertSerial(certSerial);
-            contract.setLandlordSignTxnId(txnId);
-        }
-
-        // Append certificate stamp to contract document
-        String stamp = buildSignatureStamp(user, isTenant ? "BÊN THUÊ (TENANT)" : "BÊN CHO THUÊ (LANDLORD)",
-                txnId, certSerial, certSubject, signatureValue, now);
-
-        if (contract.getDocumentContent() != null && !contract.getDocumentContent().contains(txnId)) {
-            contract.setDocumentContent(contract.getDocumentContent() + "\n\n" + stamp);
-        }
-
-        boolean bothSigned = contract.getTenantSignedAt() != null && contract.getLandlordSignedAt() != null;
-
-        if (bothSigned) {
-            contract.setStatus(ContractStatus.ACTIVE);
-            contract.setActivatedAt(now);
-
-            Room room = roomRepository.findByIdForUpdate(contract.getRoom().getId())
-                    .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy phòng trọ"));
-            room.setStatus(RoomStatus.RENTED);
-            roomRepository.save(room);
-
-            log.info("Both parties signed contract [{}]. Contract is now ACTIVE and room [{}] is RENTED",
-                    contract.getId(), room.getId());
-
-            String activeMsg = "Hợp đồng thuê phòng \"" + contract.getRoom().getTitle() + "\" (Mã: " + contract.getContractCode() + ") đã được hai bên ký số điện tử VNPT SmartCA và chính thức có hiệu lực!";
-            sendSmartCaNotification(contract.getTenant().getId(), null, "Hợp đồng chính thức có hiệu lực", activeMsg, contract.getId().toString(), NotificationPriority.HIGH);
-            sendSmartCaNotification(contract.getLandlord().getId(), null, "Hợp đồng chính thức có hiệu lực", activeMsg, contract.getId().toString(), NotificationPriority.HIGH);
-        } else {
-            User other = isTenant ? contract.getLandlord() : contract.getTenant();
-            String roleStr = isTenant ? "Khách thuê " + user.getFullName() : "Chủ nhà " + user.getFullName();
-            sendSmartCaNotification(
-                    other.getId(),
-                    user.getId(),
-                    roleStr + " đã ký số hợp đồng",
-                    roleStr + " đã hoàn tất ký số điện tử VNPT SmartCA cho hợp đồng \"" + contract.getContractCode() + "\". Vui lòng thực hiện ký số để hoàn tất.",
-                    contract.getId().toString(),
-                    NotificationPriority.HIGH
-            );
-        }
-
-        Contract savedContract = contractRepository.save(contract);
-
-        return SmartCaStatusResponse.builder()
-                .contractId(savedContract.getId())
-                .transactionId(txnId)
-                .status("SIGNED")
-                .certSerial(certSerial)
-                .certSubject(certSubject)
-                .signedAt(now.toString())
-                .signatureValue(signatureValue)
-                .contractCompleted(bothSigned)
-                .message(bothSigned ? "Hai bên đã ký số thành công. Hợp đồng chính thức có hiệu lực!" : "Ký số thành công. Đang chờ bên còn lại ký số.")
-                .contract(contractMapper.toContractResponse(savedContract))
-                .build();
-    }
-
-    private String buildSignatureStamp(
-            User user, String roleTitle, String txnId,
-            String certSerial, String certSubject, String signatureValue, Instant timestamp) {
-
-        DateTimeFormatter formatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss")
-                .withZone(ZoneId.of("Asia/Ho_Chi_Minh"));
-
-        return "================================================================================\n" +
-               "[CHỨNG THỰC CHỮ KÝ SỐ ĐIỆN TỬ VNPT SmartCA]\n" +
-               "--------------------------------------------------------------------------------\n" +
-               "Người ký: " + user.getFullName() + " (" + roleTitle + ")\n" +
-               "Số CCCD / Mã định danh: " + (user.getIdCardNumber() != null ? user.getIdCardNumber() : "N/A") + "\n" +
-               "Mã giao dịch ký số: " + txnId + "\n" +
-               "Số Serial chứng thư số: " + (certSerial != null ? certSerial : "VNPT-CA-AUTO") + "\n" +
-               "Chủ thể chứng thư (Subject): " + (certSubject != null ? certSubject : "CN=" + user.getFullName()) + "\n" +
-               "Tổ chức cấp chứng thư: VNPT-CA Remote Signing Service (VNPT IT)\n" +
-               "Thời gian ký số: " + formatter.format(timestamp) + " (Giờ Việt Nam)\n" +
-               "Chuỗi ký số bảo mật: " + signatureValue + "\n" +
-               "Trạng thái: CHỮ KÝ SỐ HỢP LỆ VÀ ĐÃ XÁC THỰC TOÀN VẸN\n" +
-               "================================================================================";
-    }
-
-    private String computeSha256Hex(String text) {
-        try {
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] hash = md.digest(text.getBytes(StandardCharsets.UTF_8));
-            StringBuilder hexString = new StringBuilder();
-            for (byte b : hash) {
-                String hex = Integer.toHexString(0xff & b);
-                if (hex.length() == 1) hexString.append('0');
-                hexString.append(hex);
+        if (tenant) { contract.setTenantSignedAt(now); contract.setTenantSignature(signature); contract.setTenantCertSerial(serial); }
+        else { contract.setLandlordSignedAt(now); contract.setLandlordSignature(signature); contract.setLandlordCertSerial(serial); }
+        // The agreed document is immutable. Signature evidence is stored separately.
+        boolean both = contract.getTenantSignedAt() != null && contract.getLandlordSignedAt() != null;
+        if (both) {
+            if (!contract.getDocumentHash().equals(contract.getTenantSignHash()) || !contract.getDocumentHash().equals(contract.getLandlordSignHash())) {
+                throw invalid("Hai chữ ký chưa cùng xác nhận một nội dung hợp đồng.");
             }
-            return hexString.toString();
-        } catch (Exception e) {
-            throw new AppException(ErrorCode.UNCATEGORIZED_EXCEPTION, "Lỗi tính toán mã băm văn bản: " + e.getMessage());
+            contract.setStatus(ContractStatus.ACTIVE); contract.setActivatedAt(now);
+            Room room = roomRepository.findByIdForUpdate(contract.getRoom().getId()).orElseThrow();
+            room.setStatus(RoomStatus.RENTED); roomRepository.save(room);
+            String text = "Hai bên đã hoàn tất ký hợp đồng " + contract.getContractCode() + ".";
+            sendSmartCaNotification(contract.getTenant().getId(), null, "Hai bên đã hoàn tất ký hợp đồng", text, contract.getId().toString(), NotificationPriority.HIGH);
+            sendSmartCaNotification(contract.getLandlord().getId(), null, "Hai bên đã hoàn tất ký hợp đồng", text, contract.getId().toString(), NotificationPriority.HIGH);
+        } else {
+            User other = tenant ? contract.getLandlord() : contract.getTenant();
+            sendSmartCaNotification(other.getId(), user.getId(), "Bên còn lại đã ký hợp đồng", "Vui lòng đọc và ký hợp đồng trước hạn ký.", contract.getId().toString(), NotificationPriority.HIGH);
         }
+        contractRepository.save(contract);
+        return signedResponse(contract, tenant);
     }
 
-    private Contract getContractById(UUID contractId) {
-        return contractRepository.findById(contractId)
-                .orElseThrow(() -> new AppException(ErrorCode.CONTRACT_NOT_FOUND, "Không tìm thấy hợp đồng " + contractId));
+    private SmartCaStatusResponse signedResponse(Contract c, boolean tenant) {
+        boolean sandbox = Boolean.TRUE.equals(tenant ? c.getTenantSignatureSandbox() : c.getLandlordSignatureSandbox());
+        return SmartCaStatusResponse.builder().contractId(c.getId()).transactionId(tenant ? c.getTenantSignTxnId() : c.getLandlordSignTxnId())
+                .status("SIGNED").signatureValue(tenant ? c.getTenantSignature() : c.getLandlordSignature())
+                .certSerial(tenant ? c.getTenantCertSerial() : c.getLandlordCertSerial()).signedAt(signedAt(c, tenant).toString())
+                .contractCompleted(c.getStatus() == ContractStatus.ACTIVE)
+                .message(sandbox ? "Đã xác nhận ký thử nghiệm; đây không phải chữ ký số thật." : "Đã nhận kết quả ký từ VNPT SmartCA.")
+                .contract(contractMapper.toContractResponse(c)).build();
     }
-
+    private SmartCaStatusResponse pendingResponse(Contract c, String txn, String status, String message) {
+        return SmartCaStatusResponse.builder().contractId(c.getId()).transactionId(txn).status(status).message(message)
+                .contractCompleted(false).contract(contractMapper.toContractResponse(c)).build();
+    }
+    private Instant signedAt(Contract c, boolean tenant) { return tenant ? c.getTenantSignedAt() : c.getLandlordSignedAt(); }
+    private boolean requireParty(Contract c, User user) {
+        if (c.getTenant().getId().equals(user.getId())) return true;
+        if (c.getLandlord().getId().equals(user.getId())) return false;
+        throw new AppException(ErrorCode.UNAUTHORIZED, "Chỉ hai bên trong hợp đồng được thực hiện bước ký.");
+    }
+    private String signerIdentity(User user) {
+        if (user.getIdCardNumber() != null && !user.getIdCardNumber().isBlank()) return user.getIdCardNumber().trim();
+        if (signingConfig.isSandboxMode()) return "DEMO-" + user.getId();
+        throw invalid("Vui lòng hoàn tất hồ sơ định danh trước khi ký SmartCA.");
+    }
+    private AppException invalid(String text) { return new AppException(ErrorCode.OPERATION_NOT_ALLOWED, text); }
+    private Contract getContractById(UUID id) {
+        return contractRepository.findByIdForUpdate(id).orElseThrow(() -> new AppException(ErrorCode.CONTRACT_NOT_FOUND));
+    }
     private User getUserByEmail(String email) {
-        return userRepository.findByEmail(email)
-                .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND, "Không tìm thấy người dùng với email " + email));
+        return userRepository.findByEmail(email).orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
     }
-
-    private boolean hasOpenClosure(Contract contract) {
-        return contract.getClosureRequests() != null && contract.getClosureRequests().stream().anyMatch(r ->
-                r.getStatus() == ContractClosure.Status.PENDING || r.getStatus() == ContractClosure.Status.ACCEPTED);
+    private boolean hasOpenClosure(Contract c) {
+        return c.getClosureRequests().stream().anyMatch(r -> r.getStatus() == ContractClosure.Status.PENDING || r.getStatus() == ContractClosure.Status.ACCEPTED);
     }
 
     private void sendSmartCaNotification(UUID recipientId, UUID senderId, String title, String content, String contractId, NotificationPriority priority) {

@@ -10,6 +10,17 @@ def auth_headers():
 
 
 @pytest.mark.asyncio
+async def test_fraud_accepts_optional_description_like_room_submission(auth_headers):
+    """Room creation permits missing description; assess available facts without inventing text."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        response = await ac.post("/ai/fraud/check-listing", headers=auth_headers, json={
+            "title": "Phòng", "price": 4000000, "district": "Quận 7", "area": 25,
+        })
+    assert response.status_code == 200
+    assert 0 <= response.json()["fraud_score"] <= 1
+
+
+@pytest.mark.asyncio
 async def test_fraud_check_unauthorized():
     """Kiểm tra chặn truy cập nếu không có API key nội bộ"""
     payload = {
@@ -67,7 +78,7 @@ async def test_fraud_check_extreme_low_price(auth_headers):
     assert data["risk_level"] == "HIGH"
     assert data["is_fraud"] is True
     assert data["fraud_score"] >= 0.65
-    assert any("thấp bất thường" in r for r in data["reasons"])
+    assert any("thấp hơn" in r and "tham chiếu" in r for r in data["reasons"])
 
 
 @pytest.mark.asyncio

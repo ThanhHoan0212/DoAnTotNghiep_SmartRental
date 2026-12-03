@@ -9,14 +9,16 @@ interface PriceTrendWidgetProps {
 }
 
 export default function PriceTrendWidget({ district = 'Quận 7', roomType = 'phòng trọ' }: PriceTrendWidgetProps) {
+  return <PriceTrendContent key={JSON.stringify([district, roomType])} district={district} roomType={roomType} />;
+}
+
+function PriceTrendContent({ district = 'Quận 7', roomType = 'phòng trọ' }: PriceTrendWidgetProps) {
   const [data, setData] = useState<PricePredictionResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let isMounted = true;
-    setIsLoading(true);
-    setError(null);
 
     aiService.predictPrice(district, roomType)
       .then((res) => {
@@ -122,11 +124,11 @@ export default function PriceTrendWidget({ district = 'Quận 7', roomType = 'ph
         </div>
       </div>
 
-      {/* Khoảng tin cậy 95% */}
+      {/* Khoảng tham khảo; độ phủ thực nghiệm được lưu trong báo cáo đánh giá */}
       {data.confidence_interval && data.confidence_interval.length === 2 && (
         <div style={{ marginBottom: '14px', background: '#f1f5f9', padding: '10px 14px', borderRadius: '10px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: '#475569', fontWeight: 500 }}>
-            <span>Khoảng giá dự báo (độ tin cậy 95%):</span>
+            <span>Khoảng giá tham khảo:</span>
             <span style={{ fontWeight: 700, color: '#1e293b' }}>
               {data.confidence_interval[0].toLocaleString('vi-VN')} đ - {data.confidence_interval[1].toLocaleString('vi-VN')} đ
             </span>

@@ -72,7 +72,7 @@ async def get_personalized_recommendation(req: PersonalizedRecommendRequest):
     Cho phép Spring Boot Backend truyền trực tiếp danh sách Favorite / Viewed rooms
     của user trong session hiện tại để nhận gợi ý tức thì mà không cần đồng bộ DB trước.
     """
-    logger.info("Personalized recommendation for user_id=%d with %d favorites, %d views",
+    logger.info("Personalized recommendation for user_id=%s with %d favorites, %d views",
                 req.user_id, len(req.favorite_room_ids or []), len(req.viewed_room_ids or []))
     return recommendation_service.get_personalized_recommendations(req)
 

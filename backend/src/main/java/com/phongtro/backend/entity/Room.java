@@ -72,6 +72,20 @@ public class Room extends BaseEntity {
     @Builder.Default
     private RoomStatus status = RoomStatus.PENDING;
 
+    @Column(name = "moderation_version", nullable = false)
+    @Builder.Default
+    private long moderationVersion = 0;
+
+    @Column(name = "ai_review_status", nullable = false, length = 20)
+    @Builder.Default
+    private String aiReviewStatus = "NOT_CHECKED";
+
+    @Column(name = "ai_review_json", columnDefinition = "TEXT")
+    private String aiReviewJson;
+
+    @Column(name = "ai_checked_at")
+    private java.time.Instant aiCheckedAt;
+
     @Column(name = "view_count", nullable = false)
     @Builder.Default
     private Long viewCount = 0L;

@@ -1,0 +1,16 @@
+.home-room-notice { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; padding: 15px 18px; border: 1px solid #dce5d7; border-radius: 12px; background: #f5f8f2; color: #53664b; font-size: 13px; line-height: 1.6; }
+.home-room-notice p { margin: 0; flex: 1 1 280px; }
+.home-room-notice button { flex-shrink: 0; }
+.home-room-state { padding: 28px 20px; border: 1px solid #dce5d7; border-radius: 14px; background: #f5f8f2; text-align: center; color: #53664b; }
+.home-room-state p { margin: 0 0 12px; line-height: 1.6; }
+.home-room-state-error { border-color: #fecaca; color: #991b1b; background: #fff7f7; }
+.home-recommendation-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; }
+.home-recommendation-description { margin: -8px 0 22px; color: var(--sr-muted); font-size: 13px; line-height: 1.7; }
+.home-recommended-room { min-width: 0; display: flex; flex-direction: column; }
+.home-recommended-room > .room-card { flex: 1; }
+.home-recommendation-reason { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0 0; padding: 12px 14px; border-radius: 12px; background: #edf4e8; color: #4a673f; font-size: 12px; line-height: 1.7; }
+.home-recommendation-reason > svg { flex-shrink: 0; margin-top: 3px; }
+@media (max-width: 550px) {
+  .home-recommendation-actions { gap: 10px; }
+  .home-recommendation-actions .btn { font-size: 12px; padding: 10px 12px; }
+}
