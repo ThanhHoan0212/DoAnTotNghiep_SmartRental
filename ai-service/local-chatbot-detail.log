@@ -1,0 +1,28 @@
+{"time": "2026-12-03 14:51:06,031", "level": "DEBUG", "module": "asyncio", "message": "Using proactor: IocpProactor"}
+INFO:     Started server process [5732]
+INFO:     Waiting for application startup.
+{"time": "2026-12-03 14:51:06,077", "level": "INFO", "module": "ai_service", "message": "Initializing SmartRental AI Service..."}
+{"time": "2026-12-03 14:51:06,077", "level": "INFO", "module": "ai_service", "message": "Service Environment: development | Port: 8000"}
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+{"time": "2026-12-03 14:52:35,380", "level": "INFO", "module": "ai_service.api.chatbot", "message": "Chatbot message from session=[26f15a5416086a8be28f5eaed9ee0e2ae2071dfff71b8cd37895dcd8c8009cbf]: 'Gi� \u0111i\u1ec7n t\u1eebng khu v\u1ef1c, Qu\u1eadn 7 kh�c B�nh Th\u1ea1nh kh�ng?'"}
+INFO:     127.0.0.1:55350 - "POST /ai/chatbot/respond HTTP/1.1" 200 OK
+{"time": "2026-12-03 14:52:35,445", "level": "INFO", "module": "ai_service.api.chatbot", "message": "Chatbot message from session=[26f15a5416086a8be28f5eaed9ee0e2ae2071dfff71b8cd37895dcd8c8009cbf]: '150 kWh, ch\u1ee7 nh� thu 3.500\u0111/s\u1ed1'"}
+INFO:     127.0.0.1:55350 - "POST /ai/chatbot/respond HTTP/1.1" 200 OK
+{"time": "2026-12-03 14:52:35,472", "level": "INFO", "module": "ai_service.api.chatbot", "message": "Chatbot message from session=[26f15a5416086a8be28f5eaed9ee0e2ae2071dfff71b8cd37895dcd8c8009cbf]: 'C�n 200 s\u1ed1 th� sao?'"}
+INFO:     127.0.0.1:55350 - "POST /ai/chatbot/respond HTTP/1.1" 200 OK
+{"time": "2026-12-03 14:52:35,490", "level": "INFO", "module": "ai_service.api.chatbot", "message": "Chatbot message from session=[3120f6690b9441234404d890d9e7362596f3d82559ba17a064170c7ede909290]: '200 s\u1ed1 \u0111i\u1ec7n th� sao?'"}
+INFO:     127.0.0.1:55350 - "POST /ai/chatbot/respond HTTP/1.1" 200 OK
+{"time": "2026-12-03 14:52:35,562", "level": "INFO", "module": "ai_service.api.chatbot", "message": "Chatbot message from session=[26f15a5416086a8be28f5eaed9ee0e2ae2071dfff71b8cd37895dcd8c8009cbf]: 'T�m ph�ng Qu\u1eadn 7 d\u01b0\u1edbi 5 tri\u1ec7u'"}
+INFO:     127.0.0.1:55350 - "POST /ai/chatbot/respond HTTP/1.1" 200 OK
+{"time": "2026-12-03 14:52:35,588", "level": "INFO", "module": "ai_service.api.chatbot", "message": "Chatbot message from session=[6002cd0b777e01cf96e5318c59afae842cfe904ffaedc36ca27cff69872da9c2]: 'Gi� thu� ph�ng n�y?'"}
+INFO:     127.0.0.1:55350 - "POST /ai/chatbot/respond HTTP/1.1" 200 OK
+{"time": "2026-12-03 14:52:35,605", "level": "INFO", "module": "ai_service.api.chatbot", "message": "Chatbot message from session=[1e0aaf5f8537ab7476a1e4df43c6cea956ef4e55c392f3549825d363b994ef79]: 'Gi� \u0111i\u1ec7n ph�ng n�y?'"}
+INFO:     127.0.0.1:55350 - "POST /ai/chatbot/respond HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55350 - "GET /ai/chatbot/history/26f15a5416086a8be28f5eaed9ee0e2ae2071dfff71b8cd37895dcd8c8009cbf HTTP/1.1" 200 OK
+{"time": "2026-12-03 14:53:11,263", "level": "INFO", "module": "ai_service.api.chatbot", "message": "Chatbot message from session=[3066d2611899f41189246381f33cf0383579fa37e9201cda991e0204ddf53c23]: 'Gi� \u0111i\u1ec7n Qu\u1eadn 7 kh�c B�nh Th\u1ea1nh kh�ng?'"}
+INFO:     127.0.0.1:57751 - "POST /ai/chatbot/respond HTTP/1.1" 200 OK
+{"time": "2026-12-03 14:53:19,565", "level": "INFO", "module": "ai_service.api.chatbot", "message": "Chatbot message from session=[3066d2611899f41189246381f33cf0383579fa37e9201cda991e0204ddf53c23]: '150 kWh, ch\u1ee7 nh� thu 3.500\u0111/s\u1ed1'"}
+INFO:     127.0.0.1:55277 - "POST /ai/chatbot/respond HTTP/1.1" 200 OK
+{"time": "2026-12-03 14:53:35,764", "level": "INFO", "module": "ai_service.api.chatbot", "message": "Chatbot message from session=[8a7a4f25e2ee45c9e94e405b5eef423b5cd989b2a818df299e3f8231a6dae67f]: '200 s\u1ed1 \u0111i\u1ec7n th� sao?'"}
+INFO:     127.0.0.1:60368 - "POST /ai/chatbot/respond HTTP/1.1" 200 OK
