@@ -159,11 +159,16 @@ public class VnptSmartCaClientImpl implements VnptSmartCaClient {
 
     @Override
     public SmartCaSignInitResult initiateSign(String userId, String userName, String transactionId, String docId, String dataHashHex, String serialNumber) {
-        String cleanUserId = userId != null ? userId.trim() : "001010101001";
+        String cleanUserId = userId != null ? userId.trim() : "";
         String txnId = (transactionId != null && !transactionId.isEmpty())
                 ? transactionId
                 : "SP_CA_" + System.currentTimeMillis();
 
+        if (smartCaProperties.isSandboxMode()) {
+            transactionRegistry.put(txnId, new TxnState(txnId, cleanUserId, userName, docId, dataHashHex,
+                    true, false, Instant.now(), null, null, null));
+            return new SmartCaSignInitResult(true, txnId, "PENDING_CONFIRMATION", "Đã tạo bước ký thử nghiệm; đây không phải chữ ký số thật.", true);
+        }
         Map<String, Object> reqBody = new HashMap<>();
         reqBody.put("sp_id", smartCaProperties.getSpId());
         reqBody.put("sp_password", smartCaProperties.getSpPassword());
@@ -234,16 +239,21 @@ public class VnptSmartCaClientImpl implements VnptSmartCaClient {
                 isSandbox, false, Instant.now(), null, null, null
         ));
 
-        return new SmartCaSignInitResult(true, txnId, status, message, isSandbox);
+        return new SmartCaSignInitResult(isRealSuccess || isSandbox, txnId, isRealSuccess || isSandbox ? status : "FAILED", message, isSandbox);
     }
 
     @Override
     public SmartCaConfirmResult confirmSign(String userId, String userName, String transactionId, String pin, String sad, boolean forceSandbox) {
         TxnState state = transactionRegistry.get(transactionId);
-        boolean useSandbox = forceSandbox || (state != null && state.isSandbox()) || smartCaProperties.isSandboxMode();
+        boolean useSandbox = smartCaProperties.isSandboxMode() && state != null && state.isSandbox();
+        if (state == null || !Objects.equals(state.userId(), userId) || (forceSandbox && !useSandbox)
+                || (state.isSandbox() && !smartCaProperties.isSandboxMode())) {
+            return new SmartCaConfirmResult(false, transactionId, "FAILED", "Giao dịch ký không hợp lệ hoặc đã hết phiên. Vui lòng tạo lại bước ký.", null, null, null);
+        }
+        if (state.isSigned()) return new SmartCaConfirmResult(true, transactionId, "SIGNED", "Đã xác nhận ký.", state.signatureValue(), state.certSerial(), state.certSubject());
 
         // 1. Try real VNPT SmartCA confirm API if not purely forced sandbox
-        if (!forceSandbox) {
+        if (!useSandbox) {
             try {
                 String url = smartCaProperties.getBaseUrl() + "/v2/signatures/confirm";
                 Map<String, Object> reqBody = new HashMap<>();
@@ -274,11 +284,11 @@ public class VnptSmartCaClientImpl implements VnptSmartCaClient {
                 if (statusCode == 200 || statusCode == 0) {
                     JsonNode dataNode = root.path("data");
                     String sig = dataNode.path("signature").asText(dataNode.path("signatures").asText(""));
-                    String certSerial = dataNode.path("serial_number").asText("VNPT-CA-" + Math.abs(transactionId.hashCode()));
+                    String certSerial = dataNode.path("serial_number").asText("");
                     String certSubject = "CN=" + (userName != null ? userName : userId) + ", O=VNPT SmartCA, C=VN";
 
-                    if (sig.isEmpty()) {
-                        sig = generateSimulatedSignature(state != null ? state.dataHash() : transactionId);
+                    if (sig.isBlank() || certSerial.isBlank()) {
+                        return new SmartCaConfirmResult(false, transactionId, "PENDING_CONFIRMATION", "Chưa nhận đủ bằng chứng chữ ký từ VNPT SmartCA.", null, null, null);
                     }
 
                     // Update registry
@@ -328,7 +338,13 @@ public class VnptSmartCaClientImpl implements VnptSmartCaClient {
     @Override
     public SmartCaStatusResult checkSignStatus(String transactionId, String userId, String userName) {
         TxnState state = transactionRegistry.get(transactionId);
-        if (state != null && state.isSigned()) {
+        if (state == null || !Objects.equals(state.userId(), userId) || (state.isSandbox() && !smartCaProperties.isSandboxMode())) {
+            return new SmartCaStatusResult(false, transactionId, "FAILED", "Giao dịch không hợp lệ hoặc đã hết phiên. Vui lòng tạo lại bước ký.", null, null, null, false);
+        }
+        if (state.isSandbox() && !state.isSigned()) {
+            return new SmartCaStatusResult(true, transactionId, "PENDING_CONFIRMATION", "Đang chờ xác nhận ký thử nghiệm.", null, null, null, false);
+        }
+        if (state.isSigned()) {
             return new SmartCaStatusResult(
                     true, transactionId, "SIGNED", "Ký số đã hoàn tất",
                     state.signatureValue(), state.certSerial(), state.certSubject(), true
@@ -358,13 +374,13 @@ public class VnptSmartCaClientImpl implements VnptSmartCaClient {
             JsonNode dataNode = root.path("data");
             String signStatus = dataNode.path("status").asText(root.path("message").asText(""));
 
-            if ("SIGNED".equalsIgnoreCase(signStatus) || "SUCCESS".equalsIgnoreCase(signStatus) || statusCode == 200) {
+            if ((statusCode == 200 || statusCode == 0) && ("SIGNED".equalsIgnoreCase(signStatus) || "SUCCESS".equalsIgnoreCase(signStatus))) {
                 String sig = dataNode.path("signature").asText("");
-                String certSerial = dataNode.path("serial_number").asText("VNPT-CA-" + Math.abs(transactionId.hashCode()));
+                String certSerial = dataNode.path("serial_number").asText("");
                 String certSubject = "CN=" + (userName != null ? userName : "User") + ", O=VNPT SmartCA, C=VN";
 
-                if (sig.isEmpty()) {
-                    sig = generateSimulatedSignature(state != null ? state.dataHash() : transactionId);
+                if (sig.isBlank() || certSerial.isBlank()) {
+                    return new SmartCaStatusResult(false, transactionId, "PENDING_CONFIRMATION", "Chưa nhận đủ bằng chứng chữ ký từ VNPT SmartCA.", null, null, null, false);
                 }
 
                 if (state != null) {

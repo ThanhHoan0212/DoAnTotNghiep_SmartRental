@@ -10,6 +10,7 @@ import com.phongtro.backend.dto.response.RoomResponse;
 import com.phongtro.backend.dto.response.RoomSummaryResponse;
 import com.phongtro.backend.entity.RoomStatus;
 import com.phongtro.backend.service.RoomService;
+import com.phongtro.backend.service.RoomViewService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -31,6 +32,7 @@ import java.util.UUID;
 public class RoomController {
 
     private final RoomService roomService;
+    private final RoomViewService roomViewService;
 
     @GetMapping
     @Operation(summary = "Lấy danh sách phòng trọ đã được duyệt", description = "API công khai hỗ trợ phân trang và lọc theo quận/huyện, khoảng giá, tiện ích")
@@ -55,10 +57,20 @@ public class RoomController {
     }
 
     @GetMapping("/{id}")
-    @Operation(summary = "Xem chi tiết phòng trọ", description = "API công khai xem toàn bộ thông tin phòng, tiện ích, hình ảnh, thông tin chủ nhà và tự động tăng lượt xem (view count)")
-    public ResponseEntity<ApiResponse<RoomResponse>> getRoomDetail(@PathVariable UUID id) {
-        RoomResponse response = roomService.getRoomDetail(id, true);
+    @Operation(summary = "Xem chi tiết phòng trọ", description = "Chỉ đọc nội dung; ghi nhận lượt xem qua POST /rooms/{id}/views")
+    public ResponseEntity<ApiResponse<RoomResponse>> getRoomDetail(@PathVariable UUID id, Authentication authentication) {
+        RoomResponse response = roomService.getRoomDetail(id, authentication == null ? null : authentication.getName());
         return ResponseEntity.ok(ApiResponse.success(response));
+    }
+
+    public record ViewRequest(UUID visitorId) {}
+
+    @PostMapping("/{id}/views")
+    @Operation(summary = "Ghi nhận lượt xem", description = "Mỗi tài khoản/trình duyệt tối đa một lượt mỗi tin trong 30 phút; không tính chủ tin/admin")
+    public ApiResponse<RoomViewService.ViewResult> recordView(@PathVariable UUID id,
+            @RequestBody(required = false) ViewRequest request, Authentication authentication) {
+        return ApiResponse.success(roomViewService.record(id, request == null ? null : request.visitorId(),
+                authentication == null ? null : authentication.getName()));
     }
 
     @PostMapping
@@ -137,8 +149,8 @@ public class RoomController {
     @Operation(summary = "[Admin] Duyệt hoặc thay đổi trạng thái tin đăng", description = "Quản trị viên duyệt (APPROVED), từ chối (REJECTED) hoặc ẩn (HIDDEN) tin đăng")
     public ResponseEntity<ApiResponse<RoomResponse>> updateRoomStatus(
             @PathVariable UUID id,
-            @Valid @RequestBody UpdateRoomStatusRequest request) {
-        RoomResponse response = roomService.updateRoomStatus(id, request.getStatus());
+            @Valid @RequestBody UpdateRoomStatusRequest request, Authentication authentication) {
+        RoomResponse response = roomService.updateRoomStatus(id, request, authentication.getName());
         return ResponseEntity.ok(ApiResponse.success("Cập nhật trạng thái tin đăng thành công", response));
     }
 }

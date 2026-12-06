@@ -25,4 +25,8 @@ public class ChatbotResponseDto {
 
     @JsonProperty("suggested_rooms")
     private List<Object> suggestedRooms;
+    private List<Map<String, Object>> sources;
+    @JsonProperty("follow_up_questions")
+    private List<String> followUpQuestions;
+    private Map<String, Object> entities;
 }

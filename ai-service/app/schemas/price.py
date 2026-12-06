@@ -10,6 +10,9 @@ class TrendDirection(str, Enum):
 
 
 class PricePredictionResponse(BaseModel):
+    data_source: str = "unknown"
+    observed_month: Optional[str] = None
+    forecast_month: Optional[str] = None
     district: str = Field(..., examples=["Quận 7"], description="Quận/Huyện dự đoán")
     room_type: Optional[str] = Field(default=None, examples=["phòng trọ"], description="Loại phòng (nếu có)")
     current_avg_price: float = Field(..., examples=[3200000.0], description="Giá trung bình hiện tại (VND)")
@@ -18,7 +21,7 @@ class PricePredictionResponse(BaseModel):
     confidence_interval: List[float] = Field(
         ...,
         examples=[[3100000.0, 3600000.0]],
-        description="Khoảng tin cậy 95% [giá_tối_thiểu, giá_tối_đa]"
+        description="Khoảng giá tham khảo [giá_tối_thiểu, giá_tối_đa]; không bảo đảm độ phủ 95% trên dữ liệu thực tế"
     )
     change_percentage: Optional[float] = Field(default=None, examples=[4.69], description="Tỷ lệ biến động giá dự kiến (%)")
     factors: List[str] = Field(
@@ -39,6 +42,7 @@ class DistrictPriceOverview(BaseModel):
 
 
 class MarketTrendSummaryResponse(BaseModel):
+    data_source: str = "unknown"
     updated_at: str
     overall_market_trend: TrendDirection
     districts: List[DistrictPriceOverview]

@@ -1,3 +1,4 @@
+import { validDeposit } from '../utils/contractWorkflow';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Calendar, DollarSign, FileText, AlertCircle, CheckCircle2, X, ShieldAlert } from 'lucide-react';
@@ -82,8 +83,8 @@ export const RentalRequestModal: React.FC<RentalRequestModalProps> = ({
       return;
     }
 
-    if (depositAmount < 0) {
-      setError('Tiền đặt cọc không thể âm.');
+    if (!validDeposit(depositAmount)) {
+      setError('Tiền cọc phải là số nguyên từ 5.000 đến 9.999.999.999 đồng để thanh toán qua VNPAY.');
       return;
     }
 
@@ -97,9 +98,9 @@ export const RentalRequestModal: React.FC<RentalRequestModalProps> = ({
         terms: terms.trim() || undefined,
       });
       onSuccess(contract);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Lỗi khi gửi yêu cầu thuê phòng:', err);
-      const msg = err.response?.data?.message || err.message || 'Không thể tạo yêu cầu thuê phòng. Vui lòng thử lại sau.';
+      const msg = err instanceof Error ? err.message : 'Không thể tạo yêu cầu thuê phòng. Vui lòng thử lại sau.';
       setError(msg);
     } finally {
       setIsSubmitting(false);
@@ -318,8 +319,9 @@ export const RentalRequestModal: React.FC<RentalRequestModalProps> = ({
               <input
                 type="number"
                 value={depositAmount}
-                min={0}
-                step={100000}
+                min={5000}
+                max={9999999999}
+                step={1}
                 onChange={(e) => setDepositAmount(Number(e.target.value))}
                 required
                 style={{

@@ -68,7 +68,9 @@ async def test_chatbot_search_new_room(auth_headers):
     payload = {
         "session_id": "session-search",
         "message": "tìm phòng dưới 4 triệu ở quận 7 có ban công",
-        "context": None
+        "context": None,
+        "candidate_rooms": [{"room_id": "b0000000-0000-0000-0000-000000000045", "title": "Phòng còn trống", "price": 3500000,
+                             "area": 25, "district": "Quận 7", "amenities": ["Ban công thoáng mát"]}]
     }
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         response = await ac.post("/ai/chatbot/respond", json=payload, headers=auth_headers)

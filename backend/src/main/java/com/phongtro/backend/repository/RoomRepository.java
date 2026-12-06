@@ -34,6 +34,14 @@ public interface RoomRepository extends JpaRepository<Room, UUID>, JpaSpecificat
 
     Page<Room> findByLandlordAndStatus(User landlord, RoomStatus status, Pageable pageable);
 
+    @Query("SELECT DISTINCT r FROM Room r LEFT JOIN FETCH r.amenities " +
+            "WHERE r.status = com.phongtro.backend.entity.RoomStatus.APPROVED " +
+            "ORDER BY r.viewCount DESC, r.createdAt DESC, r.id")
+    java.util.List<Room> findAvailableRecommendationRooms();
+
+    @Query("SELECT DISTINCT r FROM Room r LEFT JOIN FETCH r.amenities WHERE r.id IN :ids")
+    java.util.List<Room> findRecommendationReferences(@Param("ids") java.util.Collection<UUID> ids);
+
     @Query("SELECT r FROM Room r " +
             "LEFT JOIN FETCH r.images " +
             "LEFT JOIN FETCH r.amenities " +
@@ -43,6 +51,9 @@ public interface RoomRepository extends JpaRepository<Room, UUID>, JpaSpecificat
     @Modifying
     @Query("UPDATE Room r SET r.viewCount = r.viewCount + 1 WHERE r.id = :id")
     int incrementViewCount(@Param("id") UUID id);
+
+    @Query("SELECT r.viewCount FROM Room r WHERE r.id = :id")
+    Long getViewCount(@Param("id") UUID id);
 
     @Query("SELECT new com.phongtro.backend.dto.response.DistrictCountResponse(r.district, COUNT(r)) " +
             "FROM Room r " +

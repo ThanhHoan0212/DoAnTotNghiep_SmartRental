@@ -37,6 +37,9 @@ class SearchHistoryServiceTest {
     @Mock
     private UserRepository userRepository;
 
+    @Mock
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
     @InjectMocks
     private SearchHistoryServiceImpl searchHistoryService;
 
@@ -67,7 +70,9 @@ class SearchHistoryServiceTest {
 
         searchHistoryService.saveSearchHistory(request, sampleUser.getEmail());
 
-        verify(searchHistoryRepository, times(1)).save(any(SearchHistory.class));
+        verify(jdbc).update(contains("ON CONFLICT (user_id, search_key)"), any(UUID.class), eq(sampleUser.getId()),
+                eq("phòng trọ giá rẻ có gác"), eq("Bình Thạnh"), eq(2000000.0), eq(5000000.0));
+        verify(searchHistoryRepository, never()).save(any());
     }
 
     @Test
@@ -82,6 +87,7 @@ class SearchHistoryServiceTest {
 
         verify(searchHistoryRepository, never()).save(any(SearchHistory.class));
         verify(userRepository, never()).findByEmail(any());
+        verifyNoInteractions(jdbc);
     }
 
     @Test

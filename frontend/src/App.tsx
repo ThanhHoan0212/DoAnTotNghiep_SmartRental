@@ -9,6 +9,7 @@ import LoginPage from "./pages/LoginPage";
 import RegisterPage from "./pages/RegisterPage";
 import ProfilePage from "./pages/ProfilePage";
 import PostRoomPage from "./pages/PostRoomPage";
+import MyRoomsPage from "./pages/MyRoomsPage";
 import RoomDetailPage from "./pages/RoomDetailPage";
 import RoomsPage from "./pages/RoomsPage";
 import FavoritesPage from "./pages/FavoritesPage";
@@ -29,6 +30,7 @@ function App() {
       <Header />
 
       <Routes>
+        <Route path="/my-rooms" element={<ProtectedRoute allowedRoles={['LANDLORD', 'ADMIN']}><MyRoomsPage /></ProtectedRoute>} />
         <Route path="/chat" element={<ProtectedRoute><ChatPage /></ProtectedRoute>} />
         <Route path="/admin/*" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminPage /></ProtectedRoute>} />
         <Route path="/support" element={<ProtectedRoute><SupportResultsPage /></ProtectedRoute>} />

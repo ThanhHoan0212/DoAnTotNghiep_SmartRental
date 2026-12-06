@@ -1,0 +1,28 @@
+.fraud-evidence { color:#263b32; line-height:1.65; margin-top:16px; }
+.fraud-evidence section { background:#fff; border:1px solid #dce6df; border-radius:10px; padding:16px; margin:12px 0; }
+.fraud-evidence h4 { font-size:15px; margin:0 0 10px; }
+.fraud-evidence p { margin:8px 0; }
+.fraud-evidence small { display:block; font-size:12px; color:#586c60; }
+.fraud-evidence .fraud-data-source,.fraud-reference-note { background:#fff7e5; border-radius:6px; padding:10px; }
+.fraud-price-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:12px 0; }
+.fraud-price-grid div { border:1px solid #e2eae5; border-radius:8px; padding:12px; }
+.fraud-price-grid dt { color:#5c6e63; font-size:12px; }
+.fraud-price-grid dd { font-size:16px; font-weight:700; margin:4px 0 0; overflow-wrap:anywhere; }
+.fraud-score-table { overflow-x:auto; }
+.fraud-score-table table { border-collapse:collapse; width:100%; font-size:12px; }
+.fraud-score-table th,.fraud-score-table td { padding:8px; text-align:left; border-bottom:1px solid #e2eae5; }
+.fraud-score-table th { background:#f4f8f5; }
+.fraud-evidence summary { cursor:pointer; font-weight:600; }
+.fraud-evidence li { margin:6px 0; }
+.fraud-evidence-legacy { padding:12px; background:#fff7e5; border-radius:8px; }
+.fraud-summary { border:1px solid #cbd9e7; border-left:4px solid #4b739a; background:#f3f7fc; border-radius:10px; padding:16px; line-height:1.65; }
+.fraud-summary-heading { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px 16px; }
+.fraud-summary-heading strong { font-size:18px; }
+.fraud-summary-heading b { font-size:22px; white-space:nowrap; }
+.fraud-summary p { margin:8px 0; }
+.fraud-summary-medium,.fraud-summary-incomplete { border-color:#c19b36; background:#fffaeb; }
+.fraud-summary-high { border-color:#c45555; background:#fff3f3; }
+.fraud-coverage { font-size:13px; }
+.fraud-score-legend { display:flex; flex-wrap:wrap; gap:6px 16px; font-size:12px; font-weight:600; padding:10px 0; border-top:1px solid #ccd5dc; border-bottom:1px solid #ccd5dc; }
+.fraud-scoring-details { margin:12px 0; border:1px solid #dce6df; padding:16px; border-radius:10px; background:#fff; }
+@media(max-width:480px) { .fraud-price-grid { grid-template-columns:1fr; } .fraud-evidence section { padding:12px; } }

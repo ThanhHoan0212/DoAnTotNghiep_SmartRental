@@ -63,7 +63,7 @@ public class AiServiceClient {
                     .bodyValue(request)
                     .retrieve()
                     .bodyToMono(FraudCheckResponse.class)
-                    .block();
+                    .block(java.time.Duration.ofSeconds(8));
 
             return Optional.ofNullable(response);
         } catch (Exception ex) {
@@ -211,17 +211,19 @@ public class AiServiceClient {
      * Module 5: Lấy lịch sử hội thoại của session
      * Endpoint: GET /ai/chatbot/history/{session_id}
      */
+    private record ChatHistoryPayload(List<Map<String, Object>> messages) {}
+
     public Optional<List<Map<String, Object>>> getChatbotHistory(String sessionId) {
         try {
             log.info("Calling AI Service [GET /ai/chatbot/history/{}]", sessionId);
 
-            List<Map<String, Object>> response = aiServiceWebClient.get()
+            ChatHistoryPayload response = aiServiceWebClient.get()
                     .uri("/ai/chatbot/history/{session_id}", sessionId)
                     .retrieve()
-                    .bodyToMono(new ParameterizedTypeReference<List<Map<String, Object>>>() {})
+                    .bodyToMono(ChatHistoryPayload.class)
                     .block();
 
-            return Optional.ofNullable(response);
+            return Optional.ofNullable(response == null ? null : response.messages());
         } catch (Exception ex) {
             log.warn("AI Service chatbot history failed for session {}: {}", sessionId, ex.getMessage());
             return Optional.empty();

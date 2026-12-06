@@ -1,3 +1,4 @@
+import { canSignContract } from '../utils/contractWorkflow';
 import { paymentService } from "../services/paymentService";
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
@@ -246,6 +247,8 @@ export default function ContractsPage() {
         return <span className="status-badge status-pending">Chờ thanh toán cọc</span>;
       case 'AWAITING_SIGNATURES':
         return <span className="status-badge status-pending">Chờ hai bên ký</span>;
+      case 'SIGNING_EXPIRED':
+        return <span className="status-badge status-expired">Quá hạn ký · chờ xử lý cọc</span>;
       case 'ACTIVE':
         return <span className="status-badge status-active"><CheckCircle2 size={13} /> Đang hiệu lực</span>;
       case 'REJECTED':
@@ -337,6 +340,7 @@ export default function ContractsPage() {
             { key: 'PENDING', label: 'Chờ duyệt' },
             { key: 'AWAITING_DEPOSIT', label: 'Chờ cọc' },
             { key: 'AWAITING_SIGNATURES', label: 'Chờ ký' },
+            { key: 'SIGNING_EXPIRED', label: 'Quá hạn ký' },
             { key: 'ACTIVE', label: 'Đang hiệu lực' },
             { key: 'EXPIRED', label: 'Đã hết hạn' },
             { key: 'REJECTED', label: 'Bị từ chối' },
@@ -557,6 +561,8 @@ export default function ContractsPage() {
                   <div style={{ padding: '12px 20px', background: '#f5f7f4', fontSize: '13px' }}>
                     {contract.requestCode && <p>Mã yêu cầu: {contract.requestCode}</p>}
                     {contract.status === 'AWAITING_DEPOSIT' && contract.depositDeadline && <p>Hạn thanh toán cọc: {new Date(contract.depositDeadline).toLocaleString('vi-VN')}. Hết hạn sẽ giải phóng phòng.</p>}
+                    {contract.status === 'AWAITING_SIGNATURES' && contract.signatureDeadline && <p>Hạn ký: {new Date(contract.signatureDeadline).toLocaleString('vi-VN')}. Sau hạn này, phòng được mở lại và hai bên cần thỏa thuận xử lý cọc.</p>}
+                    {contract.status === 'SIGNING_EXPIRED' && <p>Đã dừng ký và mở lại phòng. Chọn “Yêu cầu hủy sau đặt cọc” để thỏa thuận tiền cọc; chưa ghi nhận hoàn tiền.</p>}
                     {contract.depositPaidAt && <p>Đã xác nhận thanh toán: {new Date(contract.depositPaidAt).toLocaleString('vi-VN')} · {contract.paymentReference}</p>}
                     {contract.formalizedAt && <p>Hợp đồng được tạo: {new Date(contract.formalizedAt).toLocaleString('vi-VN')}</p>}
                     {contract.documentContent && <p>Người thuê: {contract.tenantSignedAt ? '✓ Đã ký số VNPT SmartCA' : 'Chưa ký'} · Chủ phòng: {contract.landlordSignedAt ? '✓ Đã ký số VNPT SmartCA' : 'Chưa ký'}</p>}
@@ -580,10 +586,7 @@ export default function ContractsPage() {
                       <button className="btn btn-primary" disabled={isProcessingAction || Boolean(contract.depositDeadline && new Date(contract.depositDeadline).getTime() <= now)}
                         onClick={() => handleSimulation(contract, 'deposit')}>Thanh toán cọc qua VNPAY</button>
                     )}
-                    {contract.status === 'AWAITING_SIGNATURES' && contract.depositPaidAt && (
-                      (user?.id === contract.tenantId && !contract.tenantSignedAt) ||
-                      (user?.id === contract.landlordId && !contract.landlordSignedAt)
-                    ) && (
+                    {canSignContract(contract, user?.id, now) && (
                       <button
                         type="button"
                         className="btn btn-primary"
@@ -648,7 +651,7 @@ export default function ContractsPage() {
                     )}
 
                     {/* Đối với Hợp đồng đang ACTIVE: Cho phép thanh lý / chấm dứt */}
-                    {(contract.status === 'ACTIVE' || (contract.status === 'AWAITING_SIGNATURES' && contract.depositPaidAt)) && (user?.id === contract.tenantId || user?.id === contract.landlordId) && (
+                    {(contract.status === 'ACTIVE' || (['AWAITING_SIGNATURES', 'SIGNING_EXPIRED'].includes(contract.status) && contract.depositPaidAt)) && (user?.id === contract.tenantId || user?.id === contract.landlordId) && (
                       <button
                         type="button"
                         className="btn btn-outline"

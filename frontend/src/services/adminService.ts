@@ -17,7 +17,8 @@ export interface Analytics {
   roomStatuses: Distribution[]; userRoles: Distribution[]; districts: Distribution[]; contractStatuses: Distribution[];
 }
 export const adminService = {
-  roomStatus: (id: string, status: RoomStatus) => api.patch(`/rooms/${id}/status`, { status }),
+  roomStatus: (id: string, status: RoomStatus, reason: string, version: number) =>
+    api.patch(`/rooms/${id}/status`, { status, reason, version }),
   handleComplaint: (item: Complaint, status: ComplaintStatus, response: string) =>
     api.patch(`/admin/complaints/${item.id}`, { status, response, version: item.version }),
 };

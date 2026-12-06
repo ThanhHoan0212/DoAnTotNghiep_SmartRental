@@ -20,8 +20,8 @@ public class AdminController {
     private final AdminAnalyticsService analytics;
     private final RoomService roomService;
     @GetMapping("/rooms/{id}")
-    public ApiResponse<com.phongtro.backend.dto.response.RoomResponse> room(@PathVariable UUID id) {
-        return ApiResponse.success(roomService.getRoomDetail(id, false));
+    public ApiResponse<com.phongtro.backend.dto.response.RoomResponse> room(@PathVariable UUID id, Authentication auth) {
+        return ApiResponse.success(roomService.getRoomDetail(id, auth.getName()));
     }
     @GetMapping("/users")
     public ApiResponse<PageResponse<UserResponse>> users(@RequestParam(defaultValue = "0") int page,

@@ -3,9 +3,11 @@ import { Bot, Send, Sparkles, RotateCcw, ChevronDown, ExternalLink } from 'lucid
 import { useNavigate, useLocation } from 'react-router-dom';
 import { aiService } from '../services/aiService';
 import type { ChatMessage, SuggestedRoom } from '../types/ai';
+import { chatbotContext, safeChatSource, chatSourceDate } from '../utils/chatbot';
+import { useAuth } from '../context/AuthContext';
 
 const QUICK_PROMPTS = [
-  '⚡ Giá điện nước tính như thế nào?',
+  'Giá điện Quận 7 khác Bình Thạnh không?',
   '🐾 Có được nuôi thú cưng không?',
   '📍 Tìm phòng trọ Quận 7 dưới 5 triệu',
   '📑 Thủ tục đặt cọc & hợp đồng ra sao?',
@@ -13,60 +15,55 @@ const QUICK_PROMPTS = [
 
 export default function ChatbotWidget() {
   const [isOpen, setIsOpen] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>(() => [{ id: crypto.randomUUID(), sender: 'bot',
+    text: 'Chào bạn! Mình có thể giải thích tiền điện, nước, phí thuê, đặt cọc và hợp đồng; hoặc tìm phòng đang còn trống. Thử hỏi: “150 kWh, chủ nhà thu 3.500đ/số thì hết bao nhiêu?”.',
+    timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }]);
   const [inputMessage, setInputMessage] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const latestAnswerRef = useRef<HTMLDivElement>(null);
+  const generation = useRef(0);
+  const sending = useRef(false);
+  const { user } = useAuth();
 
   const navigate = useNavigate();
   const location = useLocation();
 
   // Khởi tạo hoặc lấy sessionId từ sessionStorage
-  const [sessionId] = useState<string>(() => {
+  const [sessionId, setSessionId] = useState<string>(() => {
     const existing = sessionStorage.getItem('smartrental_ai_session');
     if (existing) return existing;
-    const newId = 'sess_' + Math.random().toString(36).substring(2, 11) + Date.now().toString(36);
+    const newId = crypto.randomUUID();
     sessionStorage.setItem('smartrental_ai_session', newId);
     return newId;
   });
 
   // Scroll xuống cuối tin nhắn
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
-
   useEffect(() => {
     if (isOpen) {
-      scrollToBottom();
+      if (messages.at(-1)?.sender === 'bot') latestAnswerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      else messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
   }, [messages, isOpen]);
 
-  // Tin nhắn chào mừng ban đầu nếu chưa có lịch sử
   useEffect(() => {
-    if (messages.length === 0) {
-      setMessages([
-        {
-          id: 'welcome-msg',
-          sender: 'bot',
-          text: 'Xin chào! Mình là trợ lý ảo SmartRental AI. Bạn cần mình tư vấn về giá thuê, tiện ích phòng, chính sách nuôi thú cưng hay thủ tục ký hợp đồng?',
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        },
-      ]);
-    }
-  }, [messages.length]);
-
-  // Trích xuất roomId từ URL nếu đang ở trang chi tiết phòng
-  const extractRoomIdFromPath = (): number | undefined => {
-    const match = location.pathname.match(/\/rooms\/([0-9a-fA-F-]+)/);
-    if (match && match[1]) {
-      return Math.abs(match[1].split('').reduce((acc, char) => acc + char.charCodeAt(0), 0));
-    }
-    return undefined;
-  };
+    const timer = window.setTimeout(() => {
+      generation.current++;
+      sending.current = false;
+      setIsLoading(false);
+      const id = crypto.randomUUID();
+      sessionStorage.setItem('smartrental_ai_session', id);
+      setSessionId(id);
+      setMessages([{ id: crypto.randomUUID(), sender: 'bot', text: 'Mình có thể giải thích tiền điện, nước, các khoản phí và hợp đồng, hoặc tìm phòng đang còn trống. Bạn muốn hỏi điều gì?', timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }]);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [user?.id]);
 
   const handleSendMessage = async (textToSend?: string) => {
     const text = (textToSend || inputMessage).trim();
-    if (!text || isLoading) return;
+    if (!text || sending.current) return;
+    sending.current = true;
+    const currentGeneration = generation.current;
 
     const userMessage: ChatMessage = {
       id: 'msg-' + Date.now(),
@@ -80,16 +77,13 @@ export default function ChatbotWidget() {
     setIsLoading(true);
 
     try {
-      const roomId = extractRoomIdFromPath();
       const response = await aiService.sendChatMessage({
         session_id: sessionId,
         message: text,
-        context: {
-          room_id: roomId,
-          current_page: location.pathname,
-        },
+        context: chatbotContext(location.pathname, location.search),
       });
 
+      if (generation.current !== currentGeneration) return;
       const botMessage: ChatMessage = {
         id: 'bot-' + Date.now(),
         sender: 'bot',
@@ -97,27 +91,35 @@ export default function ChatbotWidget() {
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         intent: response.intent,
         suggestedRooms: response.suggested_rooms,
+        sources: response.sources,
+        followUps: response.follow_up_questions,
       };
 
       setMessages((prev) => [...prev, botMessage]);
     } catch (error) {
+      if (generation.current !== currentGeneration) return;
       console.warn('Lỗi kết nối tới AI Chatbot:', error);
       setMessages((prev) => [
         ...prev,
         {
           id: 'bot-err-' + Date.now(),
           sender: 'bot',
-          text: 'Rất tiếc, đường truyền AI đang tạm thời gián đoạn. Bạn thử lại sau ít giây nhé!',
+          text: error instanceof Error ? `${error.message} Bạn có thể gửi lại câu hỏi sau ít giây.` : 'Chưa kết nối được trợ lý AI. Bạn thử gửi lại sau ít giây nhé.',
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         },
       ]);
     } finally {
-      setIsLoading(false);
+      if (generation.current === currentGeneration) { sending.current = false; setIsLoading(false); }
     }
   };
 
   const handleResetChat = () => {
-    const newSession = 'sess_' + Math.random().toString(36).substring(2, 11) + Date.now().toString(36);
+    generation.current++;
+    sending.current = false;
+    setIsLoading(false);
+    setInputMessage('');
+    const newSession = crypto.randomUUID();
+    setSessionId(newSession);
     sessionStorage.setItem('smartrental_ai_session', newSession);
     setMessages([
       {
@@ -173,9 +175,9 @@ export default function ChatbotWidget() {
       {isOpen && (
         <div
           style={{
-            width: '380px',
+            width: '480px',
             maxWidth: 'calc(100vw - 32px)',
-            height: '560px',
+            height: '650px',
             maxHeight: 'calc(100vh - 100px)',
             background: '#ffffff',
             borderRadius: '20px',
@@ -275,9 +277,10 @@ export default function ChatbotWidget() {
               background: '#f8fafc',
             }}
           >
-            {messages.map((msg) => (
+            {messages.map((msg, index) => (
               <div
                 key={msg.id}
+                ref={msg.sender === 'bot' && index === messages.length - 1 ? latestAnswerRef : undefined}
                 style={{
                   display: 'flex',
                   flexDirection: 'column',
@@ -286,7 +289,7 @@ export default function ChatbotWidget() {
               >
                 <div
                   style={{
-                    maxWidth: '82%',
+                    maxWidth: msg.sender === 'bot' ? '96%' : '82%',
                     padding: '12px 16px',
                     borderRadius:
                       msg.sender === 'user' ? '18px 18px 4px 18px' : '18px 18px 18px 4px',
@@ -300,6 +303,13 @@ export default function ChatbotWidget() {
                   }}
                 >
                   {msg.text}
+                  {msg.sources?.some(source => safeChatSource(source.url)) && <details style={{ marginTop: 12, borderTop: '1px solid #e2e8f0', paddingTop: 8, fontSize: 12, whiteSpace: 'normal' }}>
+                    <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Nguồn và thời điểm cập nhật</summary>
+                    {msg.sources.filter(source => safeChatSource(source.url)).map(source => <div key={source.url} style={{ marginTop: 6 }}><a href={source.url} target="_blank" rel="noopener noreferrer">{source.title} ↗</a><div style={{ color: '#64748b' }}>Đối chiếu ngày {chatSourceDate(source.verified_at)}{source.effective_from ? ` · Áp dụng từ ${chatSourceDate(source.effective_from)}` : ''}</div></div>)}
+                  </details>}
+                  {msg.followUps && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10, whiteSpace: 'normal' }}>
+                    {msg.followUps.map(question => <button type="button" key={question} disabled={isLoading} onClick={() => void handleSendMessage(question)} style={{ border: '1px solid #bfdbfe', background: '#eff6ff', color: '#1e40af', borderRadius: 10, padding: '6px 9px', textAlign: 'left', cursor: 'pointer', fontSize: 12 }}>{question}</button>)}
+                  </div>}
 
                   {/* Card phòng gợi ý đính kèm nếu có */}
                   {msg.suggestedRooms && msg.suggestedRooms.length > 0 && (
@@ -370,7 +380,7 @@ export default function ChatbotWidget() {
           </div>
 
           {/* Quick chips gợi ý câu hỏi */}
-          <div
+          {messages.length <= 1 && <div
             style={{
               padding: '8px 12px',
               background: '#ffffff',
@@ -409,7 +419,7 @@ export default function ChatbotWidget() {
                 {prompt}
               </button>
             ))}
-          </div>
+          </div>}
 
           {/* Input gửi tin nhắn */}
           <form
@@ -428,6 +438,8 @@ export default function ChatbotWidget() {
           >
             <input
               type="text"
+              aria-label="Câu hỏi cho SmartRental AI"
+              maxLength={2000}
               placeholder="Nhập câu hỏi của bạn..."
               value={inputMessage}
               onChange={(e) => setInputMessage(e.target.value)}
@@ -445,6 +457,7 @@ export default function ChatbotWidget() {
             />
             <button
               type="submit"
+              aria-label="Gửi câu hỏi"
               disabled={!inputMessage.trim() || isLoading}
               style={{
                 background: inputMessage.trim() && !isLoading ? '#2563eb' : '#94a3b8',

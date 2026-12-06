@@ -43,7 +43,7 @@ def fetch_rooms_from_backend(backend_url: str = BACKEND_BASE_URL) -> List[Dict[s
             if resp.status_code != 200:
                 logger.error("Failed to fetch rooms: HTTP %d - %s", resp.status_code, resp.text)
                 return []
-            
+
             data = resp.json().get("data", {})
             room_summaries = data.get("content", [])
             logger.info("Found %d rooms in PostgreSQL database.", len(room_summaries))

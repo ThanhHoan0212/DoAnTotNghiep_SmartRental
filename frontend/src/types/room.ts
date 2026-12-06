@@ -25,8 +25,11 @@ export interface RoomSummary {
   price: number;
   area: number;
   address: string;
+  ward?: string;
   district: string;
   city: string;
+  latitude?: number;
+  longitude?: number;
   primaryImageUrl?: string;
   status: RoomStatus;
   viewCount: number;

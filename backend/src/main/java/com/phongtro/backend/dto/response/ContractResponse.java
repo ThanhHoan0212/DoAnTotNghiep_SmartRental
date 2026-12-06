@@ -29,6 +29,11 @@ public class ContractResponse {
     private java.time.Instant tenantSignedAt;
     private java.time.Instant landlordSignedAt;
     private java.time.Instant activatedAt;
+    private java.time.Instant signatureDeadline;
+    private Integer paymentDueDay;
+    private String documentHash;
+    private Boolean tenantSignatureSandbox;
+    private Boolean landlordSignatureSandbox;
 
     private String documentContent;
     private String tenantSignature;

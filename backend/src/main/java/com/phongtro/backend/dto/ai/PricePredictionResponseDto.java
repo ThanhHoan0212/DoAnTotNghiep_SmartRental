@@ -16,6 +16,15 @@ import java.util.List;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class PricePredictionResponseDto {
 
+    @JsonProperty("data_source")
+    private String dataSource;
+
+    @JsonProperty("observed_month")
+    private String observedMonth;
+
+    @JsonProperty("forecast_month")
+    private String forecastMonth;
+
     private String district;
 
     @JsonProperty("room_type")

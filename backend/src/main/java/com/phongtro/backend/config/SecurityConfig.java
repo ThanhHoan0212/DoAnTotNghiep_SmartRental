@@ -56,6 +56,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/rooms").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/rooms/{id:[0-9a-fA-F-]{36}}").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/rooms/{id:[0-9a-fA-F-]{36}}/views").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/rooms/search").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/rooms/search/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/rooms/search/**").permitAll()

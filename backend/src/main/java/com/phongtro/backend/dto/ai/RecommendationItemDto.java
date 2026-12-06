@@ -32,4 +32,3 @@ public class RecommendationItemDto {
     @JsonProperty("match_factors")
     private Map<String, Object> matchFactors;
 }
-

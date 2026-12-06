@@ -91,11 +91,11 @@ public final class DepositFinalizer {
                 + "7. Trang thiết bị kèm theo: " + amenitiesStr + "\n\n"
                 + "Điều 2. Giá thuê nhà ở và chi phí sử dụng dịch vụ\n"
                 + "1. Giá thuê nhà ở là: " + String.format("%,d", rentVal) + " VNĐ/tháng. Giá thuê này ổn định trong suốt thời hạn hợp đồng.\n"
-                + "2. Tiền đặt cọc bảo đảm thực hiện hợp đồng: " + String.format("%,d", depVal) + " VNĐ. Khoản tiền cọc đã được thanh toán xác thực và bảo chứng qua Cổng thanh toán VNPAY (Mã giao dịch đối soát: " + reference + ").\n"
+                + "2. Tiền đặt cọc bảo đảm thực hiện hợp đồng: " + String.format("%,d", depVal) + " VNĐ. Hệ thống đã ghi nhận kết quả thanh toán cọc (Mã giao dịch: " + reference + ").\n"
                 + "3. Chi phí sử dụng điện, nước, internet và dịch vụ khác do Bên thuê thanh toán theo thực tế chỉ số tiêu thụ hoặc định mức thỏa thuận giữa hai bên.\n\n"
                 + "Điều 3. Phương thức và thời hạn thanh toán\n"
                 + "1. Phương thức thanh toán: Thanh toán bằng tiền Việt Nam đồng thông qua chuyển khoản ngân hàng hoặc cổng thanh toán số trên nền tảng SmartRental.\n"
-                + "2. Thời hạn thanh toán: Tiền thuê phòng được thanh toán định kỳ hàng tháng, chậm nhất vào ngày 05 của mỗi kỳ thuê.\n\n"
+                + "2. Thời hạn thanh toán: Tiền thuê phòng được thanh toán định kỳ hàng tháng, chậm nhất vào ngày " + contract.getPaymentDueDay() + " của mỗi kỳ thuê.\n\n"
                 + "Điều 4. Thời hạn cho thuê, thời điểm giao, nhận nhà ở cho thuê\n"
                 + "1. Thời hạn cho thuê nhà ở: Bắt đầu từ ngày " + contract.getStartDate() + " đến hết ngày " + contract.getEndDate() + ".\n"
                 + "2. Thời điểm bàn giao nhà ở: Ngày " + contract.getStartDate() + ".\n"
@@ -121,10 +121,12 @@ public final class DepositFinalizer {
                 + "Các bên có trách nhiệm thương lượng, hòa giải khi có tranh chấp phát sinh (có thể đề nghị Ban quản trị SmartRental hỗ trợ qua Trung tâm Khiếu nại). Trường hợp không tự thỏa thuận được, tranh chấp sẽ được đưa ra Tòa án nhân dân có thẩm quyền để giải quyết theo quy định pháp luật.\n\n"
                 + "Điều 12. Hình thức hợp đồng điện tử và Giá trị pháp lý (VNPT SmartCA)\n"
                 + "1. Hợp đồng này được tạo lập và ký kết dưới dạng thông điệp dữ liệu điện tử theo quy định của Luật Giao dịch điện tử số 20/2023/QH15.\n"
-                + "2. Hai bên thực hiện ký số điện tử thông qua Dịch vụ Chữ ký số từ xa VNPT SmartCA. Chữ ký số gắn liền với mã băm toàn vẹn (SHA-256) của hợp đồng này có giá trị pháp lý ràng buộc tương đương chữ ký tay và con dấu.\n"
+                + "2. Nội dung hợp đồng được giữ nguyên và đối chiếu bằng mã SHA-256 khi hai bên ký. Nếu máy chủ bật chế độ thử nghiệm, bước ký chỉ phục vụ mô phỏng, không phải chữ ký số thật. Thông tin xác nhận của mỗi bên được lưu riêng.\n"
                 + "3. Hợp đồng có hiệu lực kể từ thời điểm cả Bên cho thuê và Bên thuê hoàn tất ký số điện tử trên hệ thống SmartRental.";
 
         contract.setDocumentContent(document);
+        contract.setDocumentHash(ContractDocument.hash(document));
+        contract.setSignatureDeadline(ContractDocument.deadline(contract));
         contract.setStatus(ContractStatus.AWAITING_SIGNATURES);
     }
 

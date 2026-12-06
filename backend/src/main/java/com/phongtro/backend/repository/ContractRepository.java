@@ -16,7 +16,7 @@ import java.util.UUID;
 @Repository
 public interface ContractRepository extends JpaRepository<Contract, UUID> {
 
-    @org.springframework.data.jpa.repository.Query("select c.id from Contract c where (c.status = com.phongtro.backend.entity.ContractStatus.ACTIVE and (c.endDate < :today or c.agreedEndDate <= :today)) or (c.status = com.phongtro.backend.entity.ContractStatus.AWAITING_DEPOSIT and c.depositDeadline <= :now) order by c.endDate, c.id")
+    @org.springframework.data.jpa.repository.Query("select c.id from Contract c where (c.status = com.phongtro.backend.entity.ContractStatus.ACTIVE and (c.endDate < :today or c.agreedEndDate <= :today)) or (c.status = com.phongtro.backend.entity.ContractStatus.AWAITING_DEPOSIT and c.depositDeadline <= :now) or (c.status = com.phongtro.backend.entity.ContractStatus.AWAITING_SIGNATURES and (c.signatureDeadline <= :now or c.endDate < :today)) order by c.endDate, c.id")
     java.util.List<UUID> findExpiredActiveIds(@org.springframework.data.repository.query.Param("today") java.time.LocalDate today, @org.springframework.data.repository.query.Param("now") java.time.Instant now, Pageable pageable);
 
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
@@ -46,6 +46,7 @@ public interface ContractRepository extends JpaRepository<Contract, UUID> {
     boolean existsByRoomAndStatus(Room room, ContractStatus status);
 
     boolean existsByRoomAndStatusAndIdNot(Room room, ContractStatus status, UUID id);
+    boolean existsByRoomAndStatusInAndIdNot(Room room, Collection<ContractStatus> statuses, UUID id);
 
     boolean existsByRoom(Room room);
 

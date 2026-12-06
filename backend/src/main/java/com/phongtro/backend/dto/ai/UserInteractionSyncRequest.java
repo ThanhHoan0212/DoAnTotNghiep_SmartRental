@@ -25,4 +25,3 @@ public class UserInteractionSyncRequest {
 
     private Map<String, Object> metadata;
 }
-

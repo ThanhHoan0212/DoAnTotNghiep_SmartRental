@@ -1,3 +1,4 @@
+import { canSignContract } from '../utils/contractWorkflow';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useParams, Link, useSearchParams } from 'react-router-dom';
 import {
@@ -85,6 +86,7 @@ export default function ContractDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [panelBusy, setPanelBusy] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
 
   // Modals
   const [showPdfModal, setShowPdfModal] = useState(false);
@@ -118,7 +120,7 @@ export default function ContractDetailPage() {
         contractDisputeService.getDisputesByContract(id),
       ]);
 
-      if (finRes.status === 'fulfilled') setFinancialSummary(finRes.value);
+      setFinancialSummary(finRes.status === 'fulfilled' ? finRes.value : null);
       if (actRes.status === 'fulfilled') setActivities(actRes.value);
       if (invRes.status === 'fulfilled') setInvoices(invRes.value);
       if (dispRes.status === 'fulfilled') setDisputes(dispRes.value);
@@ -132,7 +134,9 @@ export default function ContractDetailPage() {
   }, [id]);
 
   useEffect(() => {
-    void loadData();
+    const initial = window.setTimeout(() => void loadData(), 0);
+    const tick = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => { window.clearTimeout(initial); window.clearInterval(tick); };
   }, [loadData]);
 
   // Check roles
@@ -182,6 +186,8 @@ export default function ContractDetailPage() {
         return <span className="status-badge status-pending"><Clock size={13} /> Chờ đặt cọc</span>;
       case 'AWAITING_SIGNATURES':
         return <span className="status-badge status-pending"><ShieldCheck size={13} /> Chờ ký số hai bên</span>;
+      case 'SIGNING_EXPIRED':
+        return <span className="status-badge status-expired">Quá hạn ký · chờ xử lý cọc</span>;
       case 'ACTIVE':
         return <span className="status-badge status-active"><CheckCircle2 size={13} /> Đang có hiệu lực</span>;
       case 'REJECTED':
@@ -204,7 +210,7 @@ export default function ContractDetailPage() {
       return <span className="status-badge status-active"><CheckCircle2 size={13} /> Đã thanh toán cọc</span>;
     }
     if (contract.status === 'AWAITING_DEPOSIT') {
-      const isOverdue = contract.depositDeadline && new Date(contract.depositDeadline).getTime() < Date.now();
+      const isOverdue = contract.depositDeadline && new Date(contract.depositDeadline).getTime() <= now;
       if (isOverdue) {
         return <span className="status-badge status-rejected"><AlertTriangle size={13} /> Quá hạn đặt cọc</span>;
       }
@@ -416,9 +422,7 @@ export default function ContractDetailPage() {
                 </button>
               )}
 
-              {contract.status === 'AWAITING_SIGNATURES' &&
-                contract.depositPaidAt &&
-                ((isTenant && !contract.tenantSignedAt) || (isLandlord && !contract.landlordSignedAt)) && (
+              {canSignContract(contract, user?.id, now) && (
                   <button
                     type="button"
                     className="btn btn-primary"
@@ -431,6 +435,8 @@ export default function ContractDetailPage() {
             </div>
           </div>
 
+          {contract.status === 'AWAITING_SIGNATURES' && contract.signatureDeadline && <p>Hạn ký hợp đồng: {formatDateTime(contract.signatureDeadline)}. Sau hạn này phòng được mở lại, tiền cọc cần được hai bên thỏa thuận xử lý.</p>}
+          {contract.status === 'SIGNING_EXPIRED' && <p role="status">Hợp đồng đã quá hạn ký. Mở mục Hủy / chấm dứt để thỏa thuận xử lý tiền cọc; chưa ghi nhận hoàn tiền.</p>}
           {/* Key Metrics Grid */}
           <div className="hero-metrics-grid">
             <div className="metric-box">
@@ -467,10 +473,10 @@ export default function ContractDetailPage() {
                   color: (financialSummary?.totalDebt || 0) > 0 ? '#ea580c' : '#16a34a',
                 }}
               >
-                {financialSummary ? formatMoney(financialSummary.totalDebt) : '0 đ'}
+                {financialSummary ? formatMoney(financialSummary.totalDebt) : 'Chưa tải được'}
               </span>
               <span className="metric-sub">
-                {(financialSummary?.totalDebt || 0) > 0 ? 'Có hóa đơn chờ thanh toán' : 'Không có nợ đọng'}
+                {!financialSummary ? 'Chọn Làm mới để tải lại công nợ' : financialSummary.totalDebt > 0 ? 'Có khoản chờ thanh toán' : 'Không có nợ đọng'}
               </span>
             </div>
           </div>
@@ -600,7 +606,7 @@ export default function ContractDetailPage() {
                     <span className="val">
                       {contract.landlordSignedAt ? (
                         <span style={{ color: '#16a34a', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                          <CheckCircle2 size={14} /> Đã ký số VNPT SmartCA ({formatDateTime(contract.landlordSignedAt)})
+                          <CheckCircle2 size={14} /> {contract.landlordSignatureSandbox === true ? 'Đã ký thử nghiệm' : 'Đã ghi nhận chữ ký'} ({formatDateTime(contract.landlordSignedAt)})
                         </span>
                       ) : (
                         <span style={{ color: '#ea580c' }}>Chưa ký hợp đồng</span>
@@ -639,7 +645,7 @@ export default function ContractDetailPage() {
                     <span className="val">
                       {contract.tenantSignedAt ? (
                         <span style={{ color: '#16a34a', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                          <CheckCircle2 size={14} /> Đã ký số VNPT SmartCA ({formatDateTime(contract.tenantSignedAt)})
+                          <CheckCircle2 size={14} /> {contract.tenantSignatureSandbox === true ? 'Đã ký thử nghiệm' : 'Đã ghi nhận chữ ký'} ({formatDateTime(contract.tenantSignedAt)})
                         </span>
                       ) : (
                         <span style={{ color: '#ea580c' }}>Chưa ký hợp đồng</span>
@@ -707,7 +713,7 @@ export default function ContractDetailPage() {
                   </div>
                   <div className="info-row">
                     <span className="label">Hạn thanh toán định kỳ:</span>
-                    <span className="val">Ngày {new Date(contract.startDate).getDate()} hàng tháng</span>
+                    <span className="val">Ngày {contract.paymentDueDay ?? 5} hàng tháng</span>
                   </div>
                 </div>
 
@@ -789,7 +795,7 @@ export default function ContractDetailPage() {
                   <DollarSign size={16} color="#0284c7" /> Tổng số tiền phải thanh toán
                 </span>
                 <span className="finance-card-amount">
-                  {financialSummary ? formatMoney(financialSummary.totalPayable) : formatMoney(contract.monthlyRent + contract.depositAmount)}
+                  {financialSummary ? formatMoney(financialSummary.totalPayable) : 'Chưa tải được'}
                 </span>
                 <span className="finance-card-note">Bao gồm cọc và toàn bộ hóa đơn đã phát hành</span>
               </div>
@@ -799,7 +805,7 @@ export default function ContractDetailPage() {
                   <CheckCircle2 size={16} color="#16a34a" /> Tổng số tiền đã thanh toán
                 </span>
                 <span className="finance-card-amount" style={{ color: '#16a34a' }}>
-                  {financialSummary ? formatMoney(financialSummary.totalPaid) : '0 đ'}
+                  {financialSummary ? formatMoney(financialSummary.totalPaid) : 'Chưa tải được'}
                 </span>
                 <span className="finance-card-note">Đã được xác nhận qua VNPAY / Thu tiền mặt</span>
               </div>
@@ -809,7 +815,7 @@ export default function ContractDetailPage() {
                   <AlertCircle size={16} color="#ea580c" /> Số tiền còn nợ / Chưa trả
                 </span>
                 <span className="finance-card-amount" style={{ color: '#ea580c' }}>
-                  {financialSummary ? formatMoney(financialSummary.totalDebt) : '0 đ'}
+                  {financialSummary ? formatMoney(financialSummary.totalDebt) : 'Chưa tải được'}
                 </span>
                 <span className="finance-card-note">Dư nợ thực tế cần thanh toán</span>
               </div>
@@ -1145,7 +1151,7 @@ export default function ContractDetailPage() {
               Dòng thời gian ký kết hợp đồng điện tử
             </h3>
             <p style={{ margin: '0 0 24px', color: '#64748b', fontSize: '14px' }}>
-              Xác thực tính pháp lý và toàn vẹn của chữ ký số VNPT SmartCA theo Nghị định 130/2018/NĐ-CP.
+              Theo dõi thời điểm xác nhận và nội dung hợp đồng được hai bên ký.
             </p>
 
             <div className="timeline-container">
@@ -1208,13 +1214,13 @@ export default function ContractDetailPage() {
                   <p className="timeline-desc">
                     {contract.tenantSignedAt ? (
                       <span style={{ color: '#16a34a', fontWeight: 600 }}>
-                        ✓ Đã xác thực ký số thành công qua dịch vụ chữ ký số từ xa VNPT SmartCA.
+                        {contract.tenantSignatureSandbox === true ? 'Đã xác nhận ký thử nghiệm; đây không phải chữ ký số thật.' : 'Đã ghi nhận chữ ký của người thuê.'}
                       </span>
                     ) : (
                       'Bên thuê cần thực hiện ký số sau khi đã thanh toán tiền cọc thành công.'
                     )}
                   </p>
-                  {!contract.tenantSignedAt && isTenant && contract.depositPaidAt && (
+                  {isTenant && canSignContract(contract, user?.id, now) && (
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"
@@ -1244,13 +1250,13 @@ export default function ContractDetailPage() {
                   <p className="timeline-desc">
                     {contract.landlordSignedAt ? (
                       <span style={{ color: '#16a34a', fontWeight: 600 }}>
-                        ✓ Đã xác thực ký số thành công qua dịch vụ chữ ký số từ xa VNPT SmartCA.
+                        {contract.landlordSignatureSandbox === true ? 'Đã xác nhận ký thử nghiệm; đây không phải chữ ký số thật.' : 'Đã ghi nhận chữ ký của chủ nhà.'}
                       </span>
                     ) : (
                       'Chủ nhà kiểm tra các điều khoản và xác nhận ký hợp đồng.'
                     )}
                   </p>
-                  {!contract.landlordSignedAt && isLandlord && contract.depositPaidAt && (
+                  {isLandlord && canSignContract(contract, user?.id, now) && (
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"
@@ -1277,7 +1283,7 @@ export default function ContractDetailPage() {
                   </div>
                   <p className="timeline-desc">
                     {contract.status === 'ACTIVE'
-                      ? 'Hợp đồng đã có giá trị pháp lý đầy đủ. Hai bên tiến hành bàn giao phòng và tuân thủ các điều khoản.'
+                      ? contract.tenantSignatureSandbox || contract.landlordSignatureSandbox ? 'Đây là hợp đồng được xác nhận bằng bước ký thử nghiệm, không phải ký số thật.' : 'Hai bên đã hoàn tất bước ký và có thể tiến hành bàn giao phòng theo thỏa thuận.'
                       : 'Hợp đồng sẽ tự động chuyển sang trạng thái ĐANG HIỆU LỰC ngay khi cả hai bên hoàn tất ký số.'}
                   </p>
                 </div>
@@ -1289,11 +1295,11 @@ export default function ContractDetailPage() {
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' }}>
                 <ShieldCheck size={24} color="#167c5a" />
                 <h4 style={{ margin: 0, fontSize: '16px', color: '#0f172a' }}>
-                  Chứng nhận xác thực chữ ký số VNPT SmartCA
+                  Thông tin xác nhận hợp đồng
                 </h4>
               </div>
               <p style={{ margin: 0, fontSize: '13px', color: '#475569', lineHeight: '1.6' }}>
-                Hệ thống SmartRental tích hợp trực tiếp nền tảng ký số từ xa VNPT SmartCA của Tập đoàn Bưu chính Viễn thông Việt Nam (VNPT). Chữ ký số tuân thủ Luật Giao dịch Điện tử và Nghị định số 130/2018/NĐ-CP, có giá trị pháp lý tương đương chữ ký tay và con dấu thực tế.
+                Mỗi xác nhận ký được gắn với đúng bên tham gia, mã giao dịch và nội dung hợp đồng đã chốt. Chế độ thử nghiệm được ghi rõ và không tạo chữ ký số thật.
               </p>
             </div>
           </div>
