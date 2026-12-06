@@ -3,7 +3,12 @@ server:
   servlet:
     context-path: /
 
+cloudinary:
+  url: ${CLOUDINARY_URL:}
+
 spring:
+  config:
+    import: optional:file:./.env[.properties]
   servlet:
     multipart:
       max-file-size: 25MB
