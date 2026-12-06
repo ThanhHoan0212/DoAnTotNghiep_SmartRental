@@ -5,7 +5,7 @@ export const labels: Record<string, string> = {
   OPEN: 'Mới tiếp nhận', IN_PROGRESS: 'Đang xử lý', RESOLVED: 'Đã giải quyết',
   FRAUD: 'Nghi ngờ lừa đảo', LISTING: 'Tin đăng',
   ACCOUNT: 'Tài khoản', PAYMENT: 'Thanh toán', OTHER: 'Khác', AWAITING_DEPOSIT: 'Chờ đặt cọc',
-  AWAITING_SIGNATURES: 'Chờ ký', EXPIRED: 'Hết hạn', TERMINATED: 'Đã chấm dứt', CANCELLED: 'Đã hủy',
+  AWAITING_SIGNATURES: 'Chờ ký', SIGNING_EXPIRED: 'Quá hạn ký · chờ xử lý cọc', EXPIRED: 'Hết hạn', TERMINATED: 'Đã chấm dứt', CANCELLED: 'Đã hủy',
 };
 export const money = (value: number) => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', maximumFractionDigits: 0 }).format(value);
 export const date = (value?: string) => value ? new Date(value).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : '—';

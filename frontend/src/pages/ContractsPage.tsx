@@ -1,3 +1,4 @@
+import { canSignContract } from '../utils/contractWorkflow';
 import { paymentService } from "../services/paymentService";
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
@@ -11,6 +12,9 @@ import {
   ExternalLink,
   ShieldCheck,
   Building,
+  Scale,
+  Receipt,
+  Eye,
 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -18,9 +22,11 @@ import { contractService } from '../services/contractService';
 import ContractClosurePanel from '../components/ContractClosurePanel';
 import SmartCaSignModal from '../components/SmartCaSignModal';
 import ContractPdfModal from '../components/ContractPdfModal';
+import ContractDisputeModal from '../components/ContractDisputeModal';
 import type { Contract, ContractStatus } from '../types/contract';
 import ContractSupportPanel from '../components/ContractSupportPanel';
 import { Modal } from '../components/AdminShared';
+import { notificationService } from '../services/notificationService';
 import './ContractsPage.css';
 
 export default function ContractsPage() {
@@ -29,6 +35,12 @@ export default function ContractsPage() {
   const requestedContractId = searchParams.get('contractId');
   const [supportTarget, setSupportTarget] = useState<Contract | null>(null);
   const [supportBusy, setSupportBusy] = useState(false);
+
+  useEffect(() => {
+    notificationService.markTypeAsRead('CONTRACT').then(() => {
+      window.dispatchEvent(new Event('smartrental:notifications-updated'));
+    }).catch(() => {});
+  }, []);
 
   // Active Tab: 'tenant' (Hợp đồng thuê của tôi) hoặc 'landlord' (Quản lý khách thuê)
   const isLandlordOrAdmin = user?.role === 'LANDLORD' || user?.role === 'ADMIN';
@@ -101,6 +113,7 @@ export default function ContractsPage() {
 
   const filteredContracts = contracts;
   const [closureTarget, setClosureTarget] = useState<Contract | null>(null);
+  const [disputeTarget, setDisputeTarget] = useState<Contract | null>(null);
 
   useEffect(() => {
     if (!requestedContractId) return;
@@ -234,6 +247,8 @@ export default function ContractsPage() {
         return <span className="status-badge status-pending">Chờ thanh toán cọc</span>;
       case 'AWAITING_SIGNATURES':
         return <span className="status-badge status-pending">Chờ hai bên ký</span>;
+      case 'SIGNING_EXPIRED':
+        return <span className="status-badge status-expired">Quá hạn ký · chờ xử lý cọc</span>;
       case 'ACTIVE':
         return <span className="status-badge status-active"><CheckCircle2 size={13} /> Đang hiệu lực</span>;
       case 'REJECTED':
@@ -325,6 +340,7 @@ export default function ContractsPage() {
             { key: 'PENDING', label: 'Chờ duyệt' },
             { key: 'AWAITING_DEPOSIT', label: 'Chờ cọc' },
             { key: 'AWAITING_SIGNATURES', label: 'Chờ ký' },
+            { key: 'SIGNING_EXPIRED', label: 'Quá hạn ký' },
             { key: 'ACTIVE', label: 'Đang hiệu lực' },
             { key: 'EXPIRED', label: 'Đã hết hạn' },
             { key: 'REJECTED', label: 'Bị từ chối' },
@@ -433,7 +449,14 @@ export default function ContractsPage() {
                   {/* Header: Contract Number & Status */}
                   <div className="contract-card-header">
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                      <span className="contract-code">{code}</span>
+                      <Link
+                        to={`/contracts/${contract.id}`}
+                        className="contract-code"
+                        style={{ textDecoration: 'none', cursor: 'pointer' }}
+                        title="Xem chi tiết hợp đồng"
+                      >
+                        {code}
+                      </Link>
                       {renderStatusBadge(contract.status)}
                       <span style={{ fontSize: '12px', color: '#738174' }}>
                         Tạo ngày {new Date(contract.createdAt).toLocaleDateString('vi-VN')}
@@ -462,7 +485,13 @@ export default function ContractsPage() {
                     {/* Cột trái: Thông tin phòng & Đối tác */}
                     <div>
                       <h4 style={{ margin: '0 0 6px', fontSize: '16px', color: '#233c2e' }}>
-                        {roomTitle}
+                        <Link
+                          to={`/contracts/${contract.id}`}
+                          style={{ color: '#233c2e', textDecoration: 'none' }}
+                          title="Xem chi tiết hợp đồng"
+                        >
+                          {roomTitle}
+                        </Link>
                       </h4>
                       {fullAddress && (
                         <p style={{ margin: '0 0 14px', fontSize: '13px', color: '#738174' }}>
@@ -532,6 +561,8 @@ export default function ContractsPage() {
                   <div style={{ padding: '12px 20px', background: '#f5f7f4', fontSize: '13px' }}>
                     {contract.requestCode && <p>Mã yêu cầu: {contract.requestCode}</p>}
                     {contract.status === 'AWAITING_DEPOSIT' && contract.depositDeadline && <p>Hạn thanh toán cọc: {new Date(contract.depositDeadline).toLocaleString('vi-VN')}. Hết hạn sẽ giải phóng phòng.</p>}
+                    {contract.status === 'AWAITING_SIGNATURES' && contract.signatureDeadline && <p>Hạn ký: {new Date(contract.signatureDeadline).toLocaleString('vi-VN')}. Sau hạn này, phòng được mở lại và hai bên cần thỏa thuận xử lý cọc.</p>}
+                    {contract.status === 'SIGNING_EXPIRED' && <p>Đã dừng ký và mở lại phòng. Chọn “Yêu cầu hủy sau đặt cọc” để thỏa thuận tiền cọc; chưa ghi nhận hoàn tiền.</p>}
                     {contract.depositPaidAt && <p>Đã xác nhận thanh toán: {new Date(contract.depositPaidAt).toLocaleString('vi-VN')} · {contract.paymentReference}</p>}
                     {contract.formalizedAt && <p>Hợp đồng được tạo: {new Date(contract.formalizedAt).toLocaleString('vi-VN')}</p>}
                     {contract.documentContent && <p>Người thuê: {contract.tenantSignedAt ? '✓ Đã ký số VNPT SmartCA' : 'Chưa ký'} · Chủ phòng: {contract.landlordSignedAt ? '✓ Đã ký số VNPT SmartCA' : 'Chưa ký'}</p>}
@@ -541,15 +572,21 @@ export default function ContractsPage() {
                   </div>
                   {/* Actions Bar */}
                   <div className="contract-actions">
+                    <Link
+                      to={`/contracts/${contract.id}`}
+                      className="btn btn-primary"
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', textDecoration: 'none' }}
+                      title="Xem chi tiết hợp đồng này"
+                    >
+                      <Eye size={15} />
+                      Chi tiết hợp đồng
+                    </Link>
                     {(user?.id === contract.tenantId || user?.id === contract.landlordId) && <button type="button" className="btn btn-outline" onClick={() => setSupportTarget(contract)}>Hỗ trợ hợp đồng</button>}
                     {contract.status === 'AWAITING_DEPOSIT' && user?.id === contract.tenantId && (
                       <button className="btn btn-primary" disabled={isProcessingAction || Boolean(contract.depositDeadline && new Date(contract.depositDeadline).getTime() <= now)}
                         onClick={() => handleSimulation(contract, 'deposit')}>Thanh toán cọc qua VNPAY</button>
                     )}
-                    {contract.status === 'AWAITING_SIGNATURES' && contract.depositPaidAt && (
-                      (user?.id === contract.tenantId && !contract.tenantSignedAt) ||
-                      (user?.id === contract.landlordId && !contract.landlordSignedAt)
-                    ) && (
+                    {canSignContract(contract, user?.id, now) && (
                       <button
                         type="button"
                         className="btn btn-primary"
@@ -614,7 +651,7 @@ export default function ContractsPage() {
                     )}
 
                     {/* Đối với Hợp đồng đang ACTIVE: Cho phép thanh lý / chấm dứt */}
-                    {(contract.status === 'ACTIVE' || (contract.status === 'AWAITING_SIGNATURES' && contract.depositPaidAt)) && (user?.id === contract.tenantId || user?.id === contract.landlordId) && (
+                    {(contract.status === 'ACTIVE' || (['AWAITING_SIGNATURES', 'SIGNING_EXPIRED'].includes(contract.status) && contract.depositPaidAt)) && (user?.id === contract.tenantId || user?.id === contract.landlordId) && (
                       <button
                         type="button"
                         className="btn btn-outline"
@@ -625,6 +662,34 @@ export default function ContractsPage() {
                         <AlertTriangle size={15} style={{ marginRight: '4px', verticalAlign: 'middle' }} />
                         {contract.closureRequests?.some(r => r.status === 'PENDING' || r.status === 'ACCEPTED') ? 'Xem yêu cầu hủy / chấm dứt' : contract.status === 'ACTIVE' ? 'Yêu cầu chấm dứt hợp đồng' : 'Yêu cầu hủy sau đặt cọc'}
                       </button>
+                    )}
+
+                    {/* Chức năng riêng: TRANH CHẤP HỢP ĐỒNG (Req 2, 4, 6, 7, 8, 10) */}
+                    {(user?.id === contract.tenantId || user?.id === contract.landlordId || user?.role === 'ADMIN') && (
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        style={{ padding: '6px 14px', borderColor: '#0284c7', color: '#0284c7', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                        onClick={() => setDisputeTarget(contract)}
+                        disabled={isProcessingAction}
+                        title="Quản lý và giải quyết tranh chấp hợp đồng"
+                      >
+                        <Scale size={15} />
+                        Tranh chấp hợp đồng
+                      </button>
+                    )}
+
+                    {/* Chức năng: HÓA ĐƠN TIỀN TRỌ HÀNG THÁNG */}
+                    {contract.status === 'ACTIVE' && (user?.id === contract.tenantId || user?.id === contract.landlordId || user?.role === 'ADMIN') && (
+                      <Link
+                        to={`/invoices?contractId=${contract.id}`}
+                        className="btn btn-outline"
+                        style={{ padding: '6px 14px', borderColor: '#16a34a', color: '#16a34a', display: 'inline-flex', alignItems: 'center', gap: '4px', textDecoration: 'none' }}
+                        title="Quản lý hóa đơn tiền phòng và điện nước hàng tháng của hợp đồng này"
+                      >
+                        <Receipt size={15} />
+                        Hóa đơn tiền trọ
+                      </Link>
                     )}
                   </div>
                 </div>
@@ -683,6 +748,13 @@ export default function ContractsPage() {
           <ContractPdfModal
             contract={pdfTarget}
             onClose={() => setPdfTarget(null)}
+          />
+        )}
+        {disputeTarget && (
+          <ContractDisputeModal
+            contract={disputeTarget}
+            onClose={() => setDisputeTarget(null)}
+            onUpdated={() => loadContracts(true)}
           />
         )}
         {/* Modal nhập lý do Từ chối / Hủy / Thanh lý */}

@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { chatService } from '../services/chatService';
 import type { ChatMessage, Conversation } from '../services/chatService';
+import { notificationService } from '../services/notificationService';
 import './ChatPage.css';
 
 function mergeMessages(previous: ChatMessage[], incoming: ChatMessage[]) {
@@ -406,6 +407,13 @@ export default function ChatPage() {
   }, []);
   const selectedId = params.get('conversation');
   const selected = selectedId ? conversations.find(c => c.id === selectedId) : conversations[0];
+
+  useEffect(() => {
+    notificationService.markTypeAsRead('CHAT').then(() => {
+      window.dispatchEvent(new Event('smartrental:notifications-updated'));
+    }).catch(() => {});
+  }, [selected?.id]);
+
   return <main className="chat-page"><div className="container">
     {error && <p role="alert" className="chat-error">{error}</p>}
     <div className={`chat-layout ${selectedId && selected ? 'has-selection' : ''}`}><aside className="chat-conversations" aria-label="Danh sách trò chuyện">

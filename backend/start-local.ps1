@@ -1,3 +1,4 @@
+param([switch]$SkipBuild)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
@@ -10,20 +11,31 @@ if (Test-Path (Join-Path $PSScriptRoot '.env')) {
     }
 }
 
-# Free port 8080 if already in use
+# Compile first; Windows locks a running JAR, so package after stopping our instance.
+$mavenPath = Join-Path $PSScriptRoot '.maven\apache-maven-3.9.6\bin\mvn.cmd'
+if (-not $SkipBuild) {
+    & $mavenPath compile -DskipTests -q
+    if ($LASTEXITCODE -ne 0) { throw 'Bien dich backend that bai; khong khoi dong JAR cu.' }
+}
+$jarPath = Join-Path $PSScriptRoot 'target\smart-rental-backend-0.0.1-SNAPSHOT.jar'
+if ($SkipBuild -and -not (Test-Path -LiteralPath $jarPath)) { throw 'Chua co JAR. Chay lai khong kem -SkipBuild.' }
+
+# Only replace this project's backend; never stop an unrelated service.
 $listeners = @(Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue)
 if ($listeners.Count -gt 0) {
-    Write-Host "Cong 8080 dang duoc su dung boi Process ID: $($listeners[0].OwningProcess). Dang giai phong..." -ForegroundColor Yellow
-    Stop-Process -Id $listeners[0].OwningProcess -Force -ErrorAction SilentlyContinue
+    $backendProcess = Get-CimInstance Win32_Process -Filter "ProcessId = $($listeners[0].OwningProcess)"
+    if ($backendProcess.CommandLine -notmatch 'smart-rental-backend|PhongTroBackendApplication') {
+        throw 'Cong 8080 dang duoc ung dung khac su dung. Hay kiem tra truoc khi khoi dong.'
+    }
+    Stop-Process -Id $listeners[0].OwningProcess -Force
     Start-Sleep -Seconds 1
 }
 
-# Check if packaged jar exists, if not build it
-$jarPath = ".\target\smart-rental-backend-0.0.1-SNAPSHOT.jar"
-if (-not (Test-Path $jarPath)) {
-    Write-Host "Dang bien dich va dong goi backend..." -ForegroundColor Cyan
-    cmd /c ".\mvnw.cmd package -DskipTests"
+if (-not $SkipBuild) {
+    & $mavenPath package -DskipTests -q
+    if ($LASTEXITCODE -ne 0) { throw 'Dong goi backend that bai; khong khoi dong JAR cu.' }
 }
 
 Write-Host "Khoi dong PhongTroBackendApplication..." -ForegroundColor Green
-& java -jar ".\target\smart-rental-backend-0.0.1-SNAPSHOT.jar"
+& java -jar $jarPath
+exit $LASTEXITCODE

@@ -53,7 +53,7 @@ public class UpdateRoomRequest {
     @Schema(description = "Tọa độ kinh độ (Longitude)")
     private Double longitude;
 
-    @Schema(description = "Trạng thái tin đăng (Chủ nhà có thể ẩn hoặc mở lại tin)")
+    @Schema(description = "Chủ tin chỉ có thể ẩn (HIDDEN) hoặc gửi duyệt lại (PENDING); các trạng thái khác qua kiểm duyệt/hợp đồng")
     private RoomStatus status;
 
     @Schema(description = "Danh sách ID tiện ích mới")

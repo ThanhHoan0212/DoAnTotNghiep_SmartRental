@@ -49,6 +49,12 @@ class ContractServiceTest {
     @Mock
     private ContractMapper contractMapper;
 
+    @Mock
+    private NotificationService notificationService;
+
+    @Mock
+    private ContractActivityLogService activityLogService;
+
     @InjectMocks
     private ContractServiceImpl contractService;
 
@@ -390,13 +396,12 @@ class ContractServiceTest {
     }
 
     @Test
-    void zeroDepositIsPreserved() {
+    void zeroDepositIsRejectedBeforeSaving() {
         when(userRepository.findByEmail(sampleTenant.getEmail())).thenReturn(Optional.of(sampleTenant));
         when(roomRepository.findByIdForUpdate(roomId)).thenReturn(Optional.of(sampleRoom));
-        when(contractRepository.save(any(Contract.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        contractService.createContractRequest(CreateContractRequest.builder().roomId(roomId)
-                .startDate(LocalDate.now()).endDate(LocalDate.now().plusMonths(1)).depositAmount(0.0).build(), sampleTenant.getEmail());
-        verify(contractRepository).save(argThat(c -> c.getDepositAmount() == 0.0));
+        assertThrows(AppException.class, () -> contractService.createContractRequest(CreateContractRequest.builder().roomId(roomId)
+                .startDate(LocalDate.now()).endDate(LocalDate.now().plusMonths(1)).depositAmount(0.0).build(), sampleTenant.getEmail()));
+        verify(contractRepository, never()).save(any());
     }
 
     @Test
@@ -419,7 +424,7 @@ class ContractServiceTest {
         contractService.expireContract(contractId);
         assertEquals(ContractStatus.EXPIRED, sampleContract.getStatus());
         assertEquals(RoomStatus.APPROVED, sampleRoom.getStatus());
-        verify(contractRepository).existsByRoomAndStatusAndIdNot(sampleRoom, ContractStatus.ACTIVE, contractId);
+        verify(contractRepository).existsByRoomAndStatusInAndIdNot(sampleRoom, List.of(ContractStatus.ACTIVE, ContractStatus.AWAITING_DEPOSIT, ContractStatus.AWAITING_SIGNATURES), contractId);
     }
 
     @Test

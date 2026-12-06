@@ -30,6 +30,25 @@ import java.util.UUID;
 public class ContractController {
 
     private final ContractService contractService;
+    private final com.phongtro.backend.service.ContractActivityLogService activityLogService;
+
+    @GetMapping("/{id}/activities")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Lấy nhật ký hoạt động / lịch sử kiểm toán của hợp đồng")
+    public ResponseEntity<ApiResponse<java.util.List<com.phongtro.backend.dto.contract.ContractDetailDtos.ContractActivityLogResponse>>> getActivities(
+            Authentication authentication,
+            @PathVariable UUID id) {
+        return ResponseEntity.ok(ApiResponse.success(activityLogService.getContractActivities(id, authentication.getName())));
+    }
+
+    @GetMapping("/{id}/financial-summary")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Lấy tổng quan tài chính và lịch sử thanh toán của hợp đồng")
+    public ResponseEntity<ApiResponse<com.phongtro.backend.dto.contract.ContractDetailDtos.ContractFinancialSummaryResponse>> getFinancialSummary(
+            Authentication authentication,
+            @PathVariable UUID id) {
+        return ResponseEntity.ok(ApiResponse.success(activityLogService.getFinancialSummary(id, authentication.getName())));
+    }
 
     @PostMapping
     @PreAuthorize("isAuthenticated()")
@@ -110,7 +129,8 @@ public class ContractController {
     @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Giả lập chữ ký của tài khoản hiện tại, không phải chữ ký số thật")
     public ResponseEntity<ApiResponse<ContractResponse>> simulateSignature(Authentication authentication, @PathVariable UUID id) {
-        return ResponseEntity.ok(ApiResponse.success(contractService.simulateSignature(id, authentication.getName())));
+        throw new com.phongtro.backend.exception.AppException(com.phongtro.backend.exception.ErrorCode.OPERATION_NOT_ALLOWED,
+                "Đường dẫn ký giả lập cũ đã tắt. Vui lòng mở bước ký SmartCA của hợp đồng.");
     }
 
     @PostMapping("/{id}/closure-requests")

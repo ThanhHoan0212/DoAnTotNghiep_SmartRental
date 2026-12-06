@@ -2,6 +2,8 @@
 
 > Đồ án Tốt nghiệp: **"Phát triển hệ thống tìm kiếm phòng trọ thông minh: Tích hợp AI phát hiện gian lận và dự đoán xu hướng giá thuê"**
 
+Hướng dẫn chạy web, Google Maps, dịch vụ AI và kiểm thử luồng tích hợp: [docs/LOCAL_WEB_AI.md](docs/LOCAL_WEB_AI.md).
+
 ---
 
 ## 1. Cấu Trúc Dự Án

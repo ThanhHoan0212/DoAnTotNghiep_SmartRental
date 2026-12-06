@@ -9,16 +9,20 @@ import LoginPage from "./pages/LoginPage";
 import RegisterPage from "./pages/RegisterPage";
 import ProfilePage from "./pages/ProfilePage";
 import PostRoomPage from "./pages/PostRoomPage";
+import MyRoomsPage from "./pages/MyRoomsPage";
 import RoomDetailPage from "./pages/RoomDetailPage";
 import RoomsPage from "./pages/RoomsPage";
 import FavoritesPage from "./pages/FavoritesPage";
 import ContractsPage from "./pages/ContractsPage";
+import ContractDetailPage from "./pages/ContractDetailPage";
+import InvoicesPage from "./pages/InvoicesPage";
+import NotificationsPage from "./pages/NotificationsPage";
 import EkycPage from "./pages/EkycPage";
 
 import VnpayReturnPage from "./pages/VnpayReturnPage";
+import ChatbotWidget from "./components/ChatbotWidget";
 import AdminPage from "./pages/AdminPage";
 import SupportResultsPage from "./pages/SupportResultsPage";
-
 
 function App() {
   return (
@@ -26,6 +30,7 @@ function App() {
       <Header />
 
       <Routes>
+        <Route path="/my-rooms" element={<ProtectedRoute allowedRoles={['LANDLORD', 'ADMIN']}><MyRoomsPage /></ProtectedRoute>} />
         <Route path="/chat" element={<ProtectedRoute><ChatPage /></ProtectedRoute>} />
         <Route path="/admin/*" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminPage /></ProtectedRoute>} />
         <Route path="/support" element={<ProtectedRoute><SupportResultsPage /></ProtectedRoute>} />
@@ -68,6 +73,30 @@ function App() {
           }
         />
         <Route
+          path="/contracts/:id"
+          element={
+            <ProtectedRoute>
+              <ContractDetailPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/invoices"
+          element={
+            <ProtectedRoute>
+              <InvoicesPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/notifications"
+          element={
+            <ProtectedRoute>
+              <NotificationsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="/post-room"
           element={
             <ProtectedRoute allowedRoles={['LANDLORD', 'ADMIN']}>
@@ -76,6 +105,8 @@ function App() {
           }
         />
       </Routes>
+
+      <ChatbotWidget />
     </AuthProvider>
   );
 }

@@ -25,6 +25,7 @@ class ChatServiceTest {
     @Mock RoomRepository rooms;
     @Mock UserRepository users;
     @Mock ChatImageRepository images;
+    @Mock NotificationService notificationService;
     @InjectMocks ChatService service;
     User tenant, landlord;
     Room room;

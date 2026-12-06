@@ -88,6 +88,18 @@ input, select, textarea { accent-color: var(--sr-green); }
 .room-price { color: var(--sr-green); font-size: 17px; letter-spacing: -.3px; }
 .room-info { color: #8a9783; font-size: 11px; line-height: 1.7; }
 .room-info > span { min-width: 0; overflow-wrap: anywhere; }
+.room-location { min-width: 0; margin-bottom: 10px; color: var(--sr-muted); font-size: 13px; line-height: 1.65; }
+.room-location-address { display: flex; align-items: flex-start; gap: 7px; margin: 0; }
+.room-location-address > svg { flex-shrink: 0; margin-top: 3px; }
+.room-location-address > span { min-width: 0; overflow-wrap: anywhere; }
+.room-maps-link { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; margin-left: 23px; color: var(--sr-green); font-size: 12px; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+.room-maps-link:hover { color: var(--sr-green-dark); }
+.room-maps-link > svg { flex-shrink: 0; }
+.room-location-detail { flex: 1 1 260px; margin-bottom: 0; font-size: 14px; }
+.room-location-detail .room-maps-link { margin-left: 26px; font-size: 13px; }
+.detail-meta { flex-wrap: wrap; align-items: flex-start; row-gap: 10px; }
+.detail-meta .room-location-address > span { display: block; }
+.detail-meta > span { flex-shrink: 0; }
 .amenities > span { background: #f3f6ef; color: #839276; border-color: #e7eddf; font-size: 10px; }
 .rooms-header h1 { font-size: 32px; letter-spacing: -1px; }
 .rooms-header p { font-size: 13px; color: #83917b; }

@@ -1,0 +1,68 @@
+package com.phongtro.backend.service;
+
+import com.phongtro.backend.client.AiServiceClient;
+import com.phongtro.backend.dto.ai.*;
+import com.phongtro.backend.entity.*;
+import com.phongtro.backend.exception.*;
+import com.phongtro.backend.repository.*;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.*;
+
+@Service @RequiredArgsConstructor
+public class RentalChatbotService {
+    private final AiServiceClient ai;
+    private final RoomRepository rooms;
+    private final UserRepository users;
+
+    @Transactional(readOnly = true)
+    public ChatbotResponseDto respond(ChatbotRequestDto input, String email) {
+        User user = email == null ? null : users.findByEmail(email).orElse(null);
+        ChatbotContextDto supplied = input.getContext();
+        Room target = supplied == null ? null : readableRoom(supplied.getRoomId(), user);
+        var context = ChatbotContextDto.builder()
+                .roomId(target == null ? null : target.getId().toString())
+                .room(target == null ? null : feature(target))
+                .district(target == null ? supplied == null ? null : supplied.getDistrict() : target.getDistrict())
+                .currentPage(supplied == null ? null : supplied.getCurrentPage()).build();
+        var request = ChatbotRequestDto.builder()
+                .sessionId(scopedSession(input.getSessionId(), email))
+                .userId(user == null ? null : user.getId().toString()).message(input.getMessage().trim()).context(context)
+                .candidateRooms(rooms.findAvailableRecommendationRooms().stream()
+                        .filter(r -> r.getStatus() == RoomStatus.APPROVED && r.getPrice() != null && r.getPrice() > 0
+                                && r.getArea() != null && r.getArea() > 0)
+                        .map(this::feature).toList()).build();
+        return ai.sendChatMessage(request).orElseThrow(() -> new AppException(ErrorCode.AI_UNAVAILABLE));
+    }
+
+    public List<Map<String, Object>> history(String session, String email) {
+        return ai.getChatbotHistory(scopedSession(session, email)).orElse(List.of());
+    }
+
+    private Room readableRoom(String id, User user) {
+        if (id == null) return null;
+        UUID uuid;
+        try { uuid = UUID.fromString(id); } catch (IllegalArgumentException ex) { return null; }
+        return rooms.findById(uuid).filter(r -> List.of(RoomStatus.APPROVED, RoomStatus.RESERVED, RoomStatus.RENTED).contains(r.getStatus())
+                || user != null && (user.getRole() == Role.ADMIN || r.getLandlord().getId().equals(user.getId()))).orElse(null);
+    }
+
+    private ChatbotRoomDto feature(Room room) {
+        String address = java.util.stream.Stream.of(room.getAddress(), room.getWard(), room.getDistrict(), room.getCity())
+                .filter(v -> v != null && !v.isBlank()).collect(java.util.stream.Collectors.joining(", "));
+        return ChatbotRoomDto.builder().roomId(room.getId().toString()).title(room.getTitle()).price(room.getPrice())
+                .area(room.getArea()).district(room.getDistrict()).address(address)
+                .amenities(room.getAmenities().stream().map(Amenity::getName).sorted().toList()).build();
+    }
+
+    private String scopedSession(String session, String email) {
+        if (session == null || session.isBlank() || session.length() > 200) throw new AppException(ErrorCode.VALIDATION_FAILED);
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(
+                    ((email == null ? "guest" : email) + ":" + session).getBytes(StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException ex) { throw new IllegalStateException(ex); }
+    }
+}

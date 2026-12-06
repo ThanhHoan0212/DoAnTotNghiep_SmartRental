@@ -2,6 +2,7 @@ export type ContractStatus =
   | 'PENDING' 
   | 'AWAITING_DEPOSIT'
   | 'AWAITING_SIGNATURES'
+  | 'SIGNING_EXPIRED'
   | 'ACTIVE' 
   | 'REJECTED' 
   | 'EXPIRED' 
@@ -38,6 +39,11 @@ export interface Contract {
   tenantSignedAt?: string;
   landlordSignedAt?: string;
   activatedAt?: string;
+  signatureDeadline?: string;
+  paymentDueDay?: number;
+  documentHash?: string;
+  tenantSignatureSandbox?: boolean;
+  landlordSignatureSandbox?: boolean;
   documentContent?: string;
   tenantSignature?: string;
   landlordSignature?: string;
@@ -54,6 +60,10 @@ export interface Contract {
   roomTitle?: string;
   roomAddress?: string;
   roomDistrict?: string;
+  roomWard?: string;
+  roomCity?: string;
+  roomArea?: number;
+  roomAmenities?: string[];
   primaryImageUrl?: string;
   room?: ContractRoomSummary;
 
@@ -62,6 +72,9 @@ export interface Contract {
   tenantName?: string;
   tenantEmail?: string;
   tenantPhone?: string;
+  tenantIdCardNumber?: string;
+  tenantIdCardAddress?: string;
+  tenantIdCardIssueDate?: string;
   tenant?: ContractUserSummary;
 
   // Landlord fields
@@ -69,6 +82,9 @@ export interface Contract {
   landlordName?: string;
   landlordEmail?: string;
   landlordPhone?: string;
+  landlordIdCardNumber?: string;
+  landlordIdCardAddress?: string;
+  landlordIdCardIssueDate?: string;
   landlord?: ContractUserSummary;
 
   // Duration & Finance
@@ -119,4 +135,38 @@ export interface CreateClosureRequest {
   refundType: ClosureRefund;
   refundAmount: number;
   settlementNote: string;
+}
+
+export interface ContractActivityLog {
+  id: string;
+  contractId: string;
+  actorId?: string;
+  actorName: string;
+  actorRole: string;
+  actionType: string;
+  title: string;
+  description?: string;
+  metadataJson?: string;
+  createdAt: string;
+}
+
+export interface ContractFinancialSummary {
+  contractId: string;
+  contractCode: string;
+  monthlyRent: number;
+  depositAmount: number;
+  depositStatus: string;
+  depositPaidAt?: string;
+  paymentReference?: string;
+  totalInvoicesCount: number;
+  paidInvoicesCount: number;
+  unpaidInvoicesCount: number;
+  totalInvoiceAmount: number;
+  totalPaidInvoiceAmount: number;
+  totalRemainingInvoiceAmount: number;
+  totalPayable: number;
+  totalPaid: number;
+  totalDebt: number;
+  nextPaymentDueDate?: string;
+  invoices: any[];
 }

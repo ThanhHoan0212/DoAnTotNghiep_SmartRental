@@ -1,4 +1,5 @@
 import { api } from './api';
+import { getRoomViewerId } from '../utils/roomViews';
 import type {
   Amenity,
   CreateRoomRequest,
@@ -43,10 +44,17 @@ export const roomService = {
   },
 
   /**
-   * Xem chi tiết phòng trọ (tự động tăng view_count)
+   * Chỉ đọc chi tiết; tải form sửa hoặc xem trước không làm tăng lượt xem.
    */
   async getRoomDetail(id: string): Promise<RoomDetail> {
     const res = await api.get<RoomDetail>(`/rooms/${id}`);
+    return res.data;
+  },
+
+  async recordView(id: string): Promise<{ roomId: string; viewCount: number; counted: boolean; reason: string }> {
+    const res = await api.post<{ roomId: string; viewCount: number; counted: boolean; reason: string }>(
+      `/rooms/${id}/views`, { visitorId: getRoomViewerId() },
+    );
     return res.data;
   },
 
