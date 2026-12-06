@@ -1,9 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
+import { Sparkles } from 'lucide-react';
 import { roomService } from '../services/roomService';
+import { aiService } from '../services/aiService';
 import type { Amenity, RoomImageRequest } from '../types/room';
+import type { FraudCheckResponse } from '../types/ai';
 import { ApiError } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
+import FraudEvidenceReport from '../components/FraudEvidenceReport';
 
 export default function PostRoomPage() {
   const navigate = useNavigate();
@@ -19,6 +23,11 @@ export default function PostRoomPage() {
   const [district, setDistrict] = useState('Bình Thạnh');
   const [city] = useState('Hồ Chí Minh');
 
+  // AI Fraud Check state
+  const [isAiChecking, setIsAiChecking] = useState(false);
+  const [aiResult, setAiEvaluation] = useState<FraudCheckResponse | null>(null);
+  const [aiSnapshot, setAiSnapshot] = useState('');
+
   // Tiện ích
   const [availableAmenities, setAvailableAmenities] = useState<Amenity[]>([]);
   const [selectedAmenityIds, setSelectedAmenityIds] = useState<number[]>([]);
@@ -28,6 +37,8 @@ export default function PostRoomPage() {
   const [images, setImages] = useState<RoomImageRequest[]>([
     { imageUrl: 'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&w=800&q=80', isPrimary: true }
   ]);
+  const currentSnapshot = JSON.stringify([title, description, price, area, district, address, images.map(image => image.imageUrl)]);
+  const aiEvaluation = aiSnapshot === currentSnapshot ? aiResult : null;
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,6 +100,39 @@ export default function PostRoomPage() {
     );
   };
 
+  const handleRunAiEvaluation = async () => {
+    if (!title.trim() || !price || !area || !district) {
+      alert('Vui lòng nhập tối thiểu Tiêu đề, Giá thuê, Diện tích và Quận để AI đánh giá!');
+      return;
+    }
+    const priceNum = parseFloat(price);
+    const areaNum = parseFloat(area);
+    if (isNaN(priceNum) || isNaN(areaNum)) {
+      alert('Giá và diện tích phải là số hợp lệ.');
+      return;
+    }
+
+    setIsAiChecking(true);
+    try {
+      const result = await aiService.checkListingFraud({
+        title: title.trim(),
+        description: description.trim(),
+        price: priceNum,
+        area: areaNum,
+        district,
+        address: address.trim(),
+        image_urls: images.map(image => image.imageUrl),
+      });
+      setAiEvaluation(result);
+      setAiSnapshot(currentSnapshot);
+    } catch (err) {
+      console.warn('Lỗi kiểm tra AI:', err);
+      alert('Dịch vụ AI kiểm duyệt tạm thời không phản hồi.');
+    } finally {
+      setIsAiChecking(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -131,10 +175,9 @@ export default function PostRoomPage() {
         images,
       });
 
-      alert('Đăng tin thành công!');
-      navigate(`/rooms/${created.id}`);
-    } catch (err: any) {
-      const msg = err instanceof ApiError ? err.message : err?.message || 'Không thể tạo tin đăng';
+      navigate(`/my-rooms?room=${created.id}`);
+    } catch (err: unknown) {
+      const msg = err instanceof ApiError || err instanceof Error ? err.message : 'Không thể tạo tin đăng';
       setError(msg);
     } finally {
       setIsSubmitting(false);
@@ -426,6 +469,51 @@ export default function PostRoomPage() {
               ))}
             </div>
           )}
+
+          {/* AI Tiền kiểm duyệt & Đánh giá an toàn tin đăng */}
+          <div
+            style={{
+              background: '#f8fafc',
+              border: '1px solid #e2e8f0',
+              borderRadius: '12px',
+              padding: '16px 20px',
+              marginBottom: '24px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Sparkles size={20} color="#2563eb" />
+                <div>
+                  <strong style={{ fontSize: '14px', color: '#1e293b' }}>AI Tiền kiểm duyệt & Đánh giá tin đăng</strong>
+                  <div style={{ fontSize: '12px', color: '#64748b' }}>Kết quả tham khảo; quản trị viên sẽ xem xét và quyết định duyệt tin.</div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleRunAiEvaluation}
+                disabled={isAiChecking}
+                style={{
+                  background: '#eff6ff',
+                  color: '#1d4ed8',
+                  border: '1px solid #bfdbfe',
+                  borderRadius: '8px',
+                  padding: '8px 16px',
+                  fontSize: '13px',
+                  fontWeight: 600,
+                  cursor: isAiChecking ? 'default' : 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                }}
+              >
+                <Sparkles size={15} />
+                {isAiChecking ? 'AI đang phân tích...' : 'Kiểm tra bằng AI'}
+              </button>
+            </div>
+
+            {aiEvaluation && <FraudEvidenceReport assessment={aiEvaluation} />}
+          </div>
 
           <button
             type="submit"

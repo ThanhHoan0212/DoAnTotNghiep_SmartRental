@@ -21,6 +21,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
             org.springframework.http.converter.HttpMessageNotReadableException.class})
     public ResponseEntity<ApiResponse<Object>> handleInvalidParameter(Exception ex) {
+        log.warn("handleInvalidParameter exception: ", ex);
         return ResponseEntity.badRequest().body(ApiResponse.builder().success(false)
                 .message("Tham số hoặc dữ liệu gửi lên không hợp lệ").build());
     }

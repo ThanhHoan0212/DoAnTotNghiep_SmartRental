@@ -13,7 +13,11 @@ import com.phongtro.backend.mapper.ContractMapper;
 import com.phongtro.backend.repository.ContractRepository;
 import com.phongtro.backend.repository.RoomRepository;
 import com.phongtro.backend.repository.UserRepository;
+import com.phongtro.backend.dto.notification.NotificationDtos.SendNotificationCommand;
+import com.phongtro.backend.entity.NotificationPriority;
+import com.phongtro.backend.entity.NotificationType;
 import com.phongtro.backend.service.ContractService;
+import com.phongtro.backend.service.NotificationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -38,6 +42,8 @@ public class ContractServiceImpl implements ContractService {
     private final RoomRepository roomRepository;
     private final UserRepository userRepository;
     private final ContractMapper contractMapper;
+    private final NotificationService notificationService;
+    private final com.phongtro.backend.service.ContractActivityLogService activityLogService;
 
     @Override
     @Transactional
@@ -90,13 +96,12 @@ public class ContractServiceImpl implements ContractService {
         String contractCode = "YC-" + datePrefix + "-" + randomSuffix;
 
         // 7. Số tiền cọc: nếu không nhập thì mặc định bằng 1 tháng tiền phòng
-        if (request.getDepositAmount() != null &&
-                (!Double.isFinite(request.getDepositAmount()) || request.getDepositAmount() < 0)) {
-            throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Tiền cọc phải là số không âm hợp lệ");
-        }
         Double deposit = request.getDepositAmount() != null
                 ? request.getDepositAmount()
                 : room.getPrice();
+        if (deposit == null || !Double.isFinite(deposit) || deposit < 5000 || deposit > 9999999999L || deposit != Math.rint(deposit)) {
+            throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Tiền cọc phải là số nguyên từ 5.000 đến 9.999.999.999 đồng để thanh toán qua VNPAY.");
+        }
 
         Contract contract = Contract.builder()
                 .contractCode(contractCode)
@@ -114,6 +119,24 @@ public class ContractServiceImpl implements ContractService {
 
         Contract saved = contractRepository.save(contract);
         log.info("Tenant [{}] created rental contract request [{}] for room [{}]", tenantEmail, contractCode, room.getId());
+
+        activityLogService.logActivity(
+                saved,
+                tenant,
+                "CONTRACT_CREATED",
+                "Gửi yêu cầu thuê phòng",
+                "Khách thuê " + tenant.getFullName() + " đã gửi yêu cầu thuê phòng \"" + room.getTitle() + "\" (Mã HĐ: " + contractCode + ").",
+                null
+        );
+
+        sendContractNotification(
+                room.getLandlord().getId(),
+                tenant.getId(),
+                "Yêu cầu thuê phòng mới",
+                "Khách thuê " + tenant.getFullName() + " đã gửi yêu cầu thuê phòng \"" + room.getTitle() + "\" (Mã: " + contractCode + ").",
+                saved.getId() != null ? saved.getId().toString() : null,
+                NotificationPriority.HIGH
+        );
 
         return contractMapper.toContractResponse(saved);
     }
@@ -244,10 +267,27 @@ public class ContractServiceImpl implements ContractService {
                     for (Contract competing : competingPendingContracts) {
                         competing.setStatus(ContractStatus.REJECTED);
                         competing.setCancellationReason("Phòng trọ đã được phê duyệt cho một khách hàng khác ký hợp đồng.");
+                        sendContractNotification(
+                                competing.getTenant().getId(),
+                                null,
+                                "Yêu cầu thuê phòng không thành công",
+                                "Phòng \"" + lockedRoom.getTitle() + "\" đã được duyệt cho khách hàng khác.",
+                                competing.getId().toString(),
+                                NotificationPriority.NORMAL
+                        );
                     }
                     contractRepository.saveAll(competingPendingContracts);
                     log.info("Auto-rejected [{}] competing PENDING contracts for room [{}]", competingPendingContracts.size(), lockedRoom.getId());
                 }
+
+                sendContractNotification(
+                        contract.getTenant().getId(),
+                        user.getId(),
+                        "Yêu cầu thuê phòng được phê duyệt",
+                        "Chủ nhà " + contract.getLandlord().getFullName() + " đã duyệt yêu cầu thuê phòng \"" + contract.getRoom().getTitle() + "\". Vui lòng thanh toán cọc trong 24 giờ.",
+                        contract.getId().toString(),
+                        NotificationPriority.HIGH
+                );
 
                 log.info("Request [{}] accepted. Room [{}] reserved for deposit", contract.getContractCode(), lockedRoom.getId());
                 break;
@@ -261,6 +301,14 @@ public class ContractServiceImpl implements ContractService {
                     throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Chỉ có thể từ chối yêu cầu đang ở trạng thái chờ duyệt (PENDING)");
                 }
                 contract.setCancellationReason(request.getReason());
+                sendContractNotification(
+                        contract.getTenant().getId(),
+                        user.getId(),
+                        "Yêu cầu thuê phòng bị từ chối",
+                        "Yêu cầu thuê phòng \"" + contract.getRoom().getTitle() + "\" đã bị từ chối. Lý do: " + request.getReason(),
+                        contract.getId().toString(),
+                        NotificationPriority.NORMAL
+                );
                 log.info("Contract [{}] was REJECTED by Landlord/Admin [{}]. Reason: {}", contract.getContractCode(), userEmail, request.getReason());
                 break;
 
@@ -274,6 +322,14 @@ public class ContractServiceImpl implements ContractService {
                 }
                 if (currentStatus == ContractStatus.AWAITING_DEPOSIT) releaseRoom(contract);
                 contract.setCancellationReason(request.getReason());
+                sendContractNotification(
+                        contract.getLandlord().getId(),
+                        user.getId(),
+                        "Yêu cầu thuê phòng đã bị hủy",
+                        "Khách thuê " + contract.getTenant().getFullName() + " đã hủy yêu cầu thuê phòng \"" + contract.getRoom().getTitle() + "\". Lý do: " + request.getReason(),
+                        contract.getId().toString(),
+                        NotificationPriority.NORMAL
+                );
                 log.info("Contract [{}] was CANCELLED by Tenant [{}]. Reason: {}", contract.getContractCode(), userEmail, request.getReason());
                 break;
 
@@ -294,6 +350,9 @@ public class ContractServiceImpl implements ContractService {
                 }
                 lapsePendingClosures(contract);
                 releaseRoom(contract);
+                String expMsg = "Hợp đồng thuê phòng \"" + contract.getRoom().getTitle() + "\" (Mã: " + contract.getContractCode() + ") đã hết hạn.";
+                sendContractNotification(contract.getTenant().getId(), null, "Hợp đồng thuê phòng đã hết hạn", expMsg, contract.getId().toString(), NotificationPriority.NORMAL);
+                sendContractNotification(contract.getLandlord().getId(), null, "Hợp đồng thuê phòng đã hết hạn", expMsg, contract.getId().toString(), NotificationPriority.NORMAL);
                 break;
 
             default:
@@ -302,6 +361,16 @@ public class ContractServiceImpl implements ContractService {
 
         contract.setStatus(targetStatus);
         Contract updated = contractRepository.save(contract);
+
+        String actionTitle = switch (targetStatus) {
+            case AWAITING_DEPOSIT -> "Duyệt yêu cầu thuê & mở đặt cọc";
+            case REJECTED -> "Từ chối yêu cầu thuê phòng";
+            case CANCELLED -> "Hủy yêu cầu thuê phòng";
+            case EXPIRED -> "Hợp đồng hết hạn";
+            default -> "Cập nhật trạng thái sang " + targetStatus;
+        };
+        activityLogService.logActivity(updated, user, "STATUS_" + targetStatus, actionTitle,
+                request.getReason() != null && !request.getReason().isBlank() ? request.getReason() : actionTitle, null);
 
         return contractMapper.toContractResponse(updated);
     }
@@ -325,7 +394,24 @@ public class ContractServiceImpl implements ContractService {
             throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Phòng hoặc thời hạn thuê không còn phù hợp để thanh toán");
         }
         com.phongtro.backend.service.DepositFinalizer.apply(contract, room, "SIM-PAY-" + UUID.randomUUID());
-        return contractMapper.toContractResponse(contractRepository.save(contract));
+        Contract saved = contractRepository.save(contract);
+        sendContractNotification(
+                contract.getTenant().getId(),
+                null,
+                "Đặt cọc thành công - Chờ ký hợp đồng",
+                "Bạn đã thanh toán đặt cọc phòng \"" + contract.getRoom().getTitle() + "\". Vui lòng tiến hành ký số hợp đồng điện tử.",
+                contract.getId().toString(),
+                NotificationPriority.HIGH
+        );
+        sendContractNotification(
+                contract.getLandlord().getId(),
+                null,
+                "Khách thuê đã thanh toán đặt cọc",
+                "Khách thuê " + contract.getTenant().getFullName() + " đã thanh toán đặt cọc phòng \"" + contract.getRoom().getTitle() + "\". Vui lòng tiến hành ký số hợp đồng điện tử.",
+                contract.getId().toString(),
+                NotificationPriority.HIGH
+        );
+        return contractMapper.toContractResponse(saved);
     }
 
     @Override
@@ -362,6 +448,30 @@ public class ContractServiceImpl implements ContractService {
             contract.setActivatedAt(now);
             room.setStatus(RoomStatus.RENTED);
             roomRepository.save(room);
+
+            String activeMsg = "Hợp đồng thuê phòng \"" + contract.getRoom().getTitle() + "\" (Mã: " + contract.getContractCode() + ") đã được hai bên ký số và chính thức có hiệu lực!";
+            sendContractNotification(contract.getTenant().getId(), null, "Hợp đồng chính thức có hiệu lực", activeMsg, contract.getId().toString(), NotificationPriority.HIGH);
+            sendContractNotification(contract.getLandlord().getId(), null, "Hợp đồng chính thức có hiệu lực", activeMsg, contract.getId().toString(), NotificationPriority.HIGH);
+        } else {
+            if (tenant) {
+                sendContractNotification(
+                        contract.getLandlord().getId(),
+                        contract.getTenant().getId(),
+                        "Khách thuê đã ký hợp đồng",
+                        "Khách thuê " + contract.getTenant().getFullName() + " đã ký hợp đồng \"" + contract.getContractCode() + "\". Vui lòng thực hiện ký số để hoàn tất.",
+                        contract.getId().toString(),
+                        NotificationPriority.HIGH
+                );
+            } else {
+                sendContractNotification(
+                        contract.getTenant().getId(),
+                        contract.getLandlord().getId(),
+                        "Chủ nhà đã ký hợp đồng",
+                        "Chủ nhà " + contract.getLandlord().getFullName() + " đã ký hợp đồng \"" + contract.getContractCode() + "\". Vui lòng thực hiện ký số để hoàn tất.",
+                        contract.getId().toString(),
+                        NotificationPriority.HIGH
+                );
+            }
         }
         return contractMapper.toContractResponse(contractRepository.save(contract));
     }
@@ -410,7 +520,7 @@ public class ContractServiceImpl implements ContractService {
         User user = getUserByEmail(email);
         requireParty(contract, user);
         boolean active = contract.getStatus() == ContractStatus.ACTIVE;
-        if (!active && (contract.getStatus() != ContractStatus.AWAITING_SIGNATURES || contract.getDepositPaidAt() == null)) {
+        if (!active && ((contract.getStatus() != ContractStatus.AWAITING_SIGNATURES && contract.getStatus() != ContractStatus.SIGNING_EXPIRED) || contract.getDepositPaidAt() == null)) {
             throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Chỉ tạo yêu cầu khi đã cọc chờ ký hoặc hợp đồng đang hiệu lực.");
         }
         if (hasOpenClosure(contract)) {
@@ -432,7 +542,17 @@ public class ContractServiceImpl implements ContractService {
                 .refundType(request.getRefundType()).refundAmount(request.getRefundAmount())
                 .settlementNote(request.getSettlementNote().trim()).requestedAt(Instant.now()).build());
         contract.setUpdatedAt(Instant.now());
-        return contractMapper.toContractResponse(contractRepository.save(contract));
+        Contract saved = contractRepository.save(contract);
+        User recipient = user.getId().equals(contract.getTenant().getId()) ? contract.getLandlord() : contract.getTenant();
+        sendContractNotification(
+                recipient.getId(),
+                user.getId(),
+                active ? "Yêu cầu chấm dứt hợp đồng trước hạn" : "Yêu cầu hủy hợp đồng",
+                user.getFullName() + " đã gửi yêu cầu " + (active ? "chấm dứt hợp đồng trước hạn" : "hủy hợp đồng") + " cho phòng \"" + contract.getRoom().getTitle() + "\". Lý do: " + request.getReason(),
+                contract.getId().toString(),
+                NotificationPriority.HIGH
+        );
+        return contractMapper.toContractResponse(saved);
     }
 
     @Override
@@ -450,7 +570,7 @@ public class ContractServiceImpl implements ContractService {
             throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Yêu cầu đã được xử lý hoặc phản hồi không hợp lệ.");
         }
         boolean cancellation = closure.getKind() == ContractClosure.Kind.CANCELLATION;
-        if ((cancellation && contract.getStatus() != ContractStatus.AWAITING_SIGNATURES)
+        if ((cancellation && contract.getStatus() != ContractStatus.AWAITING_SIGNATURES && contract.getStatus() != ContractStatus.SIGNING_EXPIRED)
                 || (!cancellation && contract.getStatus() != ContractStatus.ACTIVE)) {
             throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Trạng thái hợp đồng đã thay đổi, không thể xử lý yêu cầu.");
         }
@@ -475,7 +595,16 @@ public class ContractServiceImpl implements ContractService {
             }
         }
         contract.setUpdatedAt(Instant.now());
-        return contractMapper.toContractResponse(contractRepository.save(contract));
+        Contract saved = contractRepository.save(contract);
+        sendContractNotification(
+                closure.getRequestedBy(),
+                user.getId(),
+                request.getAccepted() ? "Yêu cầu hủy/chấm dứt hợp đồng được chấp nhận" : "Yêu cầu hủy/chấm dứt hợp đồng bị từ chối",
+                user.getFullName() + (request.getAccepted() ? " đã chấp nhận yêu cầu của bạn." : " đã từ chối yêu cầu của bạn. Lý do: " + request.getReason()),
+                contract.getId().toString(),
+                NotificationPriority.HIGH
+        );
+        return contractMapper.toContractResponse(saved);
     }
 
     private boolean completeScheduledClosure(Contract contract) {
@@ -507,7 +636,8 @@ public class ContractServiceImpl implements ContractService {
         Room room = roomRepository.findByIdForUpdate(contract.getRoom().getId())
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy phòng trọ"));
         if ((room.getStatus() == RoomStatus.RENTED || room.getStatus() == RoomStatus.RESERVED)
-                && !contractRepository.existsByRoomAndStatusAndIdNot(room, ContractStatus.ACTIVE, contract.getId())) {
+                && !contractRepository.existsByRoomAndStatusInAndIdNot(room,
+                    List.of(ContractStatus.ACTIVE, ContractStatus.AWAITING_DEPOSIT, ContractStatus.AWAITING_SIGNATURES), contract.getId())) {
             room.setStatus(RoomStatus.APPROVED);
             roomRepository.save(room);
         }
@@ -521,13 +651,29 @@ public class ContractServiceImpl implements ContractService {
             contractRepository.save(contract);
             return;
         }
+        if (contract.getStatus() == ContractStatus.AWAITING_SIGNATURES
+                && !com.phongtro.backend.service.ContractDocument.deadline(contract).isAfter(Instant.now())) {
+            contract.setStatus(ContractStatus.SIGNING_EXPIRED);
+            contract.setCancellationReason("Quá hạn ký hợp đồng. Hai bên cần thỏa thuận xử lý tiền cọc; chưa ghi nhận hoàn tiền.");
+            releaseRoom(contract);
+            contractRepository.save(contract);
+            for (User party : List.of(contract.getTenant(), contract.getLandlord())) {
+                sendContractNotification(party.getId(), null, "Hợp đồng đã quá hạn ký", contract.getCancellationReason(),
+                        contract.getId().toString(), NotificationPriority.HIGH);
+            }
+            return;
+        }
         boolean unpaidExpired = contract.getStatus() == ContractStatus.AWAITING_DEPOSIT
                 && contract.getDepositDeadline() != null && !contract.getDepositDeadline().isAfter(Instant.now());
         if (unpaidExpired || (contract.getStatus() == ContractStatus.ACTIVE && contract.getEndDate().isBefore(today()))) {
             releaseRoom(contract);
             lapsePendingClosures(contract);
             contract.setStatus(ContractStatus.EXPIRED);
-            if (unpaidExpired) contract.setCancellationReason("Quá hạn thanh toán cọc 24 giờ");
+            if (unpaidExpired) {
+                contract.setCancellationReason("Quá hạn thanh toán cọc 24 giờ");
+                sendContractNotification(contract.getTenant().getId(), null, "Yêu cầu thuê phòng hết hạn đặt cọc", "Yêu cầu thuê phòng \"" + contract.getRoom().getTitle() + "\" đã hết hạn thanh toán cọc 24 giờ.", contract.getId().toString(), NotificationPriority.NORMAL);
+                sendContractNotification(contract.getLandlord().getId(), null, "Yêu cầu thuê phòng hết hạn đặt cọc", "Yêu cầu thuê phòng \"" + contract.getRoom().getTitle() + "\" của khách đã hết hạn thanh toán cọc.", contract.getId().toString(), NotificationPriority.NORMAL);
+            }
             contractRepository.save(contract);
         }
     }
@@ -535,5 +681,25 @@ public class ContractServiceImpl implements ContractService {
     private Contract getContractEntityById(UUID contractId) {
         return contractRepository.findById(contractId)
                 .orElseThrow(() -> new AppException(ErrorCode.CONTRACT_NOT_FOUND));
+    }
+
+    private void sendContractNotification(UUID recipientId, UUID senderId, String title, String content, String contractId, NotificationPriority priority) {
+        try {
+            notificationService.sendNotification(
+                    SendNotificationCommand.builder()
+                            .recipientId(recipientId)
+                            .senderId(senderId)
+                            .title(title)
+                            .content(content)
+                            .type(NotificationType.CONTRACT)
+                            .targetType("CONTRACT")
+                            .targetId(contractId)
+                            .actionUrl("/contracts")
+                            .priority(priority != null ? priority : NotificationPriority.NORMAL)
+                            .build()
+            );
+        } catch (Exception ex) {
+            log.warn("Failed to dispatch contract notification: {}", ex.getMessage());
+        }
     }
 }

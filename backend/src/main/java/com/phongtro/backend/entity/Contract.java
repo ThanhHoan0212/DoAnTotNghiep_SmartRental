@@ -32,6 +32,17 @@ public class Contract extends BaseEntity {
     private java.time.Instant tenantSignedAt;
     private java.time.Instant landlordSignedAt;
     private java.time.Instant activatedAt;
+    private java.time.Instant signatureDeadline;
+    @Builder.Default
+    private Integer paymentDueDay = 5;
+    @Column(length = 64)
+    private String documentHash;
+    @Column(length = 64)
+    private String tenantSignHash;
+    @Column(length = 64)
+    private String landlordSignHash;
+    private Boolean tenantSignatureSandbox;
+    private Boolean landlordSignatureSandbox;
 
     @Column(columnDefinition = "TEXT")
     private String documentContent;

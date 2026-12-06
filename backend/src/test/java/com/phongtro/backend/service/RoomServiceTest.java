@@ -44,6 +44,12 @@ class RoomServiceTest {
     @Mock
     private ContractRepository contractRepository;
 
+    @Mock
+    private com.phongtro.backend.client.AiServiceClient aiServiceClient;
+
+    @Mock
+    private RoomModerationService moderationService;
+
     @InjectMocks
     private RoomServiceImpl roomService;
 
@@ -154,8 +160,8 @@ class RoomServiceTest {
     }
 
     @Test
-    @DisplayName("Admin đăng tin thành công - được tự động duyệt APPROVED")
-    void createRoom_ByAdmin_Success_ApprovedStatus() {
+    @DisplayName("Admin đăng tin vẫn cần kiểm duyệt thủ công")
+    void createRoom_ByAdmin_Success_PendingStatus() {
         CreateRoomRequest request = CreateRoomRequest.builder()
                 .title("Phòng trọ Bình Thạnh")
                 .price(3500000.0)
@@ -172,7 +178,7 @@ class RoomServiceTest {
         RoomResponse response = roomService.createRoom(request, sampleAdmin.getEmail());
 
         assertNotNull(response);
-        assertEquals(RoomStatus.APPROVED, sampleRoom.getStatus());
+        assertEquals(RoomStatus.PENDING, sampleRoom.getStatus());
         verify(roomRepository, times(1)).save(sampleRoom);
     }
 
@@ -196,17 +202,19 @@ class RoomServiceTest {
     }
 
     @Test
-    @DisplayName("Xem chi tiết phòng trọ - tự động tăng lượt xem (view_count)")
-    void getRoomDetail_IncrementsViewCount() {
+    @DisplayName("Đọc chi tiết không tự tăng lượt xem")
+    void getRoomDetail_DoesNotIncrementViewCount() {
+        sampleRoom.setStatus(RoomStatus.APPROVED);
         UUID roomId = sampleRoom.getId();
         when(roomRepository.findByIdWithDetails(roomId)).thenReturn(Optional.of(sampleRoom));
         when(roomMapper.toRoomResponse(sampleRoom)).thenReturn(sampleRoomResponse);
 
-        RoomResponse response = roomService.getRoomDetail(roomId, true);
+        RoomResponse response = roomService.getRoomDetail(roomId, null);
 
         assertNotNull(response);
-        verify(roomRepository, times(1)).incrementViewCount(roomId);
-        assertEquals(11L, sampleRoom.getViewCount());
+        verify(roomRepository, never()).incrementViewCount(any());
+        assertEquals(10L, response.getViewCount());
+        assertEquals(10L, sampleRoom.getViewCount());
     }
 
     @Test
@@ -218,7 +226,7 @@ class RoomServiceTest {
                 .price(3200000.0)
                 .build();
 
-        when(roomRepository.findById(roomId)).thenReturn(Optional.of(sampleRoom));
+        when(roomRepository.findByIdForUpdate(roomId)).thenReturn(Optional.of(sampleRoom));
         when(userRepository.findByEmail(sampleLandlord.getEmail())).thenReturn(Optional.of(sampleLandlord));
         when(roomRepository.save(sampleRoom)).thenReturn(sampleRoom);
         when(roomMapper.toRoomResponse(sampleRoom)).thenReturn(sampleRoomResponse);
@@ -236,7 +244,7 @@ class RoomServiceTest {
         UUID roomId = sampleRoom.getId();
         UpdateRoomRequest request = UpdateRoomRequest.builder().title("Hack tin").build();
 
-        when(roomRepository.findById(roomId)).thenReturn(Optional.of(sampleRoom));
+        when(roomRepository.findByIdForUpdate(roomId)).thenReturn(Optional.of(sampleRoom));
         when(userRepository.findByEmail(sampleTenant.getEmail())).thenReturn(Optional.of(sampleTenant));
 
         AppException exception = assertThrows(AppException.class,
@@ -246,18 +254,13 @@ class RoomServiceTest {
     }
 
     @Test
-    @DisplayName("Admin duyệt tin đăng - Chuyển trạng thái sang APPROVED")
-    void updateRoomStatus_ByAdmin_Success() {
-        UUID roomId = sampleRoom.getId();
-        when(roomRepository.findByIdForUpdate(roomId)).thenReturn(Optional.of(sampleRoom));
-        when(roomRepository.save(sampleRoom)).thenReturn(sampleRoom);
+    void updateRoomStatusDelegatesToModerationWorkflow() {
+        var request = com.phongtro.backend.dto.request.UpdateRoomStatusRequest.builder()
+                .status(RoomStatus.APPROVED).version(0L).reason("Đã xác minh thông tin").build();
+        when(moderationService.decide(sampleRoom.getId(), request, sampleAdmin.getEmail())).thenReturn(sampleRoom);
         when(roomMapper.toRoomResponse(sampleRoom)).thenReturn(sampleRoomResponse);
-
-        RoomResponse response = roomService.updateRoomStatus(roomId, RoomStatus.APPROVED);
-
-        assertNotNull(response);
-        assertEquals(RoomStatus.APPROVED, sampleRoom.getStatus());
-        verify(roomRepository, times(1)).save(sampleRoom);
+        assertNotNull(roomService.updateRoomStatus(sampleRoom.getId(), request, sampleAdmin.getEmail()));
+        verify(moderationService).decide(sampleRoom.getId(), request, sampleAdmin.getEmail());
     }
 
     @Test
@@ -280,10 +283,41 @@ class RoomServiceTest {
     }
 
     @Test
-    void adminCannotAdvertiseAnActivelyRentedRoomAsAvailable() {
+    void ownerCannotApproveViaContentUpdate() {
         when(roomRepository.findByIdForUpdate(sampleRoom.getId())).thenReturn(Optional.of(sampleRoom));
-        when(contractRepository.existsByRoomAndStatus(sampleRoom, ContractStatus.ACTIVE)).thenReturn(true);
-        assertThrows(AppException.class, () -> roomService.updateRoomStatus(sampleRoom.getId(), RoomStatus.APPROVED));
+        when(userRepository.findByEmail(sampleLandlord.getEmail())).thenReturn(Optional.of(sampleLandlord));
+        assertThrows(AppException.class, () -> roomService.updateRoom(sampleRoom.getId(),
+                UpdateRoomRequest.builder().status(RoomStatus.APPROVED).build(), sampleLandlord.getEmail()));
         verify(roomRepository, never()).save(any());
+    }
+
+    @Test
+    void editingAnApprovedListingAlwaysResubmitsAndReassesses() {
+        sampleRoom.setStatus(RoomStatus.APPROVED);
+        when(roomRepository.findByIdForUpdate(sampleRoom.getId())).thenReturn(Optional.of(sampleRoom));
+        when(userRepository.findByEmail(sampleLandlord.getEmail())).thenReturn(Optional.of(sampleLandlord));
+        when(roomRepository.save(sampleRoom)).thenReturn(sampleRoom);
+        roomService.updateRoom(sampleRoom.getId(), UpdateRoomRequest.builder().price(900000.0).build(), sampleLandlord.getEmail());
+        assertEquals(RoomStatus.PENDING, sampleRoom.getStatus());
+        assertEquals(1L, sampleRoom.getModerationVersion());
+        verify(moderationService).assess(sampleRoom);
+        verify(moderationService).record(eq(sampleRoom), eq(sampleLandlord), eq("RESUBMITTED"), eq(RoomStatus.APPROVED), anyString());
+    }
+
+    @Test
+    void guestCannotReadPendingListingOrIncrementViews() {
+        when(roomRepository.findByIdWithDetails(sampleRoom.getId())).thenReturn(Optional.of(sampleRoom));
+        assertThrows(AppException.class, () -> roomService.getRoomDetail(sampleRoom.getId(), null));
+        verify(roomRepository, never()).incrementViewCount(any());
+        verify(roomMapper, never()).toRoomResponse(any());
+    }
+
+    @Test
+    void ownerCanReadPendingListingWithoutIncrementingViews() {
+        when(roomRepository.findByIdWithDetails(sampleRoom.getId())).thenReturn(Optional.of(sampleRoom));
+        when(userRepository.findByEmail(sampleLandlord.getEmail())).thenReturn(Optional.of(sampleLandlord));
+        when(roomMapper.toRoomResponse(sampleRoom)).thenReturn(sampleRoomResponse);
+        assertNotNull(roomService.getRoomDetail(sampleRoom.getId(), sampleLandlord.getEmail()));
+        verify(roomRepository, never()).incrementViewCount(any());
     }
 }

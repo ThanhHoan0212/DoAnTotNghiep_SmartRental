@@ -1,13 +1,44 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import { Building2, ChevronDown, ShieldCheck } from "lucide-react";
+import { NotificationBell } from "./NotificationBell";
+import { notificationService } from "../services/notificationService";
+import type { NavBadges } from "../types/notification";
 
 export default function Header() {
   const { user, isAuthenticated, logout } = useAuth();
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
+
+  const [navBadges, setNavBadges] = useState<NavBadges>({
+    unreadChatCount: 0,
+    newContractsCount: 0,
+    newInvoicesCount: 0,
+    totalUnreadCount: 0,
+  });
+
+  const fetchBadges = useCallback(async () => {
+    if (!isAuthenticated) return;
+    try {
+      const data = await notificationService.getNavBadges();
+      setNavBadges(data);
+    } catch {
+      // ignore
+    }
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    fetchBadges();
+    const interval = setInterval(fetchBadges, 20000);
+    const handleSync = () => fetchBadges();
+    window.addEventListener('smartrental:notifications-updated', handleSync);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('smartrental:notifications-updated', handleSync);
+    };
+  }, [fetchBadges]);
 
   // Đóng dropdown khi click ra ngoài
   useEffect(() => {
@@ -54,10 +85,39 @@ export default function Header() {
         <nav className="nav">
           <NavLink to="/" end>Trang chủ</NavLink>
           <NavLink to="/rooms">Phòng trọ</NavLink>
+          {(user?.role === 'LANDLORD' || user?.role === 'ADMIN') && <NavLink to="/my-rooms">Tin của tôi</NavLink>}
           {user?.role === 'ADMIN' && <NavLink to="/admin">Quản trị</NavLink>}
           <NavLink to="/favorites">Yêu thích</NavLink>
-          {isAuthenticated && <NavLink to="/contracts">Hợp đồng</NavLink>}
-          {isAuthenticated && <NavLink to="/chat">Tin nhắn</NavLink>}
+          {isAuthenticated && (
+            <NavLink to="/contracts" className="nav-item-badge-wrap">
+              Hợp đồng
+              {navBadges.newContractsCount > 0 && (
+                <span className="nav-badge nav-badge-contract" title={`${navBadges.newContractsCount} hợp đồng mới chưa xem`}>
+                  {navBadges.newContractsCount > 99 ? '99+' : navBadges.newContractsCount}
+                </span>
+              )}
+            </NavLink>
+          )}
+          {isAuthenticated && (
+            <NavLink to="/invoices" className="nav-item-badge-wrap">
+              Hóa đơn
+              {navBadges.newInvoicesCount > 0 && (
+                <span className="nav-badge nav-badge-invoice" title={`${navBadges.newInvoicesCount} hóa đơn mới chưa xem`}>
+                  {navBadges.newInvoicesCount > 99 ? '99+' : navBadges.newInvoicesCount}
+                </span>
+              )}
+            </NavLink>
+          )}
+          {isAuthenticated && (
+            <NavLink to="/chat" className="nav-item-badge-wrap">
+              Tin nhắn
+              {navBadges.unreadChatCount > 0 && (
+                <span className="nav-badge nav-badge-chat" title={`${navBadges.unreadChatCount} tin nhắn chưa đọc`}>
+                  {navBadges.unreadChatCount > 99 ? '99+' : navBadges.unreadChatCount}
+                </span>
+              )}
+            </NavLink>
+          )}
         </nav>
 
         <div className="header-actions">
@@ -75,6 +135,8 @@ export default function Header() {
               + Đăng tin
             </Link>
           )}
+
+          {isAuthenticated && <NotificationBell />}
 
           {isAuthenticated && user ? (
             <div className="user-menu" ref={dropdownRef} style={{ position: "relative" }}>
@@ -117,6 +179,23 @@ export default function Header() {
                   </div>
 
                   {user.role === 'ADMIN' && <Link to="/admin" onClick={() => setDropdownOpen(false)} style={{ display: 'block', padding: '12px 16px', fontWeight: 700, color: '#167c5a' }}>Trung tâm quản trị</Link>}
+
+                  <Link
+                    to="/notifications"
+                    onClick={() => setDropdownOpen(false)}
+                    style={{
+                      display: "block",
+                      padding: "10px 16px",
+                      fontSize: "14px",
+                      color: "#1b2430",
+                      transition: "background 0.2s",
+                    }}
+                    onMouseEnter={(e) => (e.currentTarget.style.background = "#f8fafc")}
+                    onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                  >
+                    🔔 Trung tâm thông báo
+                  </Link>
+
                   <Link
                     to="/profile"
                     onClick={() => setDropdownOpen(false)}
@@ -180,7 +259,9 @@ export default function Header() {
                     to="/contracts"
                     onClick={() => setDropdownOpen(false)}
                     style={{
-                      display: "block",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
                       padding: "10px 16px",
                       fontSize: "14px",
                       color: "#1b2430",
@@ -189,9 +270,17 @@ export default function Header() {
                     onMouseEnter={(e) => (e.currentTarget.style.background = "#f8fafc")}
                     onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
                   >
-                    📝 Quản lý hợp đồng
+                    <span>📝 Quản lý hợp đồng</span>
+                    {navBadges.newContractsCount > 0 && (
+                      <span className="nav-badge nav-badge-contract" style={{ minWidth: 16, height: 16, fontSize: 10 }}>
+                        {navBadges.newContractsCount > 99 ? '99+' : navBadges.newContractsCount}
+                      </span>
+                    )}
                   </Link>
 
+                  {isLandlordOrAdmin && (
+                    <Link to="/my-rooms" onClick={() => setDropdownOpen(false)} style={{ display: 'block', padding: '10px 16px', color: '#167c5a', fontWeight: 600 }}>Tin đăng của tôi</Link>
+                  )}
                   {isLandlordOrAdmin && (
                     <Link
                       to="/post-room"

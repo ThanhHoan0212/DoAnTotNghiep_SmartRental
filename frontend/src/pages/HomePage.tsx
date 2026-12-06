@@ -1,47 +1,89 @@
 import { useState, useEffect } from "react";
-import { Search, ArrowUpRight, Heart, MapPin } from "lucide-react";
+import { Search, Sparkles, ArrowUpRight, Heart, MapPin } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import RoomCard from "../components/RoomCard";
-import { rooms as mockRooms } from "../data/rooms";
 import { roomService } from "../services/roomService";
 import { favoriteService } from "../services/favoriteService";
+import { aiService } from "../services/aiService";
 import { useAuth } from "../hooks/useAuth";
 import type { RoomSummary } from "../types/room";
+import { getRecommendationPresentation, resolveHomeRecommendations, type HomeRecommendations } from "../utils/homeRecommendations";
+import './HomePage.css';
+
+interface FeaturedState {
+  status: 'loading' | 'ready' | 'empty' | 'error';
+  rooms: RoomSummary[];
+}
+
+type RecommendationState = Omit<HomeRecommendations, 'status'> & {
+  owner: string;
+  status: HomeRecommendations['status'] | 'loading';
+};
 
 export default function HomePage() {
-  const [featuredRooms, setFeaturedRooms] = useState<RoomSummary[]>(mockRooms);
+  const [featured, setFeatured] = useState<FeaturedState>({ status: 'loading', rooms: [] });
+  const [featuredAttempt, setFeaturedAttempt] = useState(0);
+  const [recommendationAttempt, setRecommendationAttempt] = useState(0);
   const [searchInput, setSearchInput] = useState("");
   const navigate = useNavigate();
 
-  const { isAuthenticated } = useAuth();
-  const [favoriteRoomIds, setFavoriteRoomIds] = useState<Set<string>>(new Set());
+  const { isAuthenticated, user, isLoading: authLoading } = useAuth();
+  const owner = user?.id || 'guest';
+  const [recommendations, setRecommendations] = useState<RecommendationState>({ owner, status: 'loading', rooms: [], strategy: '', reasons: {} });
+  const [favorites, setFavorites] = useState<{ owner: string; ids: Set<string> }>({ owner, ids: new Set() });
+  const favoriteRoomIds = favorites.owner === owner ? favorites.ids : new Set<string>();
+  const recommendationsLoading = authLoading || recommendations.owner !== owner || recommendations.status === 'loading';
+  const hasAiRecs = !recommendationsLoading && recommendations.status === 'ready';
+  const recommendationPresentation = getRecommendationPresentation(recommendations.strategy);
 
   useEffect(() => {
+    let active = true;
     roomService.getApprovedRooms({ size: 4 })
       .then((res) => {
-        if (res.content && res.content.length > 0) {
-          setFeaturedRooms(res.content);
-        }
+        if (active) setFeatured({ rooms: res.content, status: res.content.length ? 'ready' : 'empty' });
       })
-      .catch((err) => {
-        console.warn("Dùng dữ liệu khởi tạo:", err);
+      .catch(() => {
+        if (active) setFeatured({ rooms: [], status: 'error' });
       });
-  }, []);
+    return () => { active = false; };
+  }, [featuredAttempt]);
 
   useEffect(() => {
+    if (authLoading) return;
+    let active = true;
+    aiService.getRecommendations(4)
+      .then(response => resolveHomeRecommendations(response, async page => {
+        if (!active) return { content: [], pageNumber: page, pageSize: 100, totalElements: 0, totalPages: 0, isLast: true };
+        return roomService.getApprovedRooms({ page, size: 100 });
+      }))
+      .then(result => { if (active) setRecommendations({ ...result, owner }); })
+      .catch(() => { if (active) setRecommendations({ owner, status: 'unavailable', rooms: [], strategy: '', reasons: {} }); });
+    return () => { active = false; };
+  }, [owner, authLoading, recommendationAttempt]);
+
+  useEffect(() => {
+    let active = true;
     if (isAuthenticated) {
       favoriteService.getMyFavoriteRoomIds()
-        .then((ids) => setFavoriteRoomIds(new Set(ids)))
+        .then((ids) => { if (active) setFavorites({ owner, ids: new Set(ids) }); })
         .catch(() => {});
-    } else {
-      setFavoriteRoomIds(new Set());
     }
-  }, [isAuthenticated]);
+    return () => { active = false; };
+  }, [isAuthenticated, owner]);
+
+  const retryFeatured = () => {
+    setFeatured({ status: 'loading', rooms: [] });
+    setFeaturedAttempt(attempt => attempt + 1);
+  };
+  const retryRecommendations = () => {
+    setRecommendations({ owner, status: 'loading', rooms: [], strategy: '', reasons: {} });
+    setRecommendationAttempt(attempt => attempt + 1);
+  };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (searchInput.trim()) {
-      navigate(`/rooms?district=${encodeURIComponent(searchInput.trim())}`);
+      navigate(`/rooms?q=${encodeURIComponent(searchInput.trim())}`);
     } else {
       navigate('/rooms');
     }
@@ -69,7 +111,8 @@ export default function HomePage() {
 
             <input
               type="text"
-              placeholder="Nhập khu vực, quận (Bình Thạnh, Quận 1...)"
+              aria-label="Tìm phòng theo từ khóa"
+              placeholder="Nhập tên phòng, địa chỉ hoặc từ khóa…"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
             />
@@ -99,30 +142,52 @@ export default function HomePage() {
         <div className="container">
           <div className="section-heading">
             <div>
-              <span className="section-label">Gợi ý cho bạn</span>
-              <h2>Phòng trọ nổi bật</h2>
+              <span className="section-label" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                <Sparkles size={14} color="#2563eb" /> {hasAiRecs ? recommendationPresentation.label : 'Khám phá phòng trọ'}
+              </span>
+              <h2>{hasAiRecs ? recommendationPresentation.heading : 'Phòng trọ nổi bật'}</h2>
             </div>
 
-            <Link to="/rooms" className="view-all">
-              Xem tất cả →
-            </Link>
+            <div className="home-recommendation-actions">
+              {hasAiRecs && <button type="button" className="btn btn-outline" onClick={retryRecommendations}>Làm mới gợi ý</button>}
+              <Link to="/rooms" className="view-all">Xem tất cả →</Link>
+            </div>
           </div>
 
+          {hasAiRecs && <p className="home-recommendation-description">{recommendationPresentation.description}</p>}
+
+          {!hasAiRecs && (
+            <div className="home-room-notice" role="status" aria-live="polite">
+              <p>{recommendationsLoading ? 'Đang tải gợi ý AI…' : recommendations.status === 'unavailable'
+                ? 'Gợi ý AI hiện chưa khả dụng. Bạn vẫn có thể khám phá các phòng nổi bật bên dưới.'
+                : recommendations.status === 'unmatched'
+                  ? 'Các phòng AI đề xuất hiện không còn trong danh sách công khai. Bạn có thể xem các phòng nổi bật bên dưới.'
+                  : 'Chưa có gợi ý AI phù hợp. Bạn có thể khám phá các phòng nổi bật bên dưới.'}</p>
+              {!recommendationsLoading && <button type="button" className="btn btn-outline" onClick={retryRecommendations}>Thử lại gợi ý AI</button>}
+            </div>
+          )}
+          {!hasAiRecs && featured.status === 'loading' && <div className="home-room-state" role="status">Đang tải danh sách phòng…</div>}
+          {!hasAiRecs && featured.status === 'error' && <div className="home-room-state home-room-state-error" role="alert"><p>Không tải được danh sách phòng. Vui lòng kiểm tra kết nối và thử lại.</p><button type="button" className="btn btn-primary" onClick={retryFeatured}>Thử lại tải phòng</button></div>}
+          {!hasAiRecs && featured.status === 'empty' && <div className="home-room-state" role="status"><p>Chưa có phòng nào được đăng công khai.</p><button type="button" className="btn btn-outline" onClick={retryFeatured}>Tải lại danh sách</button></div>}
           <div className="room-grid">
-            {featuredRooms.map((room) => (
-              <RoomCard
-                key={room.id}
-                room={room}
-                initialFavorited={favoriteRoomIds.has(room.id)}
-                onFavoriteToggle={(id, favorited) => {
-                  setFavoriteRoomIds((prev) => {
-                    const next = new Set(prev);
-                    if (favorited) next.add(id);
-                    else next.delete(id);
-                    return next;
-                  });
-                }}
-              />
+            {(hasAiRecs ? recommendations.rooms : featured.rooms).map((room) => (
+              <div key={room.id} className={hasAiRecs ? 'home-recommended-room' : undefined}>
+                <RoomCard
+                  room={room}
+                  initialFavorited={favoriteRoomIds.has(room.id)}
+                  onFavoriteToggle={(id, favorited) => {
+                    setFavorites((prev) => {
+                      const next = new Set(prev.owner === owner ? prev.ids : []);
+                      if (favorited) next.add(id);
+                      else next.delete(id);
+                      return { owner, ids: next };
+                    });
+                  }}
+                />
+                {hasAiRecs && <p className="home-recommendation-reason"><Sparkles size={15} aria-hidden="true" />
+                  <span>{recommendations.reasons[room.id] || 'Phòng đang còn trống trong danh mục hiện tại. Xem chi tiết để cân nhắc mức giá và tiện ích.'}</span>
+                </p>}
+              </div>
             ))}
           </div>
         </div>

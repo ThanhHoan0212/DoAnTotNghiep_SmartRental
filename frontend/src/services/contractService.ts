@@ -78,4 +78,20 @@ export const contractService = {
     const res = await api.patch<Contract>(`/contracts/${id}/status`, request);
     return res.data;
   },
+
+  /**
+   * Lấy nhật ký hoạt động / kiểm toán của hợp đồng
+   */
+  async getContractActivities(id: string): Promise<import('../types/contract').ContractActivityLog[]> {
+    const res = await api.get<import('../types/contract').ContractActivityLog[]>(`/contracts/${id}/activities`);
+    return res.data;
+  },
+
+  /**
+   * Lấy tổng quan tài chính và lịch sử thanh toán của hợp đồng
+   */
+  async getFinancialSummary(id: string): Promise<import('../types/contract').ContractFinancialSummary> {
+    const res = await api.get<import('../types/contract').ContractFinancialSummary>(`/contracts/${id}/financial-summary`);
+    return res.data;
+  },
 };
