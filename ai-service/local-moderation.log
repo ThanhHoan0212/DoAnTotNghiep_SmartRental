@@ -1,0 +1,217 @@
+{"time": "2026-12-02 23:39:13,046", "level": "DEBUG", "module": "asyncio", "message": "Using proactor: IocpProactor"}
+INFO:     Started server process [24924]
+INFO:     Waiting for application startup.
+{"time": "2026-12-02 23:39:13,149", "level": "INFO", "module": "ai_service", "message": "Initializing SmartRental AI Service..."}
+{"time": "2026-12-02 23:39:13,149", "level": "INFO", "module": "ai_service", "message": "Service Environment: development | Port: 8000"}
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+{"time": "2026-12-02 23:39:48,897", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=G� V\u1ea5p, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:64222 - "GET /ai/price-prediction?district=G%C3%B2%20V%E1%BA%A5p&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:39:48,952", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=G� V\u1ea5p, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:64222 - "GET /ai/price-prediction?district=G%C3%B2%20V%E1%BA%A5p&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:39:50,432", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:64222 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:39:50,496", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:64222 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:39:51,766", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=G� V\u1ea5p, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:64222 - "GET /ai/price-prediction?district=G%C3%B2%20V%E1%BA%A5p&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:39:51,782", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=G� V\u1ea5p, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:64222 - "GET /ai/price-prediction?district=G%C3%B2%20V%E1%BA%A5p&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:39:53,314", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:64222 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:39:53,342", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:64222 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:39:56,858", "level": "INFO", "module": "ai_service.api.fraud", "message": "Checking fraud for room_id=None, district=Qu\u1eadn 7, price=3500000"}
+INFO:     127.0.0.1:64222 - "POST /ai/fraud/check-listing HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:40:44,432", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:57825 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:40:44,455", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:57825 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:41:09,688", "level": "INFO", "module": "ai_service.api.fraud", "message": "Checking fraud for room_id=None, district=B�nh Th\u1ea1nh, price=2800000"}
+INFO:     127.0.0.1:59696 - "POST /ai/fraud/check-listing HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:41:17,353", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:64724 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:41:17,374", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:64724 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:41:21,601", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:64724 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:41:21,621", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:64724 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:41:39,863", "level": "INFO", "module": "ai_service.api.fraud", "message": "Checking fraud for room_id=None, district=B�nh Th\u1ea1nh, price=2800000"}
+INFO:     127.0.0.1:57651 - "POST /ai/fraud/check-listing HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:42:25,296", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:56461 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:42:25,320", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:56461 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:43:46,850", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:58723 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:43:46,872", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:58723 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:44:20,542", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=G� V\u1ea5p, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:60772 - "GET /ai/price-prediction?district=G%C3%B2%20V%E1%BA%A5p&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:44:20,555", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=G� V\u1ea5p, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:60772 - "GET /ai/price-prediction?district=G%C3%B2%20V%E1%BA%A5p&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:44:29,372", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:61366 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:44:29,395", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:61366 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:44:47,966", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:58402 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:44:47,991", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:58402 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:44:51,346", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=Th\u1ee7 \u0110\u1ee9c, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:58402 - "GET /ai/price-prediction?district=Th%E1%BB%A7%20%C4%90%E1%BB%A9c&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:44:51,356", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=Th\u1ee7 \u0110\u1ee9c, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:58402 - "GET /ai/price-prediction?district=Th%E1%BB%A7%20%C4%90%E1%BB%A9c&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:44:55,765", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:58402 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:44:55,793", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:58402 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:49:45,607", "level": "INFO", "module": "ai_service.api.fraud", "message": "Checking fraud for room_id=None, district=Qu\u1eadn 7, price=3500000"}
+INFO:     127.0.0.1:51558 - "POST /ai/fraud/check-listing HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51558 - "POST /ai/recommendation/sync-room HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:49:50,730", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:51558 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:49:50,775", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:51558 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:49:52,943", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=G� V\u1ea5p, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:51558 - "GET /ai/price-prediction?district=G%C3%B2%20V%E1%BA%A5p&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:49:52,961", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=G� V\u1ea5p, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:51558 - "GET /ai/price-prediction?district=G%C3%B2%20V%E1%BA%A5p&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:49:54,617", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:51558 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:49:54,673", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:51558 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:49:55,586", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=G� V\u1ea5p, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:51558 - "GET /ai/price-prediction?district=G%C3%B2%20V%E1%BA%A5p&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:49:55,599", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=G� V\u1ea5p, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:51558 - "GET /ai/price-prediction?district=G%C3%B2%20V%E1%BA%A5p&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:49:58,477", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:51558 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:49:58,504", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:51558 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:00,060", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=G� V\u1ea5p, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:51558 - "GET /ai/price-prediction?district=G%C3%B2%20V%E1%BA%A5p&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:00,072", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=G� V\u1ea5p, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:51558 - "GET /ai/price-prediction?district=G%C3%B2%20V%E1%BA%A5p&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:02,262", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:51558 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:02,290", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:51558 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:03,112", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=G� V\u1ea5p, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:51558 - "GET /ai/price-prediction?district=G%C3%B2%20V%E1%BA%A5p&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:03,126", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=G� V\u1ea5p, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:51558 - "GET /ai/price-prediction?district=G%C3%B2%20V%E1%BA%A5p&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:05,299", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:51558 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:05,329", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:51558 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:06,883", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=G� V\u1ea5p, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:51558 - "GET /ai/price-prediction?district=G%C3%B2%20V%E1%BA%A5p&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:06,895", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=G� V\u1ea5p, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:51558 - "GET /ai/price-prediction?district=G%C3%B2%20V%E1%BA%A5p&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:11,668", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:51558 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:11,703", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:51558 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:12,905", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=G� V\u1ea5p, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:51558 - "GET /ai/price-prediction?district=G%C3%B2%20V%E1%BA%A5p&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:12,922", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=G� V\u1ea5p, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:51558 - "GET /ai/price-prediction?district=G%C3%B2%20V%E1%BA%A5p&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:14,468", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:51558 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:14,499", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:51558 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:35,081", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=Th\u1ee7 \u0110\u1ee9c, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:53664 - "GET /ai/price-prediction?district=Th%E1%BB%A7%20%C4%90%E1%BB%A9c&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:35,093", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=Th\u1ee7 \u0110\u1ee9c, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:53664 - "GET /ai/price-prediction?district=Th%E1%BB%A7%20%C4%90%E1%BB%A9c&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:38,357", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=Ph� Nhu\u1eadn, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:53664 - "GET /ai/price-prediction?district=Ph%C3%BA%20Nhu%E1%BA%ADn&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:38,368", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=Ph� Nhu\u1eadn, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:53664 - "GET /ai/price-prediction?district=Ph%C3%BA%20Nhu%E1%BA%ADn&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:41,455", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=Th\u1ee7 \u0110\u1ee9c, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:53664 - "GET /ai/price-prediction?district=Th%E1%BB%A7%20%C4%90%E1%BB%A9c&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:41,466", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=Th\u1ee7 \u0110\u1ee9c, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:53664 - "GET /ai/price-prediction?district=Th%E1%BB%A7%20%C4%90%E1%BB%A9c&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:45,246", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=G� V\u1ea5p, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:53664 - "GET /ai/price-prediction?district=G%C3%B2%20V%E1%BA%A5p&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:45,257", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=G� V\u1ea5p, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:53664 - "GET /ai/price-prediction?district=G%C3%B2%20V%E1%BA%A5p&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:48,853", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=Th\u1ee7 \u0110\u1ee9c, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:53664 - "GET /ai/price-prediction?district=Th%E1%BB%A7%20%C4%90%E1%BB%A9c&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:48,874", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=Th\u1ee7 \u0110\u1ee9c, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:53664 - "GET /ai/price-prediction?district=Th%E1%BB%A7%20%C4%90%E1%BB%A9c&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:50,397", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=G� V\u1ea5p, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:53664 - "GET /ai/price-prediction?district=G%C3%B2%20V%E1%BA%A5p&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:50,402", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=G� V\u1ea5p, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:53664 - "GET /ai/price-prediction?district=G%C3%B2%20V%E1%BA%A5p&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:53,596", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=G� V\u1ea5p, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:53664 - "GET /ai/price-prediction?district=G%C3%B2%20V%E1%BA%A5p&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:50:53,603", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=G� V\u1ea5p, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:53664 - "GET /ai/price-prediction?district=G%C3%B2%20V%E1%BA%A5p&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:57:38,108", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=G� V\u1ea5p, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:52000 - "GET /ai/price-prediction?district=G%C3%B2%20V%E1%BA%A5p&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-02 23:57:38,126", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=G� V\u1ea5p, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:52000 - "GET /ai/price-prediction?district=G%C3%B2%20V%E1%BA%A5p&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:01:41,003", "level": "INFO", "module": "ai_service.api.fraud", "message": "Checking fraud for room_id=None, district=Qu\u1eadn 7, price=3500000"}
+INFO:     127.0.0.1:50611 - "POST /ai/fraud/check-listing HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:01:41,252", "level": "INFO", "module": "ai_service.api.fraud", "message": "Checking fraud for room_id=None, district=Qu\u1eadn 7, price=3500000"}
+INFO:     127.0.0.1:50611 - "POST /ai/fraud/check-listing HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:01:41,293", "level": "INFO", "module": "ai_service.api.fraud", "message": "Checking fraud for room_id=None, district=Qu\u1eadn 7, price=3500000"}
+INFO:     127.0.0.1:50611 - "POST /ai/fraud/check-listing HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50611 - "POST /ai/recommendation/sync-room HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:03:51,861", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:55985 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:03:51,907", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:55985 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:03:59,365", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:59514 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:03:59,390", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:59514 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:04:21,168", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=Th\u1ee7 \u0110\u1ee9c, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:61924 - "GET /ai/price-prediction?district=Th%E1%BB%A7%20%C4%90%E1%BB%A9c&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:04:21,183", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=Th\u1ee7 \u0110\u1ee9c, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:61924 - "GET /ai/price-prediction?district=Th%E1%BB%A7%20%C4%90%E1%BB%A9c&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:04:38,164", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=Th\u1ee7 \u0110\u1ee9c, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:52808 - "GET /ai/price-prediction?district=Th%E1%BB%A7%20%C4%90%E1%BB%A9c&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:04:38,175", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=Th\u1ee7 \u0110\u1ee9c, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:52808 - "GET /ai/price-prediction?district=Th%E1%BB%A7%20%C4%90%E1%BB%A9c&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:04:58,075", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=Th\u1ee7 \u0110\u1ee9c, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:65445 - "GET /ai/price-prediction?district=Th%E1%BB%A7%20%C4%90%E1%BB%A9c&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:04:58,075", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=Th\u1ee7 \u0110\u1ee9c, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:65445 - "GET /ai/price-prediction?district=Th%E1%BB%A7%20%C4%90%E1%BB%A9c&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:05:12,551", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=G� V\u1ea5p, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:50695 - "GET /ai/price-prediction?district=G%C3%B2%20V%E1%BA%A5p&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:05:12,575", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=G� V\u1ea5p, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:50695 - "GET /ai/price-prediction?district=G%C3%B2%20V%E1%BA%A5p&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:06:39,865", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=Th\u1ee7 \u0110\u1ee9c, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:55731 - "GET /ai/price-prediction?district=Th%E1%BB%A7%20%C4%90%E1%BB%A9c&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:06:39,878", "level": "INFO", "module": "ai_service.api.price", "message": "Price prediction requested for district=Th\u1ee7 \u0110\u1ee9c, room_type=ph�ng tr\u1ecd"}
+INFO:     127.0.0.1:55731 - "GET /ai/price-prediction?district=Th%E1%BB%A7%20%C4%90%E1%BB%A9c&room_type=ph%C3%B2ng%20tr%E1%BB%8D HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:07:01,404", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:55004 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:07:01,454", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:55004 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:07:10,542", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:60898 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:08:45,056", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:49672 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:08:45,078", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:49672 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:09:33,603", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:58404 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:09:33,623", "level": "INFO", "module": "ai_service.api.recommendation", "message": "Personalized recommendation for user_id=a0000000-0000-0000-0000-000000000001 with 0 favorites, 0 views"}
+INFO:     127.0.0.1:58404 - "POST /ai/recommendation/personalized HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:16:30,196", "level": "INFO", "module": "ai_service.api.nlp", "message": "Parsing NLP natural query: [B�nh Th\u1ea1nh d\u01b0\u1edbi 4 tri\u1ec7u c� \u0111i\u1ec1u h�a v� m�y gi\u1eb7t]"}
+INFO:     127.0.0.1:57107 - "POST /ai/nlp/parse-query HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:16:42,384", "level": "INFO", "module": "ai_service.api.nlp", "message": "Parsing NLP natural query: [B�nh Th\u1ea1nh d\u01b0\u1edbi 4 tri\u1ec7u c� \u0111i\u1ec1u h�a v� m�y gi\u1eb7t]"}
+INFO:     127.0.0.1:62432 - "POST /ai/nlp/parse-query HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:16:42,451", "level": "INFO", "module": "ai_service.api.nlp", "message": "Parsing NLP natural query: [B�nh Th\u1ea1nh d\u01b0\u1edbi 4 tri\u1ec7u c� \u0111i\u1ec1u h�a v� m�y gi\u1eb7t]"}
+INFO:     127.0.0.1:62432 - "POST /ai/nlp/parse-query HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:16:42,520", "level": "INFO", "module": "ai_service.api.nlp", "message": "Parsing NLP natural query: [B�nh Th\u1ea1nh d\u01b0\u1edbi 4 tri\u1ec7u c� \u0111i\u1ec1u h�a v� m�y gi\u1eb7t]"}
+INFO:     127.0.0.1:62432 - "POST /ai/nlp/parse-query HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:17:31,816", "level": "INFO", "module": "ai_service.api.nlp", "message": "Parsing NLP natural query: [B�nh Th\u1ea1nh d\u01b0\u1edbi 4 tri\u1ec7u c� \u0111i\u1ec1u h�a v� m�y gi\u1eb7t]"}
+INFO:     127.0.0.1:65002 - "POST /ai/nlp/parse-query HTTP/1.1" 200 OK
+{"time": "2026-12-03 00:17:32,799", "level": "INFO", "module": "ai_service.api.nlp", "message": "Parsing NLP natural query: [B�nh Th\u1ea1nh d\u01b0\u1edbi 4 tri\u1ec7u c� \u0111i\u1ec1u h�a v� m�y gi\u1eb7t]"}
+INFO:     127.0.0.1:65002 - "POST /ai/nlp/parse-query HTTP/1.1" 200 OK
