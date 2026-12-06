@@ -11,6 +11,7 @@ public enum ErrorCode {
     INVALID_KEY("SYS_002", "Khóa tham số không hợp lệ", HttpStatus.BAD_REQUEST),
     VALIDATION_FAILED("VAL_001", "Dữ liệu đầu vào không hợp lệ", HttpStatus.BAD_REQUEST),
     RESOURCE_NOT_FOUND("RES_001", "Không tìm thấy tài nguyên yêu cầu", HttpStatus.NOT_FOUND),
+    AI_UNAVAILABLE("AI_001", "Dịch vụ AI tạm thời không khả dụng. Vui lòng thử lại sau.", HttpStatus.SERVICE_UNAVAILABLE),
 
     // Authentication & Authorization errors
     UNAUTHENTICATED("AUTH_001", "Yêu cầu đăng nhập để thực hiện thao tác này", HttpStatus.UNAUTHORIZED),

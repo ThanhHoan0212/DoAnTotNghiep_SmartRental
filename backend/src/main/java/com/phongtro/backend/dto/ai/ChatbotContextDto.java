@@ -13,10 +13,11 @@ import lombok.NoArgsConstructor;
 public class ChatbotContextDto {
 
     @JsonProperty("room_id")
-    private Long roomId;
+    private String roomId;
 
     private String district;
 
     @JsonProperty("current_page")
     private String currentPage;
+    private ChatbotRoomDto room;
 }

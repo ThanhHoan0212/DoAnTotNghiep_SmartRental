@@ -1,4 +1,5 @@
 import { api } from './api';
+import { uniqueRecentSearches } from '../utils/recentSearches';
 import type { SaveSearchHistoryRequest, SearchHistoryItem } from '../types/favorite';
 
 export const searchHistoryService = {
@@ -20,7 +21,7 @@ export const searchHistoryService = {
   async getRecentSearches(): Promise<SearchHistoryItem[]> {
     try {
       const res = await api.get<SearchHistoryItem[]>('/search-history/recent');
-      return res.data || [];
+      return uniqueRecentSearches(res.data || []);
     } catch {
       return [];
     }

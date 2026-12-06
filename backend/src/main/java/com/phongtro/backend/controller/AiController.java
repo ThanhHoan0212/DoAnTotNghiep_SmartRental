@@ -3,8 +3,7 @@ package com.phongtro.backend.controller;
 import com.phongtro.backend.client.AiServiceClient;
 import com.phongtro.backend.common.ApiResponse;
 import com.phongtro.backend.dto.ai.*;
-import com.phongtro.backend.entity.User;
-import com.phongtro.backend.repository.UserRepository;
+import com.phongtro.backend.service.RoomRecommendationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -23,22 +22,19 @@ import java.util.Map;
 public class AiController {
 
     private final AiServiceClient aiServiceClient;
-    private final UserRepository userRepository;
+    private final RoomRecommendationService roomRecommendationService;
+    private final com.phongtro.backend.service.RentalChatbotService rentalChatbotService;
 
     @PostMapping("/fraud/check")
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('LANDLORD', 'ADMIN')")
     @Operation(summary = "Kiểm tra rủi ro gian lận tin đăng",
             description = "Gửi thông tin tin đăng để AI phân tích phát hiện tin ảo, giá quá thấp bất thường hoặc lừa đảo cọc")
     public ResponseEntity<ApiResponse<FraudCheckResponse>> checkListingFraud(
             @Valid @RequestBody FraudCheckRequest request) {
         return aiServiceClient.checkListingFraud(request)
                 .map(res -> ResponseEntity.ok(ApiResponse.success("Kiểm tra gian lận thành công", res)))
-                .orElseGet(() -> ResponseEntity.ok(ApiResponse.success("AI Service tạm thời bận, áp dụng kiểm duyệt thông thường",
-                        FraudCheckResponse.builder()
-                                .fraudScore(10.0)
-                                .riskLevel("low")
-                                .recommendation("approved")
-                                .reasons(List.of("Fallback kiểm duyệt mặc định do AI Service không phản hồi"))
-                                .build())));
+                .orElseThrow(() -> new com.phongtro.backend.exception.AppException(
+                        com.phongtro.backend.exception.ErrorCode.AI_UNAVAILABLE));
     }
 
     @GetMapping("/recommendations")
@@ -48,85 +44,48 @@ public class AiController {
             Authentication authentication,
             @RequestParam(defaultValue = "10") Integer limit) {
 
-        Long userId = 0L;
-        if (authentication != null && authentication.isAuthenticated()) {
-            User user = userRepository.findByEmail(authentication.getName()).orElse(null);
-            if (user != null) {
-                // Sử dụng hash code dương làm numeric id cho hệ thống gợi ý AI nếu user entity dùng UUID
-                userId = Math.abs((long) user.getId().hashCode());
-            }
-        }
-
-        return aiServiceClient.getRecommendations(userId, limit)
-                .map(res -> ResponseEntity.ok(ApiResponse.success("Lấy gợi ý phòng trọ thành công", res)))
-                .orElseGet(() -> ResponseEntity.ok(ApiResponse.success("Lấy gợi ý mặc định",
-                        RecommendationResponse.builder()
-                                .userId(0L)
-                                .strategy("default_fallback")
-                                .recommendations(List.of())
-                                .build())));
+        return ResponseEntity.ok(ApiResponse.success(roomRecommendationService.recommend(
+                authentication == null ? null : authentication.getName(), limit, null)));
     }
 
     @PostMapping("/recommendations/personalized")
     @Operation(summary = "Lấy gợi ý cá nhân hóa theo ngữ cảnh",
             description = "Gợi ý dựa trên danh sách phòng đang xem và danh sách phòng yêu thích hiện thời")
     public ResponseEntity<ApiResponse<RecommendationResponse>> getPersonalizedRecommendations(
-            @RequestBody PersonalizedRecommendRequest request) {
-        return aiServiceClient.getPersonalizedRecommendations(request)
-                .map(res -> ResponseEntity.ok(ApiResponse.success("Lấy gợi ý cá nhân hóa thành công", res)))
-                .orElseGet(() -> ResponseEntity.ok(ApiResponse.success("Gợi ý dự phòng",
-                        RecommendationResponse.builder()
-                                .userId(request.getUserId())
-                                .strategy("fallback")
-                                .recommendations(List.of())
-                                .build())));
+            Authentication authentication,
+            @Valid @RequestBody PersonalizedRecommendRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(roomRecommendationService.recommend(
+                authentication == null ? null : authentication.getName(), request.getLimit(), request)));
     }
 
     @PostMapping("/chatbot/message")
     @Operation(summary = "Trò chuyện với trợ lý ảo AI",
             description = "Chatbot tư vấn giá cả, tiện ích, nội quy, chính sách nuôi thú cưng và gợi ý phòng trọ theo nhu cầu")
     public ResponseEntity<ApiResponse<ChatbotResponseDto>> sendChatMessage(
-            @Valid @RequestBody ChatbotRequestDto request) {
-        return aiServiceClient.sendChatMessage(request)
-                .map(res -> ResponseEntity.ok(ApiResponse.success(res)))
-                .orElseGet(() -> ResponseEntity.ok(ApiResponse.success(
-                        ChatbotResponseDto.builder()
-                                .reply("Xin lỗi bạn, trợ lý AI hiện đang bảo trì. Vui lòng thử lại sau ít phút hoặc liên hệ trực tiếp chủ nhà nhé!")
-                                .intent("fallback")
-                                .confidence(0.5)
-                                .suggestedRooms(List.of())
-                                .build())));
+            @Valid @RequestBody ChatbotRequestDto request, Authentication authentication) {
+        return ResponseEntity.ok(ApiResponse.success(rentalChatbotService.respond(request,
+                authentication == null ? null : authentication.getName())));
     }
 
     @GetMapping("/chatbot/history/{sessionId}")
     @Operation(summary = "Lấy lịch sử hội thoại của session",
             description = "Tải lại các tin nhắn đã trao đổi trong phiên tư vấn")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getChatbotHistory(
-            @PathVariable String sessionId) {
-        return aiServiceClient.getChatbotHistory(sessionId)
-                .map(res -> ResponseEntity.ok(ApiResponse.success(res)))
-                .orElseGet(() -> ResponseEntity.ok(ApiResponse.success(List.of())));
+            @PathVariable String sessionId, Authentication authentication) {
+        return ResponseEntity.ok(ApiResponse.success(rentalChatbotService.history(sessionId,
+                authentication == null ? null : authentication.getName())));
     }
 
     @GetMapping("/price-prediction")
     @Operation(summary = "Dự đoán xu hướng giá thuê của quận",
-            description = "Dự báo mức giá thuê trung bình tháng kế tiếp kèm khoảng tin cậy 95% và xu hướng tăng/giảm")
+            description = "Dự báo một tháng sau kỳ dữ liệu gần nhất; trả nguồn dữ liệu và khoảng giá tham khảo")
     public ResponseEntity<ApiResponse<PricePredictionResponseDto>> predictPrice(
             @RequestParam String district,
             @RequestParam(required = false, defaultValue = "phòng trọ") String roomType) {
         return aiServiceClient.predictPrice(district, roomType)
                 .map(res -> ResponseEntity.ok(ApiResponse.success(res)))
-                .orElseGet(() -> ResponseEntity.ok(ApiResponse.success(
-                        PricePredictionResponseDto.builder()
-                                .district(district)
-                                .roomType(roomType)
-                                .currentAvgPrice(4500000.0)
-                                .predictedNextMonth(4500000.0)
-                                .trend("stable")
-                                .confidenceInterval(List.of(4300000.0, 4700000.0))
-                                .changePercentage(0.0)
-                                .factors(List.of("Dữ liệu tạm thời từ thống kê cơ bản"))
-                                .build())));
+                .orElseThrow(() -> new com.phongtro.backend.exception.AppException(
+                        com.phongtro.backend.exception.ErrorCode.AI_UNAVAILABLE));
     }
 
     @GetMapping("/price-prediction/market-overview")
@@ -135,10 +94,7 @@ public class AiController {
     public ResponseEntity<ApiResponse<MarketOverviewResponseDto>> getMarketOverview() {
         return aiServiceClient.getMarketOverview()
                 .map(res -> ResponseEntity.ok(ApiResponse.success(res)))
-                .orElseGet(() -> ResponseEntity.ok(ApiResponse.success(
-                        MarketOverviewResponseDto.builder()
-                                .districts(List.of())
-                                .generatedAt("2026-10-18")
-                                .build())));
+                .orElseThrow(() -> new com.phongtro.backend.exception.AppException(
+                        com.phongtro.backend.exception.ErrorCode.AI_UNAVAILABLE));
     }
 }

@@ -17,7 +17,7 @@ public interface RoomService {
 
     void deleteRoom(UUID roomId, String userEmail);
 
-    RoomResponse getRoomDetail(UUID roomId, boolean incrementView);
+    RoomResponse getRoomDetail(UUID roomId, String viewerEmail);
 
     PageResponse<RoomSummaryResponse> getApprovedRooms(
             int page,
@@ -32,5 +32,5 @@ public interface RoomService {
 
     PageResponse<RoomSummaryResponse> getAllRoomsForAdmin(int page, int size, RoomStatus status, String district);
 
-    RoomResponse updateRoomStatus(UUID roomId, RoomStatus status);
+    RoomResponse updateRoomStatus(UUID roomId, com.phongtro.backend.dto.request.UpdateRoomStatusRequest request, String adminEmail);
 }

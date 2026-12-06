@@ -1,0 +1,20 @@
+{
+  "decision": "2892/QĐ-BCT",
+  "effective_from": "2026-11-01",
+  "verified_at": "2026-12-03",
+  "review_due": "2027-01-02",
+  "currency": "VND",
+  "vat_included": false,
+  "brackets": [
+    {"up_to_kwh": 100, "vnd_per_kwh": 1901},
+    {"up_to_kwh": 200, "vnd_per_kwh": 2289},
+    {"up_to_kwh": 400, "vnd_per_kwh": 2894},
+    {"up_to_kwh": 700, "vnd_per_kwh": 3456},
+    {"up_to_kwh": null, "vnd_per_kwh": 3844}
+  ],
+  "sources": [
+    {"title": "EVNSPC · Biểu giá điện", "url": "https://cskh.evnspc.vn/TraCuu/ThongTinGiaDien", "verified_at": "2026-12-03", "effective_from": "2026-11-01"},
+    {"title": "Cổng Chính phủ · Biểu giá điện sinh hoạt 5 bậc", "url": "https://xaydungchinhsach.chinhphu.vn/tac-dong-cua-viec-ap-dung-bieu-gia-dien-sinh-hoat-moi-va-giam-2-gia-dien-119261104162138786.htm", "verified_at": "2026-12-03", "effective_from": "2026-11-01"},
+    {"title": "Cổng Chính phủ · Giá điện sinh hoạt cho người thuê nhà", "url": "https://xaydungchinhsach.chinhphu.vn/quy-dinh-gia-ban-le-dien-sinh-hoat-119251209090437888.htm", "verified_at": "2026-12-03", "effective_from": "2025-12-02"}
+  ]
+}

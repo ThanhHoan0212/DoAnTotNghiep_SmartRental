@@ -5,6 +5,8 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.PositiveOrZero;
 
 @Data
 @Builder
@@ -14,14 +16,18 @@ import lombok.NoArgsConstructor;
 public class SaveSearchHistoryRequest {
 
     @Schema(description = "Câu truy vấn tìm kiếm hoặc từ khóa", example = "tìm phòng trọ ở Bình Thạnh dưới 4 triệu")
+    @Size(max = 255)
     private String queryText;
 
     @Schema(description = "Quận / Huyện đã lọc", example = "Bình Thạnh")
+    @Size(max = 100)
     private String district;
 
     @Schema(description = "Mức giá tối thiểu", example = "2000000")
+    @PositiveOrZero
     private Double minPrice;
 
     @Schema(description = "Mức giá tối đa", example = "4000000")
+    @PositiveOrZero
     private Double maxPrice;
 }

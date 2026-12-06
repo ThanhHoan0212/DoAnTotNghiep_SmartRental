@@ -129,7 +129,8 @@ public class ContractController {
     @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Giả lập chữ ký của tài khoản hiện tại, không phải chữ ký số thật")
     public ResponseEntity<ApiResponse<ContractResponse>> simulateSignature(Authentication authentication, @PathVariable UUID id) {
-        return ResponseEntity.ok(ApiResponse.success(contractService.simulateSignature(id, authentication.getName())));
+        throw new com.phongtro.backend.exception.AppException(com.phongtro.backend.exception.ErrorCode.OPERATION_NOT_ALLOWED,
+                "Đường dẫn ký giả lập cũ đã tắt. Vui lòng mở bước ký SmartCA của hợp đồng.");
     }
 
     @PostMapping("/{id}/closure-requests")

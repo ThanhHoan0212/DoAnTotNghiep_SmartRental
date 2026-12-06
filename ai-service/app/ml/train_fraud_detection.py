@@ -1,197 +1,187 @@
-import sys
+"""Leakage-safe benchmark of Isolation Forest and the actual fraud API pipeline."""
+import argparse
+import hashlib
+import re
+import unicodedata
 from pathlib import Path
-
-# Ensure UTF-8 output on Windows console
-if sys.platform == "win32":
-    try:
-        sys.stdout.reconfigure(encoding="utf-8")
-        sys.stderr.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
 
 import joblib
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import IsolationForest
 from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.metrics import (
-    classification_report,
-    confusion_matrix,
-    f1_score,
-    precision_score,
-    recall_score,
-    roc_auc_score,
-)
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import StratifiedGroupKFold
 
+from app.ml.evaluation import REPORTS_DIR, SEED, classification_metrics, load_csv, provenance, write_report
 from app.ml.generate_fraud_data import generate_synthetic_dataset
+from app.schemas.fraud import FraudCheckRequest
+from app.services.fraud_service import FRAUD_FLAG_THRESHOLD, FraudDetectionService
 
-BASE_DIR = Path(__file__).resolve().parent.parent.parent
+BASE_DIR = Path(__file__).resolve().parents[2]
 DATA_PATH = BASE_DIR / "data" / "synthetic_listings.csv"
 MODELS_DIR = BASE_DIR / "app" / "models"
 
 
 def compute_district_price_stats(df: pd.DataFrame) -> dict:
-    """Tính toán thống kê giá theo từng quận (Mean, Std, Median, IQR, Min, Max)
-    Chỉ tính trên các tin đăng bình thường (is_fraud == 0) để làm chuẩn mực thị trường.
-    """
-    clean_df = df[df["is_fraud"] == 0]
+    """Reference market uses labelled normal TRAIN records only."""
     stats = {}
-    for district, group in clean_df.groupby("district"):
-        prices_per_m2 = group["price_per_m2"].values
-        q1 = float(np.percentile(prices_per_m2, 25))
-        q3 = float(np.percentile(prices_per_m2, 75))
-        iqr = q3 - q1
+    for district, group in df[df["is_fraud"] == 0].groupby("district"):
+        values = (group["price"] / group["area"]).to_numpy()
+        q1, q3 = np.percentile(values, [25, 75])
         stats[district] = {
-            "mean_price_per_m2": float(np.mean(prices_per_m2)),
-            "std_price_per_m2": float(np.std(prices_per_m2)),
-            "median_price_per_m2": float(np.median(prices_per_m2)),
-            "q1_price_per_m2": q1,
-            "q3_price_per_m2": q3,
-            "iqr_price_per_m2": iqr,
-            "lower_bound_price_per_m2": max(0.0, q1 - 1.5 * iqr),
-            "upper_bound_price_per_m2": q3 + 1.5 * iqr,
+            "data_source": "synthetic",
+            "mean_price_per_m2": float(values.mean()),
+            "std_price_per_m2": float(values.std()),
+            "median_price_per_m2": float(np.median(values)),
+            "q1_price_per_m2": float(q1), "q3_price_per_m2": float(q3),
+            "iqr_price_per_m2": float(q3 - q1),
+            "lower_bound_price_per_m2": float(max(0, q1 - 1.5 * (q3 - q1))),
+            "upper_bound_price_per_m2": float(q3 + 1.5 * (q3 - q1)),
             "mean_price": float(group["price"].mean()),
             "median_price": float(group["price"].median()),
-            "mean_area": float(group["area"].mean()),
-            "sample_count": len(group)
+            "mean_area": float(group["area"].mean()), "sample_count": len(group),
         }
     return stats
 
 
 def extract_features(df: pd.DataFrame, district_stats: dict) -> np.ndarray:
-    """Trích xuất vector đặc trưng số học cho Isolation Forest:
-    1. log(price)
-    2. area
-    3. price_per_m2
-    4. Tỷ lệ so với trung vị quận (price_per_m2 / median_district)
-    5. Độ lệch chuẩn z-score theo quận
-    """
     features = []
-    default_median = 200000.0
-    default_mean = 200000.0
-    default_std = 50000.0
-
-    for _, row in df.iterrows():
-        dist = row["district"]
-        dist_stat = district_stats.get(dist, {})
-        median_m2 = dist_stat.get("median_price_per_m2", default_median)
-        mean_m2 = dist_stat.get("mean_price_per_m2", default_mean)
-        std_m2 = dist_stat.get("std_price_per_m2", default_std)
-        if std_m2 <= 0:
-            std_m2 = default_std
-
-        price_m2 = row["price_per_m2"]
-        ratio_median = price_m2 / median_m2
-        z_score = (price_m2 - mean_m2) / std_m2
-
-        features.append([
-            np.log1p(row["price"]),
-            row["area"],
-            price_m2,
-            ratio_median,
-            z_score
-        ])
-
-    return np.array(features)
+    for row in df.itertuples():
+        stat = district_stats.get(row.district, {})
+        median = stat.get("median_price_per_m2", 200000.)
+        mean = stat.get("mean_price_per_m2", 200000.)
+        std = stat.get("std_price_per_m2", 60000.)
+        value = row.price / row.area
+        features.append([np.log1p(row.price), row.area, value,
+                         value / median if median > 0 else 1.,
+                         (value - mean) / std if std > 0 else 0.])
+    return np.asarray(features)
 
 
-def train_and_evaluate():
-    MODELS_DIR.mkdir(parents=True, exist_ok=True)
+def content_group(title, description):
+    # Keep synthetic source/copy and exact duplicates together, including mixed labels.
+    text = unicodedata.normalize("NFC", f"{title} {description}").casefold()
+    text = text.replace(" (liên hệ ngay chính chủ).", "")
+    text = re.sub(r"\s+", " ", text).strip()
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
-    if not DATA_PATH.exists():
-        print(f"[INFO] Dataset not found at '{DATA_PATH}'. Generating synthetic data...")
-        df = generate_synthetic_dataset(output_path=str(DATA_PATH))
-    else:
-        df = pd.read_csv(DATA_PATH)
-        print(f"[INFO] Loaded {len(df)} listings from '{DATA_PATH}'.")
 
-    # 1. Tính toán thống kê giá theo quận
-    district_stats = compute_district_price_stats(df)
-    stats_file = MODELS_DIR / "district_price_stats.joblib"
-    joblib.dump(district_stats, stats_file)
-    print(f"[OK] Saved district price statistics to '{stats_file}'.")
+def split_fraud_data(df):
+    if df["room_id"].duplicated().any() or not df["is_fraud"].isin([0, 1]).all():
+        raise ValueError("Unique room_id and binary labels required")
+    if df[["title", "description", "price", "area", "district", "is_fraud"]].isna().any().any():
+        raise ValueError("Missing fraud input values")
+    if not np.isfinite(df[["price", "area"]].to_numpy()).all() or (df[["price", "area"]] <= 0).any().any():
+        raise ValueError("Price and area must be finite and positive")
+    df = df.sort_values("room_id").reset_index(drop=True).copy()
+    df["content_group"] = [content_group(t, d) for t, d in zip(df.title, df.description)]
+    splitter = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=SEED)
+    df["split"] = "train"
+    for fold, (_, indices) in enumerate(splitter.split(df, df.is_fraud, groups=df.content_group)):
+        if fold < 2:
+            df.loc[indices, "split"] = "test" if fold == 0 else "validation"
+    return df
 
-    # 2. Huấn luyện TF-IDF Vectorizer cho phát hiện trùng lặp nội dung
-    text_corpus = (df["title"] + " " + df["description"]).tolist()
-    tfidf = TfidfVectorizer(max_features=2500, ngram_range=(1, 2), min_df=2)
-    tfidf_matrix = tfidf.fit_transform(text_corpus)
 
-    tfidf_file = MODELS_DIR / "fraud_tfidf_vectorizer.joblib"
-    joblib.dump(tfidf, tfidf_file)
-    print(f"[OK] Saved TF-IDF Vectorizer to '{tfidf_file}'.")
+def fit_fraud_pipeline(train):
+    service = FraudDetectionService(load_artifacts=False)
+    service.district_stats = compute_district_price_stats(train)
+    service.tfidf_vectorizer = TfidfVectorizer(max_features=2500, ngram_range=(1, 2), min_df=2)
+    service.tfidf_vectorizer.fit((train.title + " " + train.description).tolist())
+    service.corpus_listings = train[train.is_fraud == 0].head(500)[
+        ["room_id", "title", "description", "district", "price", "area"]].to_dict("records")
+    texts = [f"{r['title']} {r['description']}" for r in service.corpus_listings]
+    service.corpus_tfidf_matrix = service.tfidf_vectorizer.transform(texts)
+    service.iso_forest = IsolationForest(
+        n_estimators=150, max_samples="auto",
+        contamination=float(np.clip(train.is_fraud.mean(), 0.001, 0.5)),
+        random_state=SEED, n_jobs=1,
+    ).fit(extract_features(train, service.district_stats))
+    return service
 
-    # Lưu corpus tin đăng mẫu làm cơ sở đối chiếu trùng lặp
-    clean_sample_listings = df[df["is_fraud"] == 0].head(500)[["room_id", "title", "description", "district", "price", "area"]].to_dict(orient="records")
-    corpus_file = MODELS_DIR / "existing_listings_corpus.joblib"
-    joblib.dump(clean_sample_listings, corpus_file)
-    print(f"[OK] Saved {len(clean_sample_listings)} reference listings to '{corpus_file}'.")
 
-    # 3. Phân chia Train / Test (80% / 20%)
-    train_df, test_df = train_test_split(df, test_size=0.20, random_state=42, stratify=df["is_fraud"])
+def pipeline_predictions(service, df):
+    # Public service entry point, not a reimplementation of scoring.
+    responses = [service.check_listing(FraudCheckRequest(**row)) for row in df[
+        ["room_id", "title", "description", "district", "price", "area"]].to_dict("records")]
+    return np.asarray([int(r.is_fraud) for r in responses]), np.asarray([r.fraud_score for r in responses])
 
-    X_train = extract_features(train_df, district_stats)
-    X_test = extract_features(test_df, district_stats)
-    y_test = test_df["is_fraud"].values
 
-    # 4. Huấn luyện Isolation Forest
-    contamination_rate = float(train_df["is_fraud"].mean())
-    print(f"[INFO] Training Isolation Forest (n_estimators=150, contamination={contamination_rate:.3f})...")
-
-    iso_forest = IsolationForest(
-        n_estimators=150,
-        max_samples="auto",
-        contamination=contamination_rate,
-        random_state=42,
-        n_jobs=-1
-    )
-    iso_forest.fit(X_train)
-
-    iso_forest_file = MODELS_DIR / "fraud_isolation_forest.joblib"
-    joblib.dump(iso_forest, iso_forest_file)
-    print(f"[OK] Saved Isolation Forest model to '{iso_forest_file}'.")
-
-    # 5. Đánh giá mô hình trên tập Test
-    # Trong sklearn Isolation Forest: -1 là outlier (gian lận), 1 là inlier (bình thường)
-    raw_preds = iso_forest.predict(X_test)
-    y_pred_iso = np.where(raw_preds == -1, 1, 0)
-
-    # Lấy anomaly score (càng âm thì càng bất thường)
-    anomaly_scores = -iso_forest.decision_function(X_test)
-
-    precision = precision_score(y_test, y_pred_iso, zero_division=0)
-    recall = recall_score(y_test, y_pred_iso, zero_division=0)
-    f1 = f1_score(y_test, y_pred_iso, zero_division=0)
-    roc_auc = roc_auc_score(y_test, anomaly_scores)
-    cm = confusion_matrix(y_test, y_pred_iso)
-
-    # 6. In bảng kết quả thực nghiệm chi tiết cho báo cáo tốt nghiệp
-    print("\n" + "=" * 65)
-    print("       BÁO CÁO KẾT QUẢ THỰC NGHIỆM - FRAUD DETECTION")
-    print("=" * 65)
-    print(f"Tổng số mẫu tập Test:  {len(y_test)} (Normal: {sum(y_test == 0)}, Fraud: {sum(y_test == 1)})")
-    print(f"Precision (Độ chính xác): {precision * 100:.2f}%")
-    print(f"Recall (Độ phủ bắt gian):  {recall * 100:.2f}%")
-    print(f"F1-Score:                 {f1 * 100:.2f}%")
-    print(f"ROC-AUC Score:            {roc_auc:.4f}")
-    print("-" * 65)
-    print("CONFUSION MATRIX (Ma trận nhầm lẫn):")
-    print(f"                Dự đoán Bình thường  |  Dự đoán Gian lận")
-    print(f"Thực tế Hợp lệ:        {cm[0][0]:<10}    |       {cm[0][1]:<10}")
-    print(f"Thực tế Gian lận:      {cm[1][0]:<10}    |       {cm[1][1]:<10}")
-    print("-" * 65)
-    print("Classification Report chi tiết:")
-    print(classification_report(y_test, y_pred_iso, target_names=["Hợp lệ (0)", "Gian lận (1)"]))
-    print("=" * 65)
-
-    return {
-        "precision": precision,
-        "recall": recall,
-        "f1": f1,
-        "roc_auc": roc_auc,
-        "confusion_matrix": cm.tolist()
+def train_and_evaluate(data_path=DATA_PATH, reports_dir=REPORTS_DIR, export_models=False):
+    data_path, reports_dir = Path(data_path), Path(reports_dir)
+    if not data_path.exists():
+        generate_synthetic_dataset(output_path=str(data_path))
+    data = split_fraud_data(load_csv(data_path))
+    train = data[data.split == "train"]
+    service = fit_fraud_pipeline(train)
+    # Rules-only ablation shares exactly the same training corpus/statistics.
+    rules = FraudDetectionService(load_artifacts=False)
+    rules.district_stats = service.district_stats
+    rules.tfidf_vectorizer = service.tfidf_vectorizer
+    rules.corpus_listings = service.corpus_listings
+    rules.corpus_tfidf_matrix = service.corpus_tfidf_matrix
+    report = {
+        "task": "fraud_detection", "provenance": provenance(data_path),
+        "protocol": "grouped_stratified_60_20_20_approximate",
+        "grouping": "NFC normalized exact text and synthetic source/copy suffix; no group overlaps",
+        "positive_class": 1, "confusion_matrix_order": [["TN", "FP"], ["FN", "TP"]],
+        "threshold": FRAUD_FLAG_THRESHOLD, "threshold_selection": "fixed existing API threshold; no test tuning",
+        "hyperparameters": service.iso_forest.get_params(),
+        "preprocessing": "district stats, TF-IDF and reference corpus fitted on train only; normal labels used for market reference",
+        "limitations": [
+            "Synthetic labels generated by rules; scores do not establish real-world fraud detection quality.",
+            "Source/copy groups are held out together: duplicate sources in test are absent from reference corpus.",
+            "Template similarity can flag normal listings; see false positives and per-type recall.",
+            "No posting timestamps: grouped holdout is not a temporal deployment test.",
+        ],
+        "splits": {}, "results": {},
     }
+    output = []
+    for name in ["train", "validation", "test"]:
+        subset = data[data.split == name]
+        report["splits"][name] = {"n": len(subset), "positive_count": int(subset.is_fraud.sum()),
+                                 "groups": int(subset.content_group.nunique())}
+        if name == "train":
+            continue
+        X, y = extract_features(subset, service.district_stats), subset.is_fraud.to_numpy()
+        iso_scores = -service.iso_forest.decision_function(X)
+        hybrid_pred, hybrid_scores = pipeline_predictions(service, subset)
+        rule_pred, rule_scores = pipeline_predictions(rules, subset)
+        report["results"][name] = {
+            "majority_normal": classification_metrics(y, np.zeros(len(y)), np.zeros(len(y))),
+            "rules_only": classification_metrics(y, rule_pred, rule_scores),
+            "isolation_forest": classification_metrics(y, (iso_scores > 0).astype(int), iso_scores),
+            "served_hybrid": classification_metrics(y, hybrid_pred, hybrid_scores),
+        }
+        result = subset[["room_id", "district", "fraud_type", "is_fraud", "split", "content_group"]].copy()
+        result["hybrid_prediction"], result["hybrid_score"] = hybrid_pred, hybrid_scores
+        result["rules_prediction"], result["isolation_score"] = rule_pred, iso_scores
+        report["results"][name]["hybrid_by_type"] = {
+            str(kind): {"n": len(group), "flag_rate": float(group.hybrid_prediction.mean())}
+            for kind, group in result.groupby("fraud_type")
+        }
+        output.append(result)
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    data[["room_id", "split", "content_group", "is_fraud"]].to_csv(reports_dir / "fraud_splits.csv", index=False)
+    pd.concat(output).to_csv(reports_dir / "fraud_predictions.csv", index=False)
+    write_report(reports_dir / "fraud_evaluation.json", report)
+    if export_models:
+        MODELS_DIR.mkdir(parents=True, exist_ok=True)
+        for filename, artifact in [
+            ("district_price_stats.joblib", service.district_stats),
+            ("fraud_isolation_forest.joblib", service.iso_forest),
+            ("fraud_tfidf_vectorizer.joblib", service.tfidf_vectorizer),
+            ("existing_listings_corpus.joblib", service.corpus_listings),
+        ]:
+            joblib.dump(artifact, MODELS_DIR / filename)
+    print("Fraud test:", report["results"]["test"]["served_hybrid"])
+    return report
 
 
 if __name__ == "__main__":
-    train_and_evaluate()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data", type=Path, default=DATA_PATH)
+    parser.add_argument("--reports-dir", type=Path, default=REPORTS_DIR)
+    parser.add_argument("--export-models", action="store_true", help="Replace serving artifacts with evaluated train-only artifacts")
+    args = parser.parse_args()
+    train_and_evaluate(args.data, args.reports_dir, args.export_models)

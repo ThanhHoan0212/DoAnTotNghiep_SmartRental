@@ -120,13 +120,12 @@ Hệ thống AI Service bao gồm **6 Module hoàn chỉnh** được thiết k�
 
 ### Module 2: Fraud Detection (Phát hiện gian lận tin đăng)
 - **Endpoints:**
-  - `POST /ai/fraud/check-listing`: Đánh giá rủi ro gian lận theo thang điểm 0 - 100, trả về nhãn (`approved`, `flagged_for_review`, `rejected`) và danh sách lý do khả nghi.
+  - `POST /ai/fraud/check-listing`: Đánh giá dấu hiệu rủi ro với `fraud_score` từ 0 đến 1, `risk_level` (`LOW`, `MEDIUM`, `HIGH`), `is_fraud` và lý do cần kiểm tra. Đây không phải kết luận gian lận đã được xác minh.
   - `POST /ai/fraud/sync-listing`: Đồng bộ tin đăng vào kho dữ liệu phục vụ phát hiện trùng lặp nội dung.
 - **Thuật toán & Feature Engineering:**
-  - Random Forest Classifier (100 estimators, class_weight='balanced') kết hợp TF-IDF n-gram và quy tắc heuristics (phát hiện giá quá thấp bất thường theo m², từ khóa lừa đảo cọc, địa chỉ ảo).
+  - Isolation Forest (150 cây) kết hợp thống kê giá theo quận, TF-IDF để đối chiếu nội dung và luật nhận diện yêu cầu đặt cọc đáng ngờ. Luồng API kết hợp điểm giá/nội dung/từ khóa với trọng số 45%/35%/20% và quy tắc nâng mức cảnh báo.
 - **Kết quả thực nghiệm:**
-  - Accuracy: **89.00%**
-  - ROC-AUC: **0.7047**
+  - Kết quả tái lập mới nằm trong [báo cáo đánh giá](reports/evaluation_summary.md). Luồng API và Isolation Forest riêng được chấm riêng; không dùng số của mô hình thành phần để đại diện cho toàn hệ thống.
 
 ### Module 3: Recommendation System (Gợi ý phòng trọ cá nhân hóa)
 - **Endpoints:**
@@ -159,22 +158,21 @@ Hệ thống AI Service bao gồm **6 Module hoàn chỉnh** được thiết k�
 
 ### Module 6: Price Prediction & Trend Analysis (Dự đoán giá & xu hướng thị trường)
 - **Endpoints:**
-  - `GET /ai/price-prediction?district=Quận 7&room_type=phòng trọ`: Dự đoán giá thuê trung bình tháng kế tiếp kèm khoảng tin cậy 95% ($y \pm 1.96 \cdot \text{RMSE}$) và chiều hướng xu hướng (`increasing`, `decreasing`, `stable`).
+  - `GET /ai/price-prediction?district=Quận 7&room_type=phòng trọ`: Dự đoán giá thuê trung bình tháng kế tiếp kèm khoảng giá tham khảo và xu hướng (`increasing`, `decreasing`, `stable`). Trường `confidence_interval` được giữ để tương thích API, không phải cam kết độ phủ 95%.
   - `GET /ai/price-prediction/market-overview`: Báo cáo tổng quan giá sàn, giá trần, giá trung bình theo m² và xu hướng trên 11 quận trọng điểm tại TP.HCM.
 - **Mô hình & Dữ liệu huấn luyện:**
-  - Dataset chuỗi thời gian 24 tháng phản ánh tính mùa vụ sinh viên nhập học (tháng 8 - 10) và biến động sau Tết Nguyên Đán.
-  - Thuật toán Gradient Boosting Regressor với đặc trưng trễ (lags $t-1, t-2, t-3$) và đường trung bình động (rolling mean 3 tháng).
+  - Dataset tổng hợp 24 tháng (11/2024–10/2026), mô phỏng mùa vụ; không phải dữ liệu giao dịch thực.
+  - Gradient Boosting Regressor dùng quận, loại phòng, tháng, cờ mùa vụ, giá tháng trước và tỷ lệ thay đổi giữa hai tháng trước. Chia tập theo mốc tháng chung cho mọi chuỗi.
 - **Kết quả thực nghiệm:**
-  - **MAE (Mean Absolute Error):** 63,942 VND
-  - **RMSE (Root Mean Squared Error):** 82,288 VND
-  - **MAPE (Mean Absolute Percentage Error):** 1.21%
-  - **$R^2$ Score:** **0.9944**
+  - Xem [báo cáo đánh giá](reports/evaluation_summary.md), bao gồm đối chứng giá tháng trước, backtest, độ phủ khoảng dự báo và sai số theo từng quận/loại phòng/tháng. Các số cũ từ cách chia dòng không còn được sử dụng.
 
 ---
 
 ## 6. Lệnh huấn luyện lại mô hình (Retrain Scripts)
 
 Khi có thêm dữ liệu mới từ Backend, có thể chạy lại các script huấn luyện:
+
+**Lưu ý:** hai script fraud/price dưới đây mặc định chỉ huấn luyện trong bộ nhớ để đánh giá và ghi báo cáo. Muốn thay artifact phục vụ API cần truyền `--export-models`, sau đó khởi động lại AI service. Không tự động đưa kết quả đánh giá vào bản đang chạy.
 
 ```bash
 # Huấn luyện mô hình phát hiện gian lận:
@@ -186,3 +184,79 @@ python -m app.ml.train_recommendation
 # Huấn luyện mô hình dự đoán xu hướng giá:
 python -m app.ml.train_price_prediction
 ```
+
+## 7. Quy trình đánh giá hai mô hình
+
+Từ thư mục `ai-service`, chạy một lệnh:
+
+```powershell
+.\venv\Scripts\python.exe -m app.ml.evaluate_models
+```
+
+Kết quả trong `reports/`:
+
+- `evaluation_summary.md`: bảng so sánh và giới hạn kết luận để tham khảo khi viết báo cáo đồ án.
+- `fraud_evaluation.json`, `price_evaluation.json`: tham số, seed 42, phiên bản thư viện, SHA-256 dữ liệu/mã nguồn, các tập và chỉ số chi tiết.
+- `*_splits.csv`: phân tập của từng mẫu; `*_predictions.csv`: dự đoán trên tập giữ lại để tính lại chỉ số.
+
+**Fraud:** `StratifiedGroupKFold` 5 phần, lấy 3 phần train, 1 validation, 1 test. Tỷ lệ xấp xỉ 60/20/20 vì không được phá nhóm nội dung. Bản gốc và bản sao tổng hợp cùng nhóm, tránh lộ nội dung giữa các tập. Chỉ train được dùng để tính thống kê giá của tin có nhãn hợp lệ, fit TF-IDF và tạo corpus đối chiếu. Ngưỡng cảnh báo giữ nguyên 0,35 của API; không chọn ngưỡng theo test. So sánh dự đoán luôn hợp lệ, bộ luật không Isolation Forest, Isolation Forest riêng và toàn luồng API bằng precision, recall, F1, balanced accuracy, ROC-AUC, average precision và ma trận TN/FP/FN/TP. Nhãn tổng hợp có thể lệch thực tế; template giống nhau đang gây nhiều cảnh báo nhầm. Vì giữ nguyên nhóm, nguồn của các bản sao trong test không có trong corpus train; đây là kiểm tra nội dung chưa thấy, không đo riêng khả năng phát hiện bản sao của một nguồn đã biết.
+
+**Price:** tạo lag trong từng cặp quận/loại phòng; kiểm tra tháng liên tiếp và không trùng dòng. Chia theo 60%/20%/20% số tháng mục tiêu, mọi chuỗi dùng cùng mốc. Encoder chỉ lấy danh mục train. Backtest mở rộng 3 cửa sổ trong train; calibration dùng để ước lượng phân vị sai số tuyệt đối có hiệu chỉnh kích thước mẫu. Test cuối không dùng fit hoặc hiệu chỉnh. Đánh giá dự báo một tháng với lag đã quan sát, mô hình cố định, làm tròn 50.000đ như API; đối chứng giữ nguyên giá tháng trước. Báo cáo MAE/RMSE (VND), MAPE (%), R², độ phủ và độ rộng khoảng dự báo. Không suy ra chất lượng dự báo nhiều tháng hoặc chất lượng dữ liệu thực từ kết quả này. API cũ đang ước lượng lag khi thiếu lịch sử, nên không đồng nhất kết quả benchmark với toàn luồng giá đang phục vụ.
+
+Kiểm thử các ràng buộc chia tập, tiền xử lý, lag và hiệu chỉnh:
+
+```powershell
+.\venv\Scripts\python.exe -m pytest tests/test_model_evaluation.py tests/test_fraud.py tests/test_price_prediction.py -q
+```
+
+Tài liệu phương pháp: [scikit-learn về tránh rò rỉ dữ liệu](https://scikit-learn.org/1.5/common_pitfalls.html#data-leakage), [StratifiedGroupKFold](https://scikit-learn.org/1.5/modules/generated/sklearn.model_selection.StratifiedGroupKFold.html), [TimeSeriesSplit](https://scikit-learn.org/1.5/modules/generated/sklearn.model_selection.TimeSeriesSplit.html). Cần đánh giá tiếp trên dữ liệu thực có nguồn, thời gian thu thập và nhãn được kiểm duyệt độc lập trước khi kết luận hiệu quả triển khai.
+
+## Gợi ý phòng từ dữ liệu đang hoạt động
+
+Backend gửi danh sách phòng `APPROVED` và đặc trưng các phòng yêu thích của tài khoản hiện tại qua `/ai/recommendation/personalized`. Luồng web dùng danh sách này trực tiếp, không trộn ID phòng tổng hợp trong các artifact cũ và không cần chạy lại script đồng bộ sau khi thêm phòng.
+
+- Có yêu thích: tạo vector sở thích từ khu vực, giá, diện tích, tiện ích; xếp hạng theo cosine similarity, kèm lý do đề xuất.
+- Chưa có sở thích: trả phòng còn trống với nhãn `cold_start_available`; không tuyên bố đã cá nhân hóa.
+- Phòng đã lưu, đã thuê hoặc đang giữ chỗ không được đề xuất như phòng còn trống. Điểm tương đồng không phải xác suất thuê thành công.
+- Trang chủ có nút **Làm mới gợi ý** sau khi thay đổi yêu thích. Luồng GET hiện dùng yêu thích đã lưu; ngữ cảnh đã xem chỉ được dùng khi truyền qua endpoint personalized.
+
+Khởi động từ thư mục `ai-service` (cần backend và frontend chạy riêng):
+
+```powershell
+.\venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Lần đầu trên máy mới: tạo venv bằng `python -m venv venv`, rồi cài `venv\Scripts\python.exe -m pip install -r requirements.txt`. Backend và AI service phải có cùng khóa nội bộ trong cấu hình môi trường.
+
+Kiểm tra riêng luồng live: `venv\Scripts\python.exe -m pytest tests/test_live_recommendation.py -q`.
+
+## Căn cứ kiểm duyệt tin đăng
+
+`fraud/check-listing` trả `details.analysis_version = 3` với các căn cứ định lượng:
+
+- `price_analysis`: giá tin, diện tích, giá/m², trung vị/m² của quận, số mẫu, giá tham chiếu theo cùng diện tích, khoảng tứ phân vị Q1–Q3 quy về diện tích đó và chênh lệch VND/%. Giá tham chiếu = trung vị giá/m² × diện tích, không phải giá trung bình của toàn bộ phòng khác diện tích.
+- `duplicate_analysis`: có thực sự đối chiếu hay không, số mẫu, nguồn và mức cosine similarity cao nhất. Không có mô hình/corpus được ghi nhận là chưa đối chiếu, không gán tương đồng 0%.
+- `keyword_analysis`, `listing_quality`: các quy tắc cụm từ khớp, độ dài mô tả, số URL ảnh và việc cung cấp địa chỉ. Những trường này không chứng minh ảnh thật hoặc địa chỉ đúng.
+- `score_breakdown`: trọng số 45%/35%/20%, điểm theo trọng số, phần điều chỉnh/làm tròn; mức tối thiểu 0,35 khi một thành phần đạt 0,55 và 0,72 khi đạt 0,75. Ngưỡng tổng: dưới 35 ít dấu hiệu, 35–64 cần kiểm tra, từ 65 ưu tiên xác minh. Điểm cao nghĩa là cần kiểm tra thêm, không phải xác suất gian lận hoặc chất lượng tin.
+- `recommended_actions`, `limitations`: các bước quản trị viên cần kiểm tra và giới hạn dữ liệu.
+
+Artifact giá đang đi kèm dự án được tạo từ dữ liệu mô phỏng; UI ghi rõ nguồn này, không mô tả như khảo sát giá thị trường thực tế. Không tạo ngày thu thập nếu metadata không có. Quận chưa có dữ liệu trả `reference_available = false`, không so sánh với giá 200.000đ/m² mặc định để kết luận rẻ/đắt. Việc thiếu dữ liệu được nêu trong căn cứ, không tự duyệt hoặc tự từ chối tin.
+
+Backend gửi địa chỉ và danh sách URL ảnh thực của tin, lưu nguyên bản báo cáo trong snapshot kiểm duyệt. UI quản trị và tiền kiểm khi đăng tin dùng cùng báo cáo. Với snapshot cũ, chọn **Đánh giá lại bằng AI** để tạo báo cáo mới; không suy diễn bổ sung số liệu cho các đánh giá cũ.
+
+Kiểm thử: `venv\Scripts\python.exe -m pytest tests/test_fraud_evidence.py tests/test_fraud.py tests/test_model_evaluation.py -q`.
+
+Quy tắc phiên bản 3: giá thấp hơn ít nhất 20%/35%/55% hoặc cao hơn ít nhất 20%/50%/150% nhận lần lượt 0,25/0,55/0,85 điểm thành phần; Isolation Forest có thể tăng điểm này. Nội dung giống từ 75% nhận 0,35, từ 88% nhận 0,65; tương đồng đơn lẻ không bị quy thành mức cao. Cụm từ đặt cọc đáng chú ý nhận 0,85. Không gắn cảnh báo chỉ vì có cả “cọc 1 tháng” và “Zalo”; bỏ một số lời phủ định phổ biến trước khi đối chiếu. Quy tắc ngôn ngữ vẫn có giới hạn, cần quản trị viên đọc nội dung thực tế.
+
+## Chatbot tư vấn chi phí và thông tin phòng
+
+- Bot tách riêng câu hỏi điện, nước, giá thuê/phí, thú cưng, tiện ích, vị trí và luồng hợp đồng. Câu chào kèm câu hỏi không làm mất ý định chính. Đây là bộ định tuyến theo quy tắc và tri thức có nguồn; không tự tra web hoặc tự cập nhật biểu giá trong từng lượt chat.
+- `data/electricity_tariff.json` lưu các bậc điện sinh hoạt, ngày áp dụng, ngày đối chiếu, hạn rà soát và URL nguồn EVN/Cổng Chính phủ. Cần kiểm tra nguồn trước khi sửa bảng và cập nhật cả ngày xác minh/hạn rà soát. Qua hạn này bot cảnh báo chưa xác nhận giá hiện hành và không tự tính theo bảng như giá hiện hành. Hóa đơn trước thời điểm áp dụng cũng không bị tính bằng bảng mới.
+- Ước tính điện sinh hoạt dùng lũy tiến cho một hộ đủ định mức, đủ tháng, chưa gồm VAT; bot nêu giả định này. Đơn giá chủ trọ do người dùng cung cấp được tính riêng, không khẳng định mức thu hợp pháp. Không tạo giá điện riêng cho từng quận hoặc giá nước địa phương khi chưa có nguồn. Công tơ phụ không được hiểu như hợp đồng điện riêng.
+- Ví dụ hội thoại: “Giá điện Quận 7 khác Bình Thạnh không?”, “150 kWh, chủ nhà thu 3.500đ/số”, tiếp theo “Còn 200 số thì sao?”. Đơn giá được nhớ trong cùng ngữ cảnh và bỏ khi đổi phòng/khu vực/chủ đề hoặc tạo phiên mới. Câu hỏi kèm chỉ số cũ/mới cũng được tính khi hợp lệ.
+- Backend cấp snapshot phòng còn trống và thông tin phòng đang xem sau khi kiểm tra quyền truy cập. UUID giữ nguyên; dữ liệu phòng/snapshot do client gửi không được tin cậy. Bot không dùng catalog phòng mô phỏng để tạo thẻ gợi ý và không suy diễn điện, nước, tiện ích hoặc chính sách thú cưng chưa được ghi nhận.
+- API trả thêm `sources`, `follow_up_questions`, `entities`. Widget hiển thị nguồn/ngày đối chiếu, câu hỏi tiếp nối, và đọc từ đầu phản hồi dài. Làm mới tạo session ID mới; phản hồi cũ đang chờ không được thêm vào phiên mới. Session được tách theo tài khoản phía backend, giới hạn lịch sử 20 tin, tối đa 1.000 phiên và hết hạn sau 2 giờ không hoạt động trong AI service.
+
+Kiểm thử: `venv\Scripts\python.exe -m pytest tests/test_chatbot_answers.py tests/test_chatbot.py tests/test_nlp.py -q`.
+
+UI dùng chung bản tóm tắt cho trang đăng tin và quản trị: kết luận, điểm cảnh báo, số nhóm đã kiểm tra, việc cần xác minh; chi tiết công thức được thu gọn. Khi thiếu giá tham chiếu hoặc kho đối chiếu và chưa có cảnh báo đáng chú ý, hiển thị “Chưa đủ dữ liệu” thay cho điểm thấp dễ gây hiểu nhầm. Snapshot cũ giữ nguyên dữ kiện và yêu cầu đánh giá lại, không áp dụng công thức mới lên điểm cũ.

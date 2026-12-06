@@ -1,0 +1,59 @@
+package com.phongtro.backend.service;
+
+import com.phongtro.backend.client.AiServiceClient;
+import com.phongtro.backend.dto.ai.*;
+import com.phongtro.backend.entity.*;
+import com.phongtro.backend.repository.*;
+import com.phongtro.backend.exception.AppException;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import java.util.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import static org.mockito.ArgumentMatchers.any;
+
+class RoomRecommendationServiceTest {
+    final RoomRepository rooms = mock(RoomRepository.class);
+    final UserRepository users = mock(UserRepository.class);
+    final FavoriteRepository favorites = mock(FavoriteRepository.class);
+    final AiServiceClient ai = mock(AiServiceClient.class);
+    final RoomRecommendationService service = new RoomRecommendationService(rooms, users, favorites, ai);
+
+    Room room(RoomStatus status) {
+        return Room.builder().id(UUID.randomUUID()).status(status).title("Room")
+                .price(3000000.0).area(25.0).district("A").build();
+    }
+
+    @Test void usesAuthenticatedIdentityAndDatabaseFavoritesAndFiltersAiIds() {
+        User user = User.builder().id(UUID.randomUUID()).build();
+        Room saved = room(RoomStatus.APPROVED), available = room(RoomStatus.APPROVED), rented = room(RoomStatus.RENTED);
+        when(users.findByEmail("self@example.test")).thenReturn(Optional.of(user));
+        when(rooms.findAvailableRecommendationRooms()).thenReturn(List.of(saved, available, rented));
+        when(favorites.findFavoriteRoomIdsByUser(user)).thenReturn(List.of(saved.getId()));
+        when(rooms.findRecommendationReferences(any())).thenReturn(List.of(saved));
+        when(ai.getPersonalizedRecommendations(any())).thenReturn(Optional.of(RecommendationResponse.builder()
+                .strategy("content_based").recommendedRoomIds(List.of("synthetic-1", saved.getId().toString(),
+                        rented.getId().toString(), available.getId().toString())).build()));
+        var result = service.recommend("self@example.test", 4,
+                PersonalizedRecommendRequest.builder().userId("forged-user").build());
+        assertEquals(user.getId().toString(), result.getUserId());
+        assertEquals(List.of(available.getId().toString()), result.getRecommendedRoomIds());
+        var request = ArgumentCaptor.forClass(PersonalizedRecommendRequest.class);
+        verify(ai).getPersonalizedRecommendations(request.capture());
+        assertEquals(List.of(saved.getId().toString()), request.getValue().getFavoriteRoomIds());
+        assertEquals(2, request.getValue().getCandidateRooms().size());
+    }
+
+    @Test void aiOutageIsExplicitAndDoesNotInventRecommendations() {
+        when(rooms.findAvailableRecommendationRooms()).thenReturn(List.of(room(RoomStatus.APPROVED)));
+        when(ai.getPersonalizedRecommendations(any())).thenReturn(Optional.empty());
+        var result = service.recommend(null, 4, null);
+        assertEquals("default_fallback", result.getStrategy());
+        assertTrue(result.getRecommendedRoomIds().isEmpty());
+    }
+
+    @Test void validatesLimitBeforeCallingAi() {
+        assertThrows(AppException.class, () -> service.recommend(null, 51, null));
+        verifyNoInteractions(ai, rooms);
+    }
+}

@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { Sparkles, ShieldCheck, AlertTriangle } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import { roomService } from '../services/roomService';
 import { aiService } from '../services/aiService';
 import type { Amenity, RoomImageRequest } from '../types/room';
 import type { FraudCheckResponse } from '../types/ai';
 import { ApiError } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
+import FraudEvidenceReport from '../components/FraudEvidenceReport';
 
 export default function PostRoomPage() {
   const navigate = useNavigate();
@@ -24,7 +25,8 @@ export default function PostRoomPage() {
 
   // AI Fraud Check state
   const [isAiChecking, setIsAiChecking] = useState(false);
-  const [aiEvaluation, setAiEvaluation] = useState<FraudCheckResponse | null>(null);
+  const [aiResult, setAiEvaluation] = useState<FraudCheckResponse | null>(null);
+  const [aiSnapshot, setAiSnapshot] = useState('');
 
   // Tiện ích
   const [availableAmenities, setAvailableAmenities] = useState<Amenity[]>([]);
@@ -35,6 +37,8 @@ export default function PostRoomPage() {
   const [images, setImages] = useState<RoomImageRequest[]>([
     { imageUrl: 'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&w=800&q=80', isPrimary: true }
   ]);
+  const currentSnapshot = JSON.stringify([title, description, price, area, district, address, images.map(image => image.imageUrl)]);
+  const aiEvaluation = aiSnapshot === currentSnapshot ? aiResult : null;
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -112,13 +116,15 @@ export default function PostRoomPage() {
     try {
       const result = await aiService.checkListingFraud({
         title: title.trim(),
-        description: description.trim() || 'Mô tả phòng trọ đầy đủ tiện nghi, an ninh tốt.',
+        description: description.trim(),
         price: priceNum,
         area: areaNum,
         district,
-        address: address.trim() || 'Hồ Chí Minh',
+        address: address.trim(),
+        image_urls: images.map(image => image.imageUrl),
       });
       setAiEvaluation(result);
+      setAiSnapshot(currentSnapshot);
     } catch (err) {
       console.warn('Lỗi kiểm tra AI:', err);
       alert('Dịch vụ AI kiểm duyệt tạm thời không phản hồi.');
@@ -169,10 +175,9 @@ export default function PostRoomPage() {
         images,
       });
 
-      alert('Đăng tin thành công!');
-      navigate(`/rooms/${created.id}`);
-    } catch (err: any) {
-      const msg = err instanceof ApiError ? err.message : err?.message || 'Không thể tạo tin đăng';
+      navigate(`/my-rooms?room=${created.id}`);
+    } catch (err: unknown) {
+      const msg = err instanceof ApiError || err instanceof Error ? err.message : 'Không thể tạo tin đăng';
       setError(msg);
     } finally {
       setIsSubmitting(false);
@@ -480,7 +485,7 @@ export default function PostRoomPage() {
                 <Sparkles size={20} color="#2563eb" />
                 <div>
                   <strong style={{ fontSize: '14px', color: '#1e293b' }}>AI Tiền kiểm duyệt & Đánh giá tin đăng</strong>
-                  <div style={{ fontSize: '12px', color: '#64748b' }}>Phát hiện nguy cơ giá ảo, nội dung bất thường để tin đăng được duyệt nhanh nhất</div>
+                  <div style={{ fontSize: '12px', color: '#64748b' }}>Kết quả tham khảo; quản trị viên sẽ xem xét và quyết định duyệt tin.</div>
                 </div>
               </div>
 
@@ -507,44 +512,7 @@ export default function PostRoomPage() {
               </button>
             </div>
 
-            {aiEvaluation && (
-              <div
-                style={{
-                  marginTop: '14px',
-                  padding: '12px 16px',
-                  borderRadius: '10px',
-                  background: aiEvaluation.risk_level === 'LOW' ? '#f0fdf4' : aiEvaluation.risk_level === 'MEDIUM' ? '#fefce8' : '#fef2f2',
-                  border: `1px solid ${aiEvaluation.risk_level === 'LOW' ? '#bbf7d0' : aiEvaluation.risk_level === 'MEDIUM' ? '#fef08a' : '#fecaca'}`,
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-                  {aiEvaluation.risk_level === 'LOW' ? (
-                    <ShieldCheck size={18} color="#16a34a" />
-                  ) : (
-                    <AlertTriangle size={18} color={aiEvaluation.risk_level === 'MEDIUM' ? '#ca8a04' : '#dc2626'} />
-                  )}
-                  <strong
-                    style={{
-                      fontSize: '14px',
-                      color: aiEvaluation.risk_level === 'LOW' ? '#166534' : aiEvaluation.risk_level === 'MEDIUM' ? '#854d0e' : '#991b1b',
-                    }}
-                  >
-                    Mức độ rủi ro: {aiEvaluation.risk_level === 'LOW' ? 'THẤP (An toàn)' : aiEvaluation.risk_level === 'MEDIUM' ? 'TRUNG BÌNH' : 'CAO (Dễ bị từ chối)'}
-                  </strong>
-                  <span style={{ fontSize: '12px', color: '#64748b' }}>
-                    (Điểm AI: {Math.round(aiEvaluation.fraud_score * 100)}/100)
-                  </span>
-                </div>
-
-                {aiEvaluation.reasons && aiEvaluation.reasons.length > 0 && (
-                  <ul style={{ margin: 0, paddingLeft: '20px', fontSize: '12px', color: '#475569', lineHeight: '1.5' }}>
-                    {aiEvaluation.reasons.map((r, i) => (
-                      <li key={i}>{r}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
+            {aiEvaluation && <FraudEvidenceReport assessment={aiEvaluation} />}
           </div>
 
           <button

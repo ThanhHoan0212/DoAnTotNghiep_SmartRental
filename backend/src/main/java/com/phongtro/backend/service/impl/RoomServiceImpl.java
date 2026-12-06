@@ -1,6 +1,5 @@
 package com.phongtro.backend.service.impl;
 
-import com.phongtro.backend.client.AiServiceClient;
 import com.phongtro.backend.common.PageResponse;
 import com.phongtro.backend.dto.request.CreateRoomRequest;
 import com.phongtro.backend.dto.request.RoomImageRequest;
@@ -40,7 +39,7 @@ public class RoomServiceImpl implements RoomService {
     private final AmenityRepository amenityRepository;
     private final RoomMapper roomMapper;
     private final ContractRepository contractRepository;
-    private final AiServiceClient aiServiceClient;
+    private final com.phongtro.backend.service.RoomModerationService moderationService;
 
 
     @Override
@@ -85,19 +84,13 @@ public class RoomServiceImpl implements RoomService {
             }
         }
 
-        // Nếu là ADMIN đăng tin thì duyệt luôn, nếu là LANDLORD thì để PENDING chờ duyệt
-        if (landlord.getRole() == Role.ADMIN) {
-            room.setStatus(RoomStatus.APPROVED);
-        } else {
-            room.setStatus(RoomStatus.PENDING);
-        }
+        room.setStatus(RoomStatus.PENDING);
+        moderationService.assess(room);
 
         Room savedRoom = roomRepository.save(room);
         log.info("User [{}] created room listing [{}] with status [{}]", landlordEmail, savedRoom.getId(), savedRoom.getStatus());
 
-        if (savedRoom.getStatus() == RoomStatus.APPROVED) {
-            syncRoomToAi(savedRoom);
-        }
+        moderationService.record(savedRoom, landlord, "SUBMITTED", null, "Tin mới gửi chờ quản trị viên kiểm duyệt");
 
         return roomMapper.toRoomResponse(savedRoom);
     }
@@ -105,7 +98,7 @@ public class RoomServiceImpl implements RoomService {
     @Override
     @Transactional
     public RoomResponse updateRoom(UUID roomId, UpdateRoomRequest request, String userEmail) {
-        Room room = roomRepository.findById(roomId)
+        Room room = roomRepository.findByIdForUpdate(roomId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy phòng trọ"));
 
         User currentUser = userRepository.findByEmail(userEmail)
@@ -116,6 +109,28 @@ public class RoomServiceImpl implements RoomService {
             throw new AppException(ErrorCode.UNAUTHORIZED, "Bạn không có quyền chỉnh sửa tin đăng này");
         }
 
+        moderationService.checkContract(room);
+        RoomStatus previous = room.getStatus();
+        if (request.getStatus() != null && request.getStatus() != RoomStatus.HIDDEN && request.getStatus() != RoomStatus.PENDING) {
+            throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Không thể tự duyệt tin. Vui lòng sử dụng luồng kiểm duyệt của quản trị viên.");
+        }
+        boolean contentChange = request.getTitle() != null || request.getDescription() != null || request.getPrice() != null
+                || request.getArea() != null || request.getAddress() != null || request.getWard() != null
+                || request.getDistrict() != null || request.getCity() != null || request.getLatitude() != null
+                || request.getLongitude() != null || request.getImages() != null || request.getAmenityIds() != null;
+        if (request.getStatus() == RoomStatus.HIDDEN) {
+            if (contentChange || (previous != RoomStatus.APPROVED && previous != RoomStatus.PENDING))
+                throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Chỉ có thể ẩn tin đang hiển thị hoặc chờ duyệt; lưu nội dung sẽ gửi duyệt lại.");
+            room.setStatus(RoomStatus.HIDDEN);
+            room.setModerationVersion(room.getModerationVersion() + 1);
+            roomRepository.save(room);
+            moderationService.record(room, currentUser, "OWNER_HIDDEN", previous, "Chủ tin chủ động ẩn tin đăng");
+            return roomMapper.toRoomResponse(room);
+        }
+        if (!contentChange && request.getStatus() != RoomStatus.PENDING)
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Chưa có thông tin cần cập nhật");
+        if (currentUser.getRole() != Role.ADMIN && !currentUser.isIdentityVerified())
+            throw new AppException(ErrorCode.EKYC_REQUIRED);
         roomMapper.updateEntity(room, request);
 
         // Cập nhật tiện ích nếu có thay đổi
@@ -143,7 +158,11 @@ public class RoomServiceImpl implements RoomService {
             }
         }
 
+        room.setStatus(RoomStatus.PENDING);
+        room.setModerationVersion(room.getModerationVersion() + 1);
+        moderationService.assess(room);
         Room updated = roomRepository.save(room);
+        moderationService.record(updated, currentUser, "RESUBMITTED", previous, "Nội dung được cập nhật / gửi lại để kiểm duyệt");
         log.info("User [{}] updated room listing [{}]", userEmail, roomId);
         return roomMapper.toRoomResponse(updated);
     }
@@ -173,16 +192,17 @@ public class RoomServiceImpl implements RoomService {
     }
 
     @Override
-    @Transactional
-    public RoomResponse getRoomDetail(UUID roomId, boolean incrementView) {
+    @Transactional(readOnly = true)
+    public RoomResponse getRoomDetail(UUID roomId, String viewerEmail) {
         Room room = roomRepository.findByIdWithDetails(roomId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy phòng trọ"));
 
-        if (incrementView) {
-            roomRepository.incrementViewCount(roomId);
-            room.setViewCount(room.getViewCount() + 1);
+        boolean isPublic = Set.of(RoomStatus.APPROVED, RoomStatus.RESERVED, RoomStatus.RENTED).contains(room.getStatus());
+        if (!isPublic) {
+            User viewer = userRepository.findByEmail(Objects.toString(viewerEmail, "")).orElse(null);
+            if (viewer == null || (viewer.getRole() != Role.ADMIN && !viewer.getId().equals(room.getLandlord().getId())))
+                throw new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Tin đăng chưa được công khai hoặc đã bị ẩn");
         }
-
         return roomMapper.toRoomResponse(room);
     }
 
@@ -279,47 +299,7 @@ public class RoomServiceImpl implements RoomService {
 
     @Override
     @Transactional
-    public RoomResponse updateRoomStatus(UUID roomId, RoomStatus status) {
-        Room room = roomRepository.findByIdForUpdate(roomId)
-                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy phòng trọ"));
-
-        boolean hasActive = contractRepository.existsByRoomAndStatus(room, ContractStatus.ACTIVE);
-        boolean hasReservation = contractRepository.existsByRoomAndStatusIn(room,
-                List.of(ContractStatus.AWAITING_DEPOSIT, ContractStatus.AWAITING_SIGNATURES));
-        if ((hasReservation && status != RoomStatus.RESERVED) || (!hasReservation && status == RoomStatus.RESERVED)) {
-            throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Phòng đang giữ chỗ phải được cập nhật qua yêu cầu thuê");
-        }
-        if ((hasActive && status != RoomStatus.RENTED) || (!hasActive && status == RoomStatus.RENTED)) {
-            throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Trạng thái đã cho thuê phải được cập nhật qua hợp đồng");
-        }
-        room.setStatus(status);
-        Room updated = roomRepository.save(room);
-        log.info("Admin updated room [{}] status to [{}]", roomId, status);
-
-        if (status == RoomStatus.APPROVED) {
-            syncRoomToAi(updated);
-        }
-
-        return roomMapper.toRoomResponse(updated);
-    }
-
-    private void syncRoomToAi(Room room) {
-        try {
-            List<String> amenities = (room.getAmenities() != null)
-                    ? room.getAmenities().stream().map(Amenity::getName).toList()
-                    : List.of();
-            Map<String, Object> feature = Map.of(
-                    "room_id", room.getId().toString(),
-                    "title", room.getTitle(),
-                    "district", room.getDistrict(),
-                    "price", room.getPrice(),
-                    "area", room.getArea(),
-                    "amenities", amenities
-            );
-            aiServiceClient.syncRoomFeature(feature);
-        } catch (Exception ex) {
-            log.warn("Failed to trigger syncRoomToAi for room {}: {}", room.getId(), ex.getMessage());
-        }
+    public RoomResponse updateRoomStatus(UUID roomId, com.phongtro.backend.dto.request.UpdateRoomStatusRequest request, String adminEmail) {
+        return roomMapper.toRoomResponse(moderationService.decide(roomId, request, adminEmail));
     }
 }
-

@@ -4,6 +4,7 @@ public enum ContractStatus {
     PENDING,    // Yêu cầu thuê mới gửi, chờ chủ nhà phê duyệt
     AWAITING_DEPOSIT,
     AWAITING_SIGNATURES,
+    SIGNING_EXPIRED, // Đã cọc nhưng quá hạn ký; chờ thỏa thuận xử lý cọc
     ACTIVE,     // Hai bên đã ký, hợp đồng có hiệu lực
     REJECTED,   // Chủ nhà từ chối yêu cầu thuê
     EXPIRED,    // Hợp đồng đã đến ngày kết thúc và hết hiệu lực

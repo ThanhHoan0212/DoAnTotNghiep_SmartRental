@@ -2,6 +2,7 @@ export type ContractStatus =
   | 'PENDING' 
   | 'AWAITING_DEPOSIT'
   | 'AWAITING_SIGNATURES'
+  | 'SIGNING_EXPIRED'
   | 'ACTIVE' 
   | 'REJECTED' 
   | 'EXPIRED' 
@@ -38,6 +39,11 @@ export interface Contract {
   tenantSignedAt?: string;
   landlordSignedAt?: string;
   activatedAt?: string;
+  signatureDeadline?: string;
+  paymentDueDay?: number;
+  documentHash?: string;
+  tenantSignatureSandbox?: boolean;
+  landlordSignatureSandbox?: boolean;
   documentContent?: string;
   tenantSignature?: string;
   landlordSignature?: string;

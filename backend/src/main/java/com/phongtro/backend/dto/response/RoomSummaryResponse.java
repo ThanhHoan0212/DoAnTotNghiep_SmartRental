@@ -32,11 +32,20 @@ public class RoomSummaryResponse {
     @Schema(description = "Địa chỉ số nhà, tên đường")
     private String address;
 
+    @Schema(description = "Phường / Xã")
+    private String ward;
+
     @Schema(description = "Quận / Huyện")
     private String district;
 
     @Schema(description = "Tỉnh / Thành phố")
     private String city;
+
+    @Schema(description = "Tọa độ vĩ độ")
+    private Double latitude;
+
+    @Schema(description = "Tọa độ kinh độ")
+    private Double longitude;
 
     @Schema(description = "URL ảnh đại diện chính của phòng")
     private String primaryImageUrl;

@@ -27,7 +27,8 @@ export default function ContractClosurePanel({ contract: c, userId, busy, onBusy
   const hasOpen = requests.some(r => r.status === 'PENDING' || r.status === 'ACCEPTED');
   const isParty = Boolean(userId && (userId === c.tenantId || userId === c.landlordId));
   const active = c.status === 'ACTIVE';
-  const eligible = active || (c.status === 'AWAITING_SIGNATURES' && Boolean(c.depositPaidAt));
+  const signingExpired = c.status === 'SIGNING_EXPIRED';
+  const eligible = active || ((c.status === 'AWAITING_SIGNATURES' || signingExpired) && Boolean(c.depositPaidAt));
   const amount = refund === 'FULL' ? c.depositAmount : refund === 'NONE' ? 0 : Number(partial);
   const validAmount = Number.isFinite(amount) && (refund !== 'PARTIAL' || (amount > 0 && amount < c.depositAmount));
   const execute = async (operation: () => Promise<Contract>, success: string) => {
@@ -49,7 +50,8 @@ export default function ContractClosurePanel({ contract: c, userId, busy, onBusy
     {error && <p role="alert" className="contract-detail-reason">{error}</p>}
     {message && <p role="status">{message}</p>}
     {c.agreedEndDate && <div className="contract-detail-notice">Ngày chấm dứt đã thống nhất: <strong>{date(c.agreedEndDate)}</strong>. {active ? 'Hợp đồng vẫn có hiệu lực và phòng vẫn đang được thuê cho tới ngày này.' : 'Hợp đồng đã chấm dứt theo thỏa thuận.'}</div>}
-    {pending && <div className="contract-detail-notice">{pending.requestedBy === userId ? 'Bạn đã gửi yêu cầu, đang chờ bên còn lại phản hồi.' : 'Có yêu cầu mới cần bên còn lại xem và xác nhận.'} {active ? 'Hợp đồng vẫn có hiệu lực.' : 'Phòng tiếp tục được giữ chỗ. Tạm dừng ký trong khi chờ xác nhận hủy.'}</div>}
+    {signingExpired && <p className="contract-detail-notice">Đã quá hạn ký, phòng không còn được giữ cho hợp đồng này. Hai bên cần thỏa thuận xử lý tiền cọc; chưa ghi nhận hoàn tiền.</p>}
+    {pending && <div className="contract-detail-notice">{pending.requestedBy === userId ? 'Bạn đã gửi yêu cầu, đang chờ bên còn lại phản hồi.' : 'Có yêu cầu mới cần bên còn lại xem và xác nhận.'} {active ? 'Hợp đồng vẫn có hiệu lực.' : signingExpired ? 'Hợp đồng đã dừng ký, đang chờ thỏa thuận xử lý tiền cọc.' : 'Phòng tiếp tục được giữ chỗ. Tạm dừng ký trong khi chờ xác nhận hủy.'}</div>}
     {[...requests].reverse().map(r => <article key={r.requestId} className="contract-closure-item">
       <h4>{r.kind === 'CANCELLATION' ? 'Yêu cầu hủy trước hiệu lực' : 'Yêu cầu chấm dứt trước hạn'}</h4>
       <p><strong>{statusLabels[r.status]}</strong></p>
@@ -70,7 +72,7 @@ export default function ContractClosurePanel({ contract: c, userId, busy, onBusy
     </article>)}
     {eligible && isParty && !hasOpen && !open && <button className="btn btn-outline" disabled={busy} onClick={() => { setOpen(true); setError(''); setMessage(''); }}>{active ? 'Yêu cầu chấm dứt hợp đồng trước hạn' : 'Tạo yêu cầu hủy và thỏa thuận tiền cọc'}</button>}
     {eligible && isParty && !hasOpen && open && <form className="contract-closure-form" onSubmit={submit}>
-      <p>{active ? 'Chỉ khi bên còn lại đồng ý và đến ngày đã thống nhất, hợp đồng mới chấm dứt và phòng mới được mở lại.' : 'Đã thanh toán cọc: cần bên còn lại xác nhận trước khi hủy yêu cầu và mở lại phòng.'}</p>
+      <p>{active ? 'Chỉ khi bên còn lại đồng ý và đến ngày đã thống nhất, hợp đồng mới chấm dứt và phòng mới được mở lại.' : signingExpired ? 'Hai bên xác nhận phương án tiền cọc để hoàn tất hủy hợp đồng đã quá hạn ký.' : 'Đã thanh toán cọc: cần bên còn lại xác nhận trước khi hủy yêu cầu và mở lại phòng.'}</p>
       <label>Lý do yêu cầu<textarea required maxLength={2000} disabled={busy} value={reason} onChange={e => setReason(e.target.value)} rows={3} /></label>
       {active && <label>Ngày muốn chấm dứt<input type="date" required disabled={busy} value={endDate} onChange={e => setEndDate(e.target.value)} /><small>Không trước hôm nay/ngày bắt đầu, và phải trước ngày hết hạn {date(c.endDate)}. Hợp đồng chấm dứt từ ngày được thống nhất (giờ Việt Nam).</small></label>}
       <label>Đề xuất xử lý tiền cọc<select value={refund} disabled={busy} onChange={e => setRefund(e.target.value as ClosureRefund)}>{Object.entries(refundLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>

@@ -1,17 +1,17 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import RoomCard from "../components/RoomCard";
 import { roomService } from "../services/roomService";
 import { searchHistoryService } from "../services/searchHistoryService";
 import { favoriteService } from "../services/favoriteService";
 import { useAuth } from "../hooks/useAuth";
+import { useRoomSearch } from "../hooks/useRoomSearch";
+import './RoomsPage.css';
 import type { SearchHistoryItem } from "../types/favorite";
 import type {
   Amenity,
   DistrictCountResponse,
-  ParsedQueryResponse,
   RoomSearchRequest,
-  RoomSummary,
 } from "../types/room";
 
 const PROMPT_SUGGESTIONS = [
@@ -41,68 +41,93 @@ export default function RoomsPage() {
   const [searchParams] = useSearchParams();
   const urlDistrict = searchParams.get("district") || "";
   const urlKeyword = searchParams.get("q") || searchParams.get("keyword") || "";
+  return <RoomsSearch key={searchParams.toString()} urlDistrict={urlDistrict} urlKeyword={urlKeyword} />;
+}
 
-  const [rooms, setRooms] = useState<RoomSummary[]>([]);
+function RoomsSearch({ urlDistrict, urlKeyword }: { urlDistrict: string; urlKeyword: string }) {
   const [amenities, setAmenities] = useState<Amenity[]>([]);
   const [districtCounts, setDistrictCounts] = useState<DistrictCountResponse[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
+  const [catalogOutcome, setCatalogOutcome] = useState<{ attempt: number; failed: boolean } | null>(null);
+  const catalogLoading = catalogOutcome?.attempt !== catalogAttempt;
+  const catalogFailed = !catalogLoading && catalogOutcome?.failed;
 
   // AI NLP Search state
   const [nlpQuery, setNlpQuery] = useState("");
-  const [isNlpLoading, setIsNlpLoading] = useState(false);
-  const [parsedQuery, setParsedQuery] = useState<ParsedQueryResponse | null>(null);
 
   // Advanced Filters State
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(Boolean(urlDistrict || urlKeyword));
-  const [keyword, setKeyword] = useState(urlKeyword);
-  const [selectedDistrict, setSelectedDistrict] = useState(urlDistrict);
-  const [minPrice, setMinPrice] = useState<number | undefined>(undefined);
-  const [maxPrice, setMaxPrice] = useState<number | undefined>(undefined);
-  const [minArea, setMinArea] = useState<number | undefined>(undefined);
-  const [maxArea, setMaxArea] = useState<number | undefined>(undefined);
-  const [selectedAmenityIds, setSelectedAmenityIds] = useState<number[]>([]);
-  const [sortBy, setSortBy] = useState<"createdAt" | "price" | "area" | "viewCount">("createdAt");
-  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
+  const [filters, setFilters] = useState<RoomSearchRequest>({
+    keyword: urlKeyword, district: urlDistrict, amenityIds: [], sortBy: 'createdAt', sortDirection: 'desc',
+  });
+  const keyword = filters.keyword || '';
+  const selectedDistrict = filters.district || '';
+  const { minPrice, maxPrice, minArea, maxArea, sortBy, sortDirection } = filters;
+  const selectedAmenityIds = filters.amenityIds || [];
+  const {
+    rooms, isLoading, isNlpLoading, parsedQuery, error: searchError,
+    pageNumber, totalElements, totalPages, pageSize, retry, goToPage,
+    searchByNlp, clearNlpSearch, nlpQuery: activeNlpQuery, requestKey,
+  } = useRoomSearch(filters);
+  const updateFilters = (patch: Partial<RoomSearchRequest>) => {
+    clearNlpSearch();
+    setFilters(previous => ({ ...previous, ...patch }));
+  };
+  const setKeyword = (keyword: string) => updateFilters({ keyword });
+  const setSelectedDistrict = (district: string) => updateFilters({ district });
+  const setMinPrice = (minPrice?: number) => updateFilters({ minPrice });
+  const setMaxPrice = (maxPrice?: number) => updateFilters({ maxPrice });
+  const setMinArea = (minArea?: number) => updateFilters({ minArea });
+  const setMaxArea = (maxArea?: number) => updateFilters({ maxArea });
+  const setSortBy = (sortBy: RoomSearchRequest['sortBy']) => updateFilters({ sortBy });
+  const setSortDirection = (sortDirection: RoomSearchRequest['sortDirection']) => updateFilters({ sortDirection });
 
   // Search History State
-  const { isAuthenticated } = useAuth();
-  const [recentSearches, setRecentSearches] = useState<SearchHistoryItem[]>([]);
+  const { isAuthenticated, user } = useAuth();
+  const owner = user?.id || 'guest';
+  const [history, setHistory] = useState<{ owner: string; items: SearchHistoryItem[] }>({ owner, items: [] });
+  const recentSearches = isAuthenticated && history.owner === owner ? history.items : [];
 
   const loadRecentSearches = useCallback(async () => {
     if (isAuthenticated) {
       try {
         const items = await searchHistoryService.getRecentSearches();
-        setRecentSearches(items);
+        setHistory({ owner, items });
       } catch (err) {
         console.warn("Không thể tải lịch sử tìm kiếm:", err);
       }
-    } else {
-      setRecentSearches([]);
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, owner]);
 
   useEffect(() => {
-    loadRecentSearches();
-  }, [loadRecentSearches]);
+    if (!isAuthenticated) return;
+    let active = true;
+    searchHistoryService.getRecentSearches()
+      .then(items => { if (active) setHistory({ owner, items }); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [isAuthenticated, owner]);
 
   // Favorite Rooms State: theo dõi các phòng người dùng đã lưu để hiển thị tim đỏ
-  const [favoriteRoomIds, setFavoriteRoomIds] = useState<Set<string>>(new Set());
+  const [favorites, setFavorites] = useState<{ owner: string; ids: Set<string> }>({ owner, ids: new Set() });
+  const favoriteRoomIds = isAuthenticated && favorites.owner === owner ? favorites.ids : new Set<string>();
 
   useEffect(() => {
+    let active = true;
     if (isAuthenticated) {
       favoriteService.getMyFavoriteRoomIds()
-        .then((ids) => setFavoriteRoomIds(new Set(ids)))
+        .then((ids) => { if (active) setFavorites({ owner, ids: new Set(ids) }); })
         .catch((err) => console.warn("Lỗi tải danh sách ID phòng yêu thích:", err));
-    } else {
-      setFavoriteRoomIds(new Set());
     }
-  }, [isAuthenticated]);
+    return () => { active = false; };
+  }, [isAuthenticated, owner]);
 
   const handleDeleteHistoryItem = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     try {
       await searchHistoryService.deleteSearchHistoryItem(id);
-      setRecentSearches((prev) => prev.filter((item) => item.id !== id));
+      setHistory(previous => ({ owner, items: previous.owner === owner
+        ? previous.items.filter(item => item.id !== id) : [] }));
     } catch (err) {
       console.error("Lỗi khi xóa mục lịch sử:", err);
     }
@@ -111,7 +136,7 @@ export default function RoomsPage() {
   const handleClearAllHistory = async () => {
     try {
       await searchHistoryService.clearAllSearchHistory();
-      setRecentSearches([]);
+      setHistory({ owner, items: [] });
     } catch (err) {
       console.error("Lỗi khi xóa toàn bộ lịch sử:", err);
     }
@@ -122,129 +147,64 @@ export default function RoomsPage() {
       setNlpQuery(item.queryText);
       handleNlpSearch(item.queryText);
     } else {
-      if (item.district) setSelectedDistrict(item.district);
-      if (item.minPrice !== undefined) setMinPrice(item.minPrice);
-      if (item.maxPrice !== undefined) setMaxPrice(item.maxPrice);
+      updateFilters({ keyword: '', district: item.district || '', minPrice: item.minPrice,
+        maxPrice: item.maxPrice, minArea: undefined, maxArea: undefined, amenityIds: [] });
       setShowAdvancedFilters(true);
     }
   };
 
   // Load amenities and district summaries on mount
   useEffect(() => {
-    roomService.getAllAmenities()
-      .then(setAmenities)
-      .catch((err) => console.warn("Lỗi tải tiện ích:", err));
-
-    roomService.getDistrictRoomCounts()
-      .then(setDistrictCounts)
-      .catch((err) => console.warn("Lỗi tải danh sách quận:", err));
-  }, []);
-
-  // Fetch rooms using multi-criteria search
-  const executeSearch = useCallback(() => {
-    setIsLoading(true);
-
-    const searchParams: RoomSearchRequest = {
-      keyword: keyword.trim() || undefined,
-      district: selectedDistrict || undefined,
-      minPrice,
-      maxPrice,
-      minArea,
-      maxArea,
-      amenityIds: selectedAmenityIds.length > 0 ? selectedAmenityIds : undefined,
-      sortBy,
-      sortDirection,
-      page: 0,
-      size: 24,
-    };
-
-    roomService.searchRooms(searchParams)
-      .then((res) => {
-        setRooms(res.content || []);
-        if (isAuthenticated && (keyword.trim() || selectedDistrict || minPrice || maxPrice)) {
-          searchHistoryService.saveSearchHistory({
-            queryText: keyword.trim() || undefined,
-            district: selectedDistrict || undefined,
-            minPrice,
-            maxPrice,
-          }).then(() => loadRecentSearches()).catch(() => {});
-        }
-      })
-      .catch((err) => {
-        console.error("Lỗi khi tìm kiếm phòng trọ:", err);
-        setRooms([]);
-      })
-      .finally(() => {
-        setIsLoading(false);
+    let active = true;
+    Promise.allSettled([roomService.getAllAmenities(), roomService.getDistrictRoomCounts()])
+      .then(([amenityResult, districtResult]) => {
+        if (!active) return;
+        if (amenityResult.status === 'fulfilled') setAmenities(amenityResult.value);
+        if (districtResult.status === 'fulfilled') setDistrictCounts(districtResult.value);
+        setCatalogOutcome({ attempt: catalogAttempt,
+          failed: amenityResult.status === 'rejected' || districtResult.status === 'rejected' });
       });
-  }, [keyword, selectedDistrict, minPrice, maxPrice, minArea, maxArea, selectedAmenityIds, sortBy, sortDirection, isAuthenticated, loadRecentSearches]);
+    return () => { active = false; };
+  }, [catalogAttempt]);
 
-  // Trigger search whenever manual filters change (if not in pure NLP mode)
+  // Save criteria once after a successful first page, not again on every page change.
+  const savedHistoryKey = useRef('');
   useEffect(() => {
-    if (!parsedQuery) {
-      executeSearch();
-    }
-  }, [executeSearch, parsedQuery]);
+    const historyKey = JSON.stringify([owner, requestKey]);
+    if (isLoading || searchError || !isAuthenticated || pageNumber !== 0 || savedHistoryKey.current === historyKey) return;
+    if (!(activeNlpQuery || keyword.trim() || selectedDistrict || minPrice !== undefined || maxPrice !== undefined)) return;
+    savedHistoryKey.current = historyKey;
+    searchHistoryService.saveSearchHistory(activeNlpQuery ? { queryText: activeNlpQuery } : {
+      queryText: keyword.trim() || undefined, district: selectedDistrict || undefined, minPrice, maxPrice,
+    }).then(() => loadRecentSearches()).catch(() => {});
+  }, [isLoading, searchError, isAuthenticated, pageNumber, requestKey, owner, activeNlpQuery, keyword,
+    selectedDistrict, minPrice, maxPrice, loadRecentSearches]);
 
   // Execute AI NLP Search
-  const handleNlpSearch = async (queryTextToRun?: string) => {
+  const handleNlpSearch = (queryTextToRun?: string) => {
     const query = (queryTextToRun || nlpQuery).trim();
     if (!query) return;
 
-    setIsNlpLoading(true);
-    setIsLoading(true);
-
-    try {
-      const res = await roomService.searchByNlp(query, 0, 24);
-      setParsedQuery(res.parsedQuery);
-      setRooms(res.results.content || []);
-
-      // If user passed a suggestion prompt, update input field
-      if (queryTextToRun) {
-        setNlpQuery(queryTextToRun);
-      }
-
-      if (isAuthenticated) {
-        searchHistoryService.saveSearchHistory({ queryText: query })
-          .then(() => loadRecentSearches())
-          .catch(() => {});
-      }
-    } catch (err) {
-      console.error("Lỗi khi tìm kiếm bằng AI:", err);
-      // Fallback: run normal search
-      executeSearch();
-    } finally {
-      setIsNlpLoading(false);
-      setIsLoading(false);
-    }
+    setNlpQuery(query);
+    searchByNlp(query);
   };
 
   // Clear AI search and return to standard filter
   const handleClearAiSearch = () => {
-    setParsedQuery(null);
+    clearNlpSearch();
     setNlpQuery("");
-    executeSearch();
   };
 
   // Toggle single amenity ID
   const handleAmenityToggle = (id: number) => {
-    setSelectedAmenityIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
+    updateFilters({ amenityIds: selectedAmenityIds.includes(id)
+      ? selectedAmenityIds.filter(item => item !== id) : [...selectedAmenityIds, id] });
   };
 
   // Reset all manual filters
   const handleResetFilters = () => {
-    setKeyword("");
-    setSelectedDistrict("");
-    setMinPrice(undefined);
-    setMaxPrice(undefined);
-    setMinArea(undefined);
-    setMaxArea(undefined);
-    setSelectedAmenityIds([]);
-    setSortBy("createdAt");
-    setSortDirection("desc");
-    setParsedQuery(null);
+    updateFilters({ keyword: '', district: '', minPrice: undefined, maxPrice: undefined,
+      minArea: undefined, maxArea: undefined, amenityIds: [], sortBy: 'createdAt', sortDirection: 'desc' });
     setNlpQuery("");
   };
 
@@ -290,6 +250,7 @@ export default function RoomsPage() {
           >
             <input
               type="text"
+              aria-label="Yêu cầu tìm kiếm AI"
               placeholder="Nhập câu tự nhiên: vd 'tìm phòng trọ khép kín ở Bình Thạnh dưới 4 triệu có điều hòa'..."
               value={nlpQuery}
               onChange={(e) => setNlpQuery(e.target.value)}
@@ -537,14 +498,22 @@ export default function RoomsPage() {
             </div>
           </div>
 
+          {catalogFailed && <div className="rooms-catalog-notice" role="alert">
+            <p>Chưa tải đủ danh mục quận và tiện ích. Bạn vẫn có thể tìm phòng theo các tiêu chí hiện có.</p>
+            <button type="button" className="btn btn-outline" onClick={() => setCatalogAttempt(value => value + 1)}>Thử lại bộ lọc</button>
+          </div>}
+
           {/* Collapsible Filter Body */}
           {showAdvancedFilters && (
             <div style={{ marginTop: 16, paddingTop: 16, borderTop: "1px solid #dde5dc" }}>
+              {catalogLoading && <p className="rooms-mode-hint" role="status">Đang tải danh mục quận và tiện ích...</p>}
+              {activeNlpQuery && <p className="rooms-mode-hint">Thay đổi bộ lọc bên dưới sẽ chuyển sang tìm kiếm theo bộ lọc.</p>}
               <div className="filter-grid">
                 {/* Từ khóa */}
                 <div className="filter-group">
-                  <label>Từ khóa</label>
+                  <label htmlFor="room-keyword">Từ khóa</label>
                   <input
+                    id="room-keyword"
                     type="text"
                     placeholder="Tên đường, địa chỉ, gác lửng..."
                     value={keyword}
@@ -554,8 +523,9 @@ export default function RoomsPage() {
 
                 {/* Quận / Huyện */}
                 <div className="filter-group">
-                  <label>Quận / Huyện ({districtCounts.length})</label>
+                  <label htmlFor="room-district">Quận / Huyện ({districtCounts.length})</label>
                   <select
+                    id="room-district"
                     value={selectedDistrict}
                     onChange={(e) => setSelectedDistrict(e.target.value)}
                   >
@@ -592,8 +562,9 @@ export default function RoomsPage() {
 
                 {/* Khoảng giá */}
                 <div className="filter-group">
-                  <label>Mức giá thuê</label>
+                  <label htmlFor="room-price">Mức giá thuê</label>
                   <select
+                    id="room-price"
                     value={
                       PRICE_PRESETS.findIndex(
                         (p) => p.min === minPrice && p.max === maxPrice
@@ -624,8 +595,9 @@ export default function RoomsPage() {
 
                 {/* Khoảng diện tích */}
                 <div className="filter-group">
-                  <label>Diện tích (m²)</label>
+                  <label htmlFor="room-area">Diện tích (m²)</label>
                   <select
+                    id="room-area"
                     value={
                       AREA_PRESETS.findIndex(
                         (a) => a.min === minArea && a.max === maxArea
@@ -656,11 +628,12 @@ export default function RoomsPage() {
 
                 {/* Sắp xếp */}
                 <div className="filter-group">
-                  <label>Sắp xếp theo</label>
+                  <label htmlFor="room-sort">Sắp xếp theo</label>
                   <div style={{ display: "flex", gap: 8 }}>
                     <select
+                      id="room-sort"
                       value={sortBy}
-                      onChange={(e) => setSortBy(e.target.value as any)}
+                      onChange={(e) => setSortBy(e.target.value as RoomSearchRequest['sortBy'])}
                       style={{ flex: 1 }}
                     >
                       <option value="createdAt">Ngày đăng mới nhất</option>
@@ -776,19 +749,35 @@ export default function RoomsPage() {
         )}
 
         {/* 5. RESULTS HEADER */}
-        <div className="result-header" style={{ marginBottom: 16 }}>
-          <strong>
+        <div className="result-header rooms-result-header" style={{ marginBottom: 16 }}>
+          <strong role="status" aria-live="polite">
             {isLoading
               ? "Đang tìm kiếm phòng trọ..."
-              : `${rooms.length} phòng trọ phù hợp được tìm thấy`}
+              : searchError ? "Chưa tải được kết quả tìm kiếm"
+              : `${totalElements} phòng trọ phù hợp được tìm thấy`}
           </strong>
+          {!isLoading && !searchError && rooms.length > 0 && <span>
+            Hiển thị {pageNumber * pageSize + 1}–{pageNumber * pageSize + rooms.length} / {totalElements} phòng
+          </span>}
         </div>
 
         {/* 6. ROOM CARDS GRID & EMPTY STATE */}
         {isLoading ? (
-          <div style={{ textAlign: "center", padding: "80px 0" }}>
+          <div role="status" aria-live="polite" style={{ textAlign: "center", padding: "80px 0" }}>
             <div style={{ fontSize: 32, marginBottom: 12 }}>⚡</div>
             <p style={{ color: "#738174", fontWeight: 500 }}>Đang tải và lọc dữ liệu từ máy chủ...</p>
+          </div>
+        ) : searchError ? (
+          <div className="rooms-search-error" role="alert">
+            <h3>{activeNlpQuery ? 'Chưa thực hiện được tìm kiếm AI' : 'Không thể tải danh sách phòng'}</h3>
+            <p>{searchError}</p>
+            <div className="rooms-error-actions">
+              <button type="button" className="btn btn-primary" onClick={() => {
+                retry();
+                if (catalogFailed) setCatalogAttempt(value => value + 1);
+              }}>Thử lại tìm kiếm</button>
+              {activeNlpQuery && <button type="button" className="btn btn-outline" onClick={handleClearAiSearch}>Dùng bộ lọc thông thường</button>}
+            </div>
           </div>
         ) : (
           <>
@@ -799,16 +788,35 @@ export default function RoomsPage() {
                   key={room.id}
                   initialFavorited={favoriteRoomIds.has(room.id)}
                   onFavoriteToggle={(id, favorited) => {
-                    setFavoriteRoomIds((prev) => {
-                      const next = new Set(prev);
+                    setFavorites((prev) => {
+                      const next = new Set(prev.owner === owner ? prev.ids : []);
                       if (favorited) next.add(id);
                       else next.delete(id);
-                      return next;
+                      return { owner, ids: next };
                     });
                   }}
                 />
               ))}
             </div>
+
+            {totalPages > 1 && (
+              <nav className="rooms-pagination" aria-label="Phân trang phòng trọ">
+                <button type="button" className="btn btn-outline" disabled={pageNumber === 0}
+                  onClick={() => goToPage(pageNumber - 1)}>Trang trước</button>
+                <div className="rooms-page-numbers">
+                  {Array.from({ length: Math.min(5, totalPages) }, (_, index) => {
+                    const start = Math.max(0, Math.min(pageNumber - 2, totalPages - 5));
+                    const page = start + index;
+                    return <button key={page} type="button" className="rooms-page-number"
+                      aria-label={`Trang ${page + 1}`} aria-current={page === pageNumber ? 'page' : undefined}
+                      onClick={() => goToPage(page)}>{page + 1}</button>;
+                  })}
+                </div>
+                <span className="rooms-page-indicator">Trang {pageNumber + 1} / {totalPages}</span>
+                <button type="button" className="btn btn-outline" disabled={pageNumber + 1 >= totalPages}
+                  onClick={() => goToPage(pageNumber + 1)}>Trang sau</button>
+              </nav>
+            )}
 
             {rooms.length === 0 && (
               <div className="empty-state" style={{ textAlign: "center", padding: "70px 20px" }}>

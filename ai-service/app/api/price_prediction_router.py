@@ -30,7 +30,7 @@ async def predict_price(
     """
     Endpoint dự đoán giá thuê trung bình tháng tới và phân tích xu hướng:
     - Thuật toán: Hồi quy Gradient Boosting kết hợp chuỗi thời gian & tính mùa vụ.
-    - Trả về: current_avg_price, predicted_next_month, trend, confidence_interval 95% và factors.
+    - Trả về kỳ dữ liệu, kỳ dự báo, nguồn dữ liệu và khoảng giá tham khảo; không bảo đảm độ phủ 95% trên thị trường thực.
     """
     logger.info("Price prediction requested for district=%s, room_type=%s", district, room_type)
     return price_service.predict_price_trend(district=district, room_type=room_type)

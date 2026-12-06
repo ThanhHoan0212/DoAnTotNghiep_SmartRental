@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { Contract } from '../types/contract';
 import './ContractPdfModal.css';
+import ContractSignedDocument from './ContractSignedDocument';
 
 interface ContractPdfModalProps {
   contract: Contract;
@@ -138,7 +139,7 @@ export default function ContractPdfModal({ contract: c, onClose }: ContractPdfMo
               }}
             >
               {isBothSigned
-                ? 'Đã hoàn tất ký số hai bên'
+                ? c.tenantSignatureSandbox || c.landlordSignatureSandbox ? 'Đã hoàn tất ký · có ký thử nghiệm' : 'Đã ghi nhận chữ ký hai bên'
                 : c.depositPaidAt
                 ? 'Đã đặt cọc - Chờ ký số'
                 : 'Chờ thanh toán cọc'}
@@ -199,7 +200,7 @@ export default function ContractPdfModal({ contract: c, onClose }: ContractPdfMo
             >
               {c.documentContent || 'Chưa có nội dung văn bản ký số.'}
             </div>
-          ) : (
+          ) : c.documentContent ? <ContractSignedDocument contract={c} /> : (
             <div id="contract-pdf-render-area" className="contract-pages-stack">
               {/* TRANG 1: TIÊU NGỮ, PHÁP LÝ, THÔNG TIN HAI BÊN, ĐIỀU 1 */}
               <div className="contract-a4-page">
@@ -344,7 +345,7 @@ export default function ContractPdfModal({ contract: c, onClose }: ContractPdfMo
                     <br />
                     1. <strong>Phương thức thanh toán:</strong> Thanh toán bằng tiền Việt Nam đồng qua chuyển khoản ngân hàng hoặc cổng thanh toán số trên nền tảng SmartRental.
                     <br />
-                    2. <strong>Thời hạn thanh toán:</strong> Tiền thuê phòng được thanh toán định kỳ hàng tháng, chậm nhất vào ngày 05 của mỗi kỳ thuê.
+                    2. <strong>Thời hạn thanh toán:</strong> Tiền thuê phòng được thanh toán định kỳ hàng tháng, chậm nhất vào ngày {c.paymentDueDay ?? 5} của mỗi kỳ thuê.
                   </div>
 
                   <div className="contract-clause-item" style={{ marginTop: '8px' }}>

@@ -1,9 +1,10 @@
 import { useState, useEffect } from "react";
-import { Heart, MapPin, Maximize2 } from "lucide-react";
+import { Heart, Maximize2 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import { favoriteService } from "../services/favoriteService";
 import type { RoomDetail, RoomSummary } from "../types/room";
+import RoomLocation from "./RoomLocation";
 
 interface RoomCardProps {
   room: RoomSummary | RoomDetail;
@@ -27,8 +28,6 @@ export default function RoomCard({ room, initialFavorited = false, onFavoriteTog
     ((room as RoomDetail).images && (room as RoomDetail).images.length > 0
       ? (room as RoomDetail).images.find((img) => img.isPrimary)?.imageUrl || (room as RoomDetail).images[0].imageUrl
       : "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&w=800&q=80");
-
-  const locationText = `${room.district}, ${room.city || "TP. Hồ Chí Minh"}`;
 
   const handleFavoriteClick = async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -107,12 +106,8 @@ export default function RoomCard({ room, initialFavorited = false, onFavoriteTog
           {room.price ? room.price.toLocaleString("vi-VN") : 0} đ/tháng
         </p>
 
+        <RoomLocation room={room} />
         <div className="room-info">
-          <span>
-            <MapPin size={16} />
-            {locationText}
-          </span>
-
           <span>
             <Maximize2 size={16} />
             {room.area} m²

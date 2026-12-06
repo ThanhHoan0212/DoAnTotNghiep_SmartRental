@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { ArrowLeft, Check, Eye, Heart, MapPin, Maximize2, Phone, Mail, FileText, CheckCircle } from "lucide-react";
+import { ArrowLeft, Check, Eye, Heart, Maximize2, Phone, Mail, FileText, CheckCircle } from "lucide-react";
 import { Link, useParams, useNavigate } from "react-router-dom";
 import { roomService } from "../services/roomService";
 import { chatService } from "../services/chatService";
@@ -7,15 +7,22 @@ import { favoriteService } from "../services/favoriteService";
 import { useAuth } from "../context/AuthContext";
 import { RentalRequestModal } from "../components/RentalRequestModal";
 import PriceTrendWidget from "../components/PriceTrendWidget";
+import RoomLocation from "../components/RoomLocation";
 import type { RoomDetail } from "../types/room";
 import type { Contract } from "../types/contract";
 
 export default function RoomDetailPage() {
   const { id } = useParams<{ id: string }>();
+  return <RoomDetailContent key={id} />;
+}
+
+function RoomDetailContent() {
+  const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { user, isAuthenticated } = useAuth();
+  const { user, isAuthenticated, isLoading: isAuthLoading } = useAuth();
 
   const [room, setRoom] = useState<RoomDetail | null>(null);
+  const [viewNotice, setViewNotice] = useState('');
   const [startingChat, setStartingChat] = useState(false);
   const [chatError, setChatError] = useState('');
 
@@ -44,37 +51,53 @@ export default function RoomDetailPage() {
   const [createdContract, setCreatedContract] = useState<Contract | null>(null);
 
   useEffect(() => {
-    if (!id) return;
+    if (!id || isAuthLoading) return;
+    let active = true;
 
-    setIsLoading(true);
     roomService.getRoomDetail(id)
       .then((data) => {
+        if (!active) return;
         setRoom(data);
+        setError(null);
         if (data.images && data.images.length > 0) {
           const primary = data.images.find((img) => img.isPrimary) || data.images[0];
           setSelectedImage(primary.imageUrl);
         } else {
           setSelectedImage("https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&w=800&q=80");
         }
+        // Ask the server for every opened listing. Only the server decides whether
+        // this viewer counts, including previews and the per-listing time window.
+        void roomService.recordView(id).then(result => {
+          if (!active || result.roomId !== id) return;
+          setRoom(current => current?.id === id ? { ...current, viewCount: result.viewCount } : current);
+          setViewNotice(result.reason === 'RECENT_VIEW'
+            ? 'Bạn đã xem tin này trong 30 phút gần đây; lượt xem không cộng lại.' : '');
+        }).catch(err => {
+          console.warn('Chưa ghi nhận được lượt xem:', err);
+          if (active) setViewNotice('Chưa ghi nhận được lượt xem. Vui lòng tải lại trang để thử lại.');
+        });
       })
       .catch((err) => {
+        if (!active) return;
         console.error("Lỗi tải chi tiết phòng:", err);
         setError("Không tìm thấy thông tin phòng trọ hoặc tin đăng đã bị gỡ.");
       })
       .finally(() => {
-        setIsLoading(false);
+        if (active) setIsLoading(false);
       });
 
     // Tải trạng thái yêu thích nếu có id
     favoriteService.checkFavoriteStatus(id)
       .then((status) => {
+        if (!active) return;
         setIsFavorited(status.isFavorited || status.favorited || false);
         setTotalFavorites(status.totalFavorites || 0);
       })
       .catch((err) => {
         console.warn("Không thể kiểm tra trạng thái yêu thích:", err);
       });
-  }, [id]);
+    return () => { active = false; };
+  }, [id, isAuthLoading, user?.id, user?.role]);
 
   const handleToggleFavorite = async () => {
     if (!room) return;
@@ -136,7 +159,6 @@ export default function RoomDetailPage() {
     );
   }
 
-  const fullAddress = `${room.address}${room.ward ? `, ${room.ward}` : ""}, ${room.district}, ${room.city}`;
   const isOwner = user?.id === room.landlord?.id;
   const isRented = room.status === "RENTED" || room.status === "RESERVED";
 
@@ -240,15 +262,18 @@ export default function RoomDetailPage() {
                 <span className="status-badge status-terminated">
                   {room.status === "RESERVED" ? "● Đang giữ chỗ" : "● Đã cho thuê"}
                 </span>
-              ) : (
+              ) : room.status === 'APPROVED' ? (
                 <span className="verified-badge" style={{ background: '#dcfce7', color: '#166534', padding: '4px 10px', borderRadius: '12px', fontSize: '13px', fontWeight: 600 }}>
                   ✓ Tin đăng đã kiểm duyệt
                 </span>
+              ) : (
+                <Link to={`/my-rooms?room=${room.id}`} className="status-badge">{{ PENDING: 'Chờ kiểm duyệt', REJECTED: 'Tin bị từ chối', HIDDEN: 'Tin đang ẩn', RESERVED: 'Đang giữ chỗ', RENTED: 'Đã cho thuê' }[room.status]} · Xem kết quả</Link>
               )}
 
               <span style={{ fontSize: '13px', color: '#738174', display: 'flex', alignItems: 'center', gap: '4px' }}>
                 <Eye size={16} /> {room.viewCount} lượt xem
               </span>
+              {viewNotice && <small style={{ width: '100%', color: '#64748b' }}>{viewNotice}</small>}
 
               {totalFavorites > 0 && (
                 <span style={{ fontSize: '13px', color: '#e11d48', display: 'flex', alignItems: 'center', gap: '4px' }}>
@@ -265,11 +290,7 @@ export default function RoomDetailPage() {
             </p>
 
             <div className="detail-meta">
-              <span>
-                <MapPin size={19} />
-                {fullAddress}
-              </span>
-
+              <RoomLocation room={room} variant="detail" />
               <span>
                 <Maximize2 size={19} />
                 {room.area} m²
@@ -355,6 +376,8 @@ export default function RoomDetailPage() {
               >
                 Bạn là chủ sở hữu của phòng trọ này
               </div>
+            ) : !['APPROVED', 'RESERVED', 'RENTED'].includes(room.status) ? (
+              <p>Tin chưa được công khai, chưa thể gửi yêu cầu thuê.</p>
             ) : isRented ? (
               <button
                 type="button"

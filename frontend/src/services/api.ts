@@ -1,19 +1,55 @@
 import type { ApiResponse, TokenRefreshResponse } from '../types/auth';
-import { parseApiResponse } from './apiResponse';
+import { ApiError, parseApiResponse } from './apiResponse';
 export { ApiError } from './apiResponse';
 
 const BASE_URL = import.meta.env.VITE_API_URL || '/api/v1';
 
-let isRefreshing = false;
-let refreshSubscribers: ((token: string) => void)[] = [];
+const REQUEST_TIMEOUT_MS = 30000;
+let refreshing: Promise<string | null> | null = null;
 
-function subscribeTokenRefresh(cb: (token: string) => void) {
-  refreshSubscribers.push(cb);
+function clearSession() {
+  localStorage.removeItem('accessToken');
+  localStorage.removeItem('refreshToken');
+  localStorage.removeItem('user');
+  window.dispatchEvent(new Event('auth:logout'));
 }
 
-function onRefreshed(token: string) {
-  refreshSubscribers.forEach((cb) => cb(token));
-  refreshSubscribers = [];
+function waitForRefresh(promise: Promise<string | null>, signal: AbortSignal) {
+  return new Promise<string | null>((resolve, reject) => {
+    const abort = () => reject(new DOMException('Yêu cầu đã bị hủy.', 'AbortError'));
+    if (signal.aborted) { abort(); return; }
+    signal.addEventListener('abort', abort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+  });
+}
+
+async function send<T>(
+  url: string,
+  options: RequestInit,
+  parse: (response: Response, signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController();
+  let timedOut = false;
+  const abort = () => controller.abort();
+  if (options.signal?.aborted) abort();
+  options.signal?.addEventListener('abort', abort, { once: true });
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, REQUEST_TIMEOUT_MS);
+  try {
+    let response: Response;
+    try { response = await fetch(url, { ...options, signal: controller.signal }); }
+    catch (error) {
+      if (controller.signal.aborted) throw error;
+      throw new ApiError('Không thể kết nối máy chủ. Vui lòng kiểm tra mạng và thử lại.', 0);
+    }
+    return await parse(response, controller.signal);
+  } catch (error) {
+    if (timedOut) throw new ApiError('Máy chủ phản hồi quá lâu. Vui lòng thử lại.', 408);
+    if (controller.signal.aborted) throw new DOMException('Yêu cầu đã bị hủy.', 'AbortError');
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    options.signal?.removeEventListener('abort', abort);
+  }
 }
 
 async function refreshAccessToken(): Promise<string | null> {
@@ -22,35 +58,29 @@ async function refreshAccessToken(): Promise<string | null> {
     return null;
   }
 
-  try {
-    const res = await fetch(`${BASE_URL}/auth/refresh-token`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ refreshToken }),
-    });
-
-    if (!res.ok) {
-      throw new Error('Refresh token expired');
+  return send(`${BASE_URL}/auth/refresh-token`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ refreshToken }),
+  }, async res => {
+    if ([400, 401, 403].includes(res.status)) {
+      if (localStorage.getItem('refreshToken') === refreshToken) clearSession();
+      throw new ApiError('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', 401);
     }
 
-    const json: ApiResponse<TokenRefreshResponse> = await res.json();
-    if (json.success && json.data.accessToken) {
+    const json = await parseApiResponse<TokenRefreshResponse>(res);
+    if (json.data?.accessToken && localStorage.getItem('refreshToken') === refreshToken) {
       localStorage.setItem('accessToken', json.data.accessToken);
       if (json.data.refreshToken) {
         localStorage.setItem('refreshToken', json.data.refreshToken);
       }
       return json.data.accessToken;
     }
-  } catch (error) {
-    console.error('Failed to refresh access token:', error);
-    localStorage.removeItem('accessToken');
-    localStorage.removeItem('refreshToken');
-    localStorage.removeItem('user');
-    window.dispatchEvent(new Event('auth:logout'));
-  }
-  return null;
+    if (localStorage.getItem('refreshToken') !== refreshToken) return null;
+    throw new ApiError('Máy chủ chưa thể gia hạn phiên đăng nhập. Vui lòng thử lại.', res.status);
+  });
 }
 
 export async function request<T>(
@@ -70,40 +100,21 @@ export async function request<T>(
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  let response = await fetch(url, {
-    ...options,
-    headers,
-  });
-
-  // Xử lý tự động Refresh Token khi gặp lỗi 401
-  if (response.status === 401 && !endpoint.includes('/auth/login') && !endpoint.includes('/auth/refresh-token')) {
-    if (!isRefreshing) {
-      isRefreshing = true;
-      const newToken = await refreshAccessToken();
-      isRefreshing = false;
-
-      if (newToken) {
-        onRefreshed(newToken);
-        headers.set('Authorization', `Bearer ${newToken}`);
-        return fetch(url, { ...options, headers }).then(parseResponse);
+  return send(url, { ...options, headers }, async (response, signal) => {
+    if (response.status === 401 && token && !endpoint.includes('/auth/')) {
+      const currentToken = localStorage.getItem('accessToken');
+      let newToken = currentToken !== token ? currentToken : null;
+      if (currentToken === token) {
+        refreshing ??= refreshAccessToken().finally(() => { refreshing = null; });
+        newToken = await waitForRefresh(refreshing, signal);
       }
-    } else {
-      // Đợi refresh token hoàn tất rồi retry
-      return new Promise((resolve, reject) => {
-        subscribeTokenRefresh(async (newToken: string) => {
-          try {
-            headers.set('Authorization', `Bearer ${newToken}`);
-            const retryRes = await fetch(url, { ...options, headers });
-            resolve(await parseResponse(retryRes));
-          } catch (error) {
-            reject(error);
-          }
-        });
-      });
+      if (newToken) {
+        headers.set('Authorization', `Bearer ${newToken}`);
+        return send(url, { ...options, headers, signal }, parseResponse);
+      }
     }
-  }
-
-  return parseResponse(response);
+    return parseResponse(response);
+  });
 }
 
 export async function requestBlob(endpoint: string): Promise<Blob> {
@@ -116,17 +127,17 @@ export async function requestBlob(endpoint: string): Promise<Blob> {
 
 export const api = {
   get: <T>(endpoint: string) => request<T>(endpoint, { method: 'GET' }),
-  post: <T>(endpoint: string, body?: any) =>
+  post: <T>(endpoint: string, body?: unknown) =>
     request<T>(endpoint, {
       method: 'POST',
       body: body instanceof FormData ? body : (body ? JSON.stringify(body) : undefined),
     }),
-  put: <T>(endpoint: string, body?: any) =>
+  put: <T>(endpoint: string, body?: unknown) =>
     request<T>(endpoint, {
       method: 'PUT',
       body: body instanceof FormData ? body : (body ? JSON.stringify(body) : undefined),
     }),
-  patch: <T>(endpoint: string, body?: any) =>
+  patch: <T>(endpoint: string, body?: unknown) =>
     request<T>(endpoint, {
       method: 'PATCH',
       body: body instanceof FormData ? body : (body ? JSON.stringify(body) : undefined),

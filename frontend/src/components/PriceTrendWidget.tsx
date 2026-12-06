@@ -9,14 +9,16 @@ interface PriceTrendWidgetProps {
 }
 
 export default function PriceTrendWidget({ district = 'Quận 7', roomType = 'phòng trọ' }: PriceTrendWidgetProps) {
+  return <PriceTrendContent key={JSON.stringify([district, roomType])} district={district} roomType={roomType} />;
+}
+
+function PriceTrendContent({ district = 'Quận 7', roomType = 'phòng trọ' }: PriceTrendWidgetProps) {
   const [data, setData] = useState<PricePredictionResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let isMounted = true;
-    setIsLoading(true);
-    setError(null);
 
     aiService.predictPrice(district, roomType)
       .then((res) => {
@@ -46,15 +48,19 @@ export default function PriceTrendWidget({ district = 'Quận 7', roomType = 'ph
       <div style={{ padding: '16px', borderRadius: '12px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#64748b', fontSize: '13px' }}>
           <Sparkles size={16} color="#3b82f6" />
-          <span>AI đang phân tích dữ liệu thị trường và tính toán xu hướng...</span>
+          <span>Đang tải dự báo giá tham khảo...</span>
         </div>
       </div>
     );
   }
 
   if (error || !data) {
-    return null;
+    return <p role="status" style={{ color: '#64748b', fontSize: '13px', marginTop: '16px' }}>
+      {error || 'Chưa có dữ liệu dự báo cho khu vực này.'}
+    </p>;
   }
+
+  const monthLabel = (value?: string) => value ? value.split('-').reverse().join('/') : 'chưa xác định';
 
   const renderTrendBadge = () => {
     switch (data.trend) {
@@ -97,36 +103,42 @@ export default function PriceTrendWidget({ district = 'Quận 7', roomType = 'ph
           </div>
           <div>
             <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#1e293b' }}>
-              Dự báo giá thuê AI • {data.district}
+              Giá thuê tham khảo • {data.district}
             </h4>
-            <div style={{ fontSize: '12px', color: '#64748b' }}>Phân khúc {data.room_type} tháng tới</div>
+            <div style={{ fontSize: '12px', color: '#64748b' }}>{data.room_type} • Dự báo tháng {monthLabel(data.forecast_month)}</div>
           </div>
         </div>
         {renderTrendBadge()}
       </div>
 
+      <p style={{ fontSize: '12px', color: '#92400e', background: '#fffbeb', padding: '10px', borderRadius: '8px' }}>
+        {data.data_source === 'synthetic'
+          ? 'Dự báo thử nghiệm từ dữ liệu mô phỏng, không phản ánh giá thị trường thực tế hiện tại.'
+          : 'Dự báo theo dữ liệu của mô hình để tham khảo; giá thuê thực tế cần xác nhận với chủ phòng.'}
+      </p>
+
       {/* Grid thống kê giá */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '16px' }}>
         <div style={{ background: '#ffffff', padding: '12px', borderRadius: '10px', border: '1px solid #f1f5f9' }}>
-          <div style={{ fontSize: '12px', color: '#64748b' }}>Giá trung bình hiện tại</div>
+          <div style={{ fontSize: '12px', color: '#64748b' }}>Giá trung bình mẫu tháng {monthLabel(data.observed_month)}</div>
           <div style={{ fontSize: '17px', fontWeight: 700, color: '#1e293b', marginTop: '2px' }}>
             {data.current_avg_price.toLocaleString('vi-VN')} đ/tháng
           </div>
         </div>
 
         <div style={{ background: '#ffffff', padding: '12px', borderRadius: '10px', border: '1px solid #f1f5f9' }}>
-          <div style={{ fontSize: '12px', color: '#64748b' }}>Dự báo tháng kế tiếp</div>
+          <div style={{ fontSize: '12px', color: '#64748b' }}>Dự báo tháng {monthLabel(data.forecast_month)}</div>
           <div style={{ fontSize: '17px', fontWeight: 700, color: '#2563eb', marginTop: '2px' }}>
             {data.predicted_next_month.toLocaleString('vi-VN')} đ/tháng
           </div>
         </div>
       </div>
 
-      {/* Khoảng tin cậy 95% */}
+      {/* Khoảng tham khảo; độ phủ thực nghiệm được lưu trong báo cáo đánh giá */}
       {data.confidence_interval && data.confidence_interval.length === 2 && (
         <div style={{ marginBottom: '14px', background: '#f1f5f9', padding: '10px 14px', borderRadius: '10px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: '#475569', fontWeight: 500 }}>
-            <span>Khoảng giá dự báo (độ tin cậy 95%):</span>
+            <span>Khoảng giá tham khảo:</span>
             <span style={{ fontWeight: 700, color: '#1e293b' }}>
               {data.confidence_interval[0].toLocaleString('vi-VN')} đ - {data.confidence_interval[1].toLocaleString('vi-VN')} đ
             </span>
@@ -138,7 +150,7 @@ export default function PriceTrendWidget({ district = 'Quận 7', roomType = 'ph
       {data.factors && data.factors.length > 0 && (
         <div>
           <div style={{ fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <Info size={13} color="#64748b" /> Nhận định thị trường:
+            <Info size={13} color="#64748b" /> Cơ sở dự báo:
           </div>
           <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '12px', color: '#64748b', lineHeight: '1.6' }}>
             {data.factors.map((f, i) => (

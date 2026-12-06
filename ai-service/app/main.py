@@ -153,7 +153,3 @@ app.include_router(recommendation_router, prefix=settings.API_V1_STR)
 app.include_router(nlp_router, prefix=settings.API_V1_STR)
 app.include_router(chatbot_router, prefix=settings.API_V1_STR)
 app.include_router(price_prediction_router, prefix=settings.API_V1_STR)
-
-
-
-
