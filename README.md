@@ -8,6 +8,7 @@
 
 - **`backend/`**: Spring Boot 3.3.3 + PostgreSQL 15 + Spring Security + JWT + Flyway.
 - **`frontend/`**: React 19 + TypeScript + Vite.
+- **`mobile-app/`**: React Native + Expo Router (Android/iOS), dùng chung REST API của backend.
 
 ---
 
@@ -61,3 +62,20 @@ npm run dev
 | **Quản trị viên (Admin)** | `admin@phongtro.vn` | `Admin@123` | Toàn quyền duyệt tin, xem thống kê |
 | **Chủ nhà (Landlord)** | Tự đăng ký qua `/register` (chọn vai trò "Chủ nhà") | Mật khẩu tự đặt | Đăng tin, sửa/xóa tin của mình |
 | **Người thuê (Tenant)** | Tự đăng ký qua `/register` (chọn vai trò "Người thuê") | Mật khẩu tự đặt | Tìm kiếm, xem chi tiết phòng trọ |
+
+---
+
+## 5. Ứng Dụng Mobile Android/iOS
+
+Ứng dụng được đặt trong `mobile-app/`, viết bằng React Native + Expo. Các luồng hiện có gồm đăng nhập/đăng ký, duyệt và tìm phòng bằng AI, xem chi tiết, lưu yêu thích, nhắn tin, gửi yêu cầu thuê, theo dõi hợp đồng và đăng tin dành cho chủ nhà.
+
+### Chạy bằng Expo Go
+
+1. Khởi động PostgreSQL và backend theo các bước ở trên.
+2. Tạo `mobile-app/.env` từ `mobile-app/.env.example` và đặt `EXPO_PUBLIC_API_URL` trỏ tới backend.
+3. Chạy `npm install` và `npx expo start` trong `mobile-app/`.
+4. Mở QR bằng Expo Go, hoặc nhấn `a` để mở Android emulator.
+
+Địa chỉ mặc định dành cho Android emulator là `http://10.0.2.2:8080/api/v1`. Với iOS simulator dùng `http://localhost:8080/api/v1`. Khi dùng điện thoại thật, thay `localhost` hoặc `10.0.2.2` bằng địa chỉ IPv4 của máy chạy backend trên cùng mạng Wi-Fi.
+
+JWT được lưu bằng Expo SecureStore trên Android/iOS và tự làm mới bằng refresh token. Tin đăng mới dùng ảnh qua URL; tải ảnh trực tiếp từ thư viện điện thoại chưa được nối với backend.

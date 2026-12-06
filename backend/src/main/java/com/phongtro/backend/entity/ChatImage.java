@@ -10,6 +10,8 @@ public class ChatImage {
     private UUID messageId;
     @Column(name = "content_type", nullable = false)
     private String contentType;
-    @Column(nullable = false, columnDefinition = "bytea")
+    @Column(name = "cloudinary_public_id", length = 512)
+    private String cloudinaryPublicId;
+    @Column(columnDefinition = "bytea")
     private byte[] data;
 }

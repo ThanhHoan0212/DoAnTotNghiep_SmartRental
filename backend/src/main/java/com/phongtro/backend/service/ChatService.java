@@ -6,6 +6,7 @@ import com.phongtro.backend.exception.*;
 import com.phongtro.backend.repository.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
@@ -18,6 +19,8 @@ public class ChatService {
     private final RoomRepository rooms;
     private final UserRepository users;
     private final ChatImageRepository images;
+    @Autowired
+    private CloudinaryChatImageStorage cloudinaryImages;
 
     private ChatMessage editableMessage(UUID id, UUID messageId, User user) {
         participant(id, user);
@@ -32,7 +35,12 @@ public class ChatService {
         ChatMessage m = editableMessage(id, messageId, sender);
         if (!m.getSender().getId().equals(sender.getId())) throw new AppException(ErrorCode.UNAUTHORIZED);
         if (!m.isRecalled()) {
-            if (m.isHasImage() || m.isHasVideo()) images.deleteById(messageId);
+            if (m.isHasImage() || m.isHasVideo()) {
+                images.findById(messageId).ifPresent(image -> {
+                    if (image.getCloudinaryPublicId() != null) cloudinaryImages.delete(image.getCloudinaryPublicId());
+                });
+                images.deleteById(messageId);
+            }
             m.setRecalled(true); m.setContent("Tin nhắn đã được thu hồi");
             m.setHasImage(false); m.setHasVideo(false); m.getReactions().clear();
             messages.saveAndFlush(m);
@@ -152,7 +160,12 @@ public class ChatService {
         c.setUpdatedAt(m.getSentAt()); conversations.save(c);
         messages.saveAndFlush(m);
         ChatImage image = new ChatImage();
-        image.setMessageId(m.getId()); image.setContentType(contentType); image.setData(data);
+        image.setMessageId(m.getId()); image.setContentType(contentType);
+        if (cloudinaryImages == null) {
+            image.setData(data);
+        } else {
+            image.setCloudinaryPublicId(cloudinaryImages.upload(m.getId(), data));
+        }
         images.save(image);
         return messageView(m);
     }
@@ -163,7 +176,10 @@ public class ChatService {
         if (!m.getConversation().getId().equals(conversationId)) throw new AppException(ErrorCode.UNAUTHORIZED);
         if (m.isRecalled()) throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
         ChatImage image = images.findById(messageId).orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
-        return new ImageData(image.getContentType(), image.getData());
+        byte[] data = image.getCloudinaryPublicId() == null
+                ? image.getData()
+                : cloudinaryImages.download(image.getCloudinaryPublicId(), image.getContentType());
+        return new ImageData(image.getContentType(), data);
     }
 
     public ImagePage sharedImages(UUID id, int page, String email) {
