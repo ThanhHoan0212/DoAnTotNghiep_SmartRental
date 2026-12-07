@@ -17,12 +17,23 @@ export default function ProfilePage() {
   const [profileMsg, setProfileMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
 
-  // Password Form state
+  // Password Form state (2 bước với OTP Gmail)
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordStep, setPasswordStep] = useState<1 | 2>(1);
+  const [passwordOtp, setPasswordOtp] = useState('');
+  const [passwordOtpCooldown, setPasswordOtpCooldown] = useState(0);
   const [passwordMsg, setPasswordMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [isSavingPassword, setIsSavingPassword] = useState(false);
+
+  useEffect(() => {
+    if (passwordOtpCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setPasswordOtpCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [passwordOtpCooldown]);
 
   useEffect(() => {
     if (user) {
@@ -57,7 +68,7 @@ export default function ProfilePage() {
     }
   };
 
-  const handleChangePassword = async (e: React.FormEvent) => {
+  const handleRequestChangePasswordOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordMsg(null);
 
@@ -78,11 +89,55 @@ export default function ProfilePage() {
 
     setIsSavingPassword(true);
     try {
-      await userService.changePassword({ oldPassword, newPassword });
+      await userService.sendChangePasswordOtp({ oldPassword });
+      setPasswordStep(2);
+      setPasswordOtpCooldown(30);
+      setPasswordMsg({
+        type: 'success',
+        text: `Mã OTP 6 chữ số đã được gửi về Gmail ${user?.email}. Vui lòng nhập mã OTP để xác nhận đổi mật khẩu.`,
+      });
+    } catch (err: any) {
+      const text = err instanceof ApiError ? err.message : err?.message || 'Không thể gửi mã OTP đổi mật khẩu';
+      setPasswordMsg({ type: 'error', text });
+    } finally {
+      setIsSavingPassword(false);
+    }
+  };
+
+  const handleResendChangePasswordOtp = async () => {
+    if (passwordOtpCooldown > 0 || isSavingPassword) return;
+    setPasswordMsg(null);
+    setIsSavingPassword(true);
+    try {
+      await userService.sendChangePasswordOtp({ oldPassword });
+      setPasswordOtpCooldown(30);
+      setPasswordMsg({ type: 'success', text: `Đã gửi lại mã OTP mới về Gmail ${user?.email}.` });
+    } catch (err: any) {
+      const text = err instanceof ApiError ? err.message : err?.message || 'Không thể gửi lại mã OTP';
+      setPasswordMsg({ type: 'error', text });
+    } finally {
+      setIsSavingPassword(false);
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordMsg(null);
+
+    if (!/^\d{6}$/.test(passwordOtp.trim())) {
+      setPasswordMsg({ type: 'error', text: 'Mã OTP phải gồm đúng 6 chữ số' });
+      return;
+    }
+
+    setIsSavingPassword(true);
+    try {
+      await userService.changePassword({ oldPassword, newPassword, otpCode: passwordOtp.trim() });
       setPasswordMsg({ type: 'success', text: 'Đổi mật khẩu thành công! Vui lòng ghi nhớ mật khẩu mới.' });
       setOldPassword('');
       setNewPassword('');
       setConfirmPassword('');
+      setPasswordOtp('');
+      setPasswordStep(1);
     } catch (err: any) {
       const text = err instanceof ApiError ? err.message : err?.message || 'Không thể đổi mật khẩu';
       setPasswordMsg({ type: 'error', text });
@@ -433,73 +488,139 @@ export default function ProfilePage() {
               </div>
             )}
 
-            <form onSubmit={handleChangePassword}>
-              <div style={{ marginBottom: '18px' }}>
-                <label style={{ display: 'block', fontWeight: 600, marginBottom: '6px', fontSize: '14px' }}>
-                  Mật khẩu hiện tại *
-                </label>
-                <input
-                  type="password"
-                  value={oldPassword}
-                  onChange={(e) => setOldPassword(e.target.value)}
-                  placeholder="Nhập mật khẩu hiện tại"
-                  required
-                  style={{
-                    width: '100%',
-                    padding: '12px',
-                    borderRadius: '8px',
-                    border: '1px solid #d5dfd3'
-                  }}
-                />
-              </div>
+            {passwordStep === 1 ? (
+              <form onSubmit={handleRequestChangePasswordOtp}>
+                <div style={{ marginBottom: '18px' }}>
+                  <label style={{ display: 'block', fontWeight: 600, marginBottom: '6px', fontSize: '14px' }}>
+                    Mật khẩu hiện tại *
+                  </label>
+                  <input
+                    type="password"
+                    value={oldPassword}
+                    onChange={(e) => setOldPassword(e.target.value)}
+                    placeholder="Nhập mật khẩu hiện tại"
+                    required
+                    disabled={isSavingPassword}
+                    style={{
+                      width: '100%',
+                      padding: '12px',
+                      borderRadius: '8px',
+                      border: '1px solid #d5dfd3'
+                    }}
+                  />
+                </div>
 
-              <div style={{ marginBottom: '18px' }}>
-                <label style={{ display: 'block', fontWeight: 600, marginBottom: '6px', fontSize: '14px' }}>
-                  Mật khẩu mới *
-                </label>
-                <input
-                  type="password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Tối thiểu 6 ký tự"
-                  required
-                  style={{
-                    width: '100%',
-                    padding: '12px',
-                    borderRadius: '8px',
-                    border: '1px solid #d5dfd3'
-                  }}
-                />
-              </div>
+                <div style={{ marginBottom: '18px' }}>
+                  <label style={{ display: 'block', fontWeight: 600, marginBottom: '6px', fontSize: '14px' }}>
+                    Mật khẩu mới *
+                  </label>
+                  <input
+                    type="password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Tối thiểu 6 ký tự"
+                    required
+                    disabled={isSavingPassword}
+                    style={{
+                      width: '100%',
+                      padding: '12px',
+                      borderRadius: '8px',
+                      border: '1px solid #d5dfd3'
+                    }}
+                  />
+                </div>
 
-              <div style={{ marginBottom: '24px' }}>
-                <label style={{ display: 'block', fontWeight: 600, marginBottom: '6px', fontSize: '14px' }}>
-                  Xác nhận mật khẩu mới *
-                </label>
-                <input
-                  type="password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Nhập lại mật khẩu mới"
-                  required
-                  style={{
-                    width: '100%',
-                    padding: '12px',
-                    borderRadius: '8px',
-                    border: '1px solid #d5dfd3'
-                  }}
-                />
-              </div>
+                <div style={{ marginBottom: '24px' }}>
+                  <label style={{ display: 'block', fontWeight: 600, marginBottom: '6px', fontSize: '14px' }}>
+                    Xác nhận mật khẩu mới *
+                  </label>
+                  <input
+                    type="password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Nhập lại mật khẩu mới"
+                    required
+                    disabled={isSavingPassword}
+                    style={{
+                      width: '100%',
+                      padding: '12px',
+                      borderRadius: '8px',
+                      border: '1px solid #d5dfd3'
+                    }}
+                  />
+                </div>
 
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={isSavingPassword}
-                style={{ minWidth: '160px' }}
-              >
-                {isSavingPassword ? 'Đang đổi mật khẩu...' : 'Cập nhật mật khẩu'}
-              </button>
-            </form>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={isSavingPassword}
+                  style={{ minWidth: '200px' }}
+                >
+                  {isSavingPassword ? 'Đang gửi mã OTP...' : 'Tiếp tục (Gửi mã OTP về Gmail)'}
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleChangePassword}>
+                <div style={{ marginBottom: '20px' }}>
+                  <label style={{ display: 'block', fontWeight: 600, marginBottom: '6px', fontSize: '14px' }}>
+                    Mã OTP (6 chữ số đã gửi về {user?.email}) *
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={passwordOtp}
+                    onChange={(e) => setPasswordOtp(e.target.value.replace(/\D/g, ''))}
+                    placeholder="Nhập 6 chữ số OTP"
+                    required
+                    autoFocus
+                    disabled={isSavingPassword}
+                    style={{
+                      width: '100%',
+                      padding: '12px',
+                      borderRadius: '8px',
+                      border: '1px solid #d5dfd3',
+                      letterSpacing: '6px',
+                      fontWeight: 700,
+                      fontSize: '18px',
+                      textAlign: 'center',
+                    }}
+                  />
+                </div>
+
+                <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={isSavingPassword}
+                    style={{ minWidth: '180px' }}
+                  >
+                    {isSavingPassword ? 'Đang đổi mật khẩu...' : 'Xác nhận đổi mật khẩu'}
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    disabled={passwordOtpCooldown > 0 || isSavingPassword}
+                    onClick={handleResendChangePasswordOtp}
+                  >
+                    {passwordOtpCooldown > 0 ? `Gửi lại OTP (${passwordOtpCooldown}s)` : 'Gửi lại mã OTP'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPasswordStep(1);
+                      setPasswordOtp('');
+                      setPasswordMsg(null);
+                    }}
+                    style={{ background: 'none', border: 'none', color: '#475569', cursor: 'pointer', fontSize: '14px' }}
+                  >
+                    ← Quay lại
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         )}
       </div>

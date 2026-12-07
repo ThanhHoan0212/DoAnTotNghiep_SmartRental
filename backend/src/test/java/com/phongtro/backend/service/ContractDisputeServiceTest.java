@@ -48,6 +48,12 @@ class ContractDisputeServiceTest {
     @Mock
     private UserRepository userRepository;
 
+    @Mock
+    private com.phongtro.backend.repository.SupportComplaintRepository supportComplaintRepository;
+
+    @Mock
+    private com.phongtro.backend.service.ContractActivityLogService activityLogService;
+
     @InjectMocks
     private ContractDisputeServiceImpl disputeService;
 

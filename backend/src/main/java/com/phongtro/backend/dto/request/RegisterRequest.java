@@ -39,4 +39,9 @@ public class RegisterRequest {
 
     @Schema(description = "Vai trò người dùng (TENANT hoặc LANDLORD)", example = "TENANT", defaultValue = "TENANT")
     private Role role;
+
+    @NotBlank(message = "Mã OTP xác thực email không được để trống")
+    @Pattern(regexp = "^\\d{6}$", message = "Mã OTP phải gồm đúng 6 chữ số")
+    @Schema(description = "Mã OTP 6 chữ số nhận qua Gmail", example = "123456")
+    private String otpCode;
 }

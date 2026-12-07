@@ -36,6 +36,8 @@ public class ContractDisputeServiceImpl implements ContractDisputeService {
     private final ContractDisputeAttachmentRepository attachmentRepository;
     private final ContractRepository contractRepository;
     private final UserRepository userRepository;
+    private final com.phongtro.backend.repository.SupportComplaintRepository supportComplaintRepository;
+    private final com.phongtro.backend.service.ContractActivityLogService activityLogService;
 
     @Override
     @Transactional
@@ -368,7 +370,53 @@ public class ContractDisputeServiceImpl implements ContractDisputeService {
                 .build();
         messageRepository.save(msg);
 
-        log.info("Hồ sơ tranh chấp {} được yêu cầu hòa giải bởi {}", dispute.getDisputeCode(), user.getEmail());
+        // Chuyển tiếp yêu cầu sang khu vực Quản trị xử lý khiếu nại (support_complaints)
+        try {
+            SupportComplaint complaint = new SupportComplaint();
+            complaint.setReporter(user);
+            complaint.setContract(dispute.getContract());
+            complaint.setRoom(dispute.getContract().getRoom());
+            complaint.setCategory(SupportComplaint.Category.OTHER);
+            complaint.setSubject("[BQT HÒA GIẢI] " + dispute.getDisputeCode() + ": " + dispute.getTitle());
+            complaint.setDescription(String.format(
+                    "Yêu cầu Ban Quản Trị SmartRental tiếp nhận chủ trì hòa giải tranh chấp hợp đồng %s.\n" +
+                    "- Mã hồ sơ tranh chấp: %s\n" +
+                    "- Loại tranh chấp: %s\n" +
+                    "- Số tiền tranh chấp: %,.0f VNĐ\n" +
+                    "- Người yêu cầu: %s (%s)\n" +
+                    "- Căn cứ/Lý do hòa giải: %s",
+                    dispute.getContract().getContractCode() != null ? dispute.getContract().getContractCode() : dispute.getContract().getId().toString(),
+                    dispute.getDisputeCode() != null ? dispute.getDisputeCode() : dispute.getId().toString(),
+                    dispute.getDisputeType() != null ? dispute.getDisputeType().getDisplayName() : "Tranh chấp hợp đồng",
+                    dispute.getClaimAmount() != null ? dispute.getClaimAmount() : 0.0,
+                    user.getFullName(),
+                    user.getRole().name(),
+                    (reason != null && !reason.isBlank()) ? reason.trim() : "Hai bên không đạt được thỏa thuận tự thương lượng."
+            ));
+            complaint.setStatus(SupportComplaint.Status.OPEN);
+            supportComplaintRepository.save(complaint);
+        } catch (Exception e) {
+            log.warn("Không thể tạo bản ghi support_complaint tự động: {}", e.getMessage());
+        }
+
+        // Ghi nhận nhật ký kiểm toán hợp đồng (Contract Activity Log)
+        try {
+            activityLogService.logActivity(
+                    dispute.getContract(),
+                    user,
+                    "DISPUTE_MEDIATION_REQUESTED",
+                    "Yêu cầu BQT hỗ trợ hòa giải tranh chấp",
+                    String.format("Người dùng %s đã gửi yêu cầu Ban Quản Trị hòa giải hồ sơ %s (%s). Căn cứ: %s",
+                            user.getFullName(), dispute.getDisputeCode(), dispute.getTitle(),
+                            (reason != null && !reason.isBlank()) ? reason.trim() : "Không đạt thỏa thuận tự thương lượng"),
+                    String.format("{\"disputeId\":\"%s\",\"disputeCode\":\"%s\",\"claimAmount\":%s}",
+                            dispute.getId(), dispute.getDisputeCode(), dispute.getClaimAmount())
+            );
+        } catch (Exception e) {
+            log.warn("Không thể ghi audit log: {}", e.getMessage());
+        }
+
+        log.info("Hồ sơ tranh chấp {} được yêu cầu hòa giải bởi {} và đã chuyển đến Quản trị xử lý khiếu nại", dispute.getDisputeCode(), user.getEmail());
         return getDisputeDetail(contractId, disputeId, email);
     }
 
@@ -399,6 +447,22 @@ public class ContractDisputeServiceImpl implements ContractDisputeService {
                     .createdAt(Instant.now())
                     .build();
             messageRepository.save(msg);
+
+            // Đồng bộ sang danh sách xử lý khiếu nại của Admin
+            updateLinkedSupportComplaint(dispute, SupportComplaint.Status.IN_PROGRESS, admin, request.noteOrMinutes());
+
+            try {
+                activityLogService.logActivity(
+                        dispute.getContract(),
+                        admin,
+                        "DISPUTE_IN_MEDIATION",
+                        "BQT tiếp nhận chủ trì hòa giải tranh chấp",
+                        String.format("Quản trị viên %s đã tiếp nhận chủ trì hòa giải hồ sơ %s.",
+                                admin.getFullName(), dispute.getDisputeCode()),
+                        String.format("{\"disputeId\":\"%s\",\"disputeCode\":\"%s\"}", dispute.getId(), dispute.getDisputeCode())
+                );
+            } catch (Exception ignored) {}
+
         } else if (request.status() == DisputeStatus.RESOLVED) {
             // Hòa giải hoặc thỏa thuận thành công
             dispute.setResolutionType(request.resolutionType() != null ? request.resolutionType() : DisputeResolutionType.MEDIATED_SUCCESS);
@@ -420,6 +484,24 @@ public class ContractDisputeServiceImpl implements ContractDisputeService {
                     .createdAt(Instant.now())
                     .build();
             messageRepository.save(msg);
+
+            // Đồng bộ sang danh sách xử lý khiếu nại của Admin
+            updateLinkedSupportComplaint(dispute, SupportComplaint.Status.RESOLVED, admin,
+                    "Hòa giải thành công: " + request.noteOrMinutes() + (request.settlementAgreement() != null ? ". Thỏa thuận: " + request.settlementAgreement() : ""));
+
+            try {
+                activityLogService.logActivity(
+                        dispute.getContract(),
+                        admin,
+                        "DISPUTE_RESOLVED",
+                        "Hòa giải tranh chấp thành công",
+                        String.format("BQT đã chủ trì hòa giải thành công hồ sơ %s. Số tiền thỏa thuận: %,.0f VNĐ.",
+                                dispute.getDisputeCode(), request.settlementAmount() != null ? request.settlementAmount() : 0.0),
+                        String.format("{\"disputeId\":\"%s\",\"disputeCode\":\"%s\",\"settlementAmount\":%s}",
+                                dispute.getId(), dispute.getDisputeCode(), request.settlementAmount())
+                );
+            } catch (Exception ignored) {}
+
         } else if (request.status() == DisputeStatus.UNRESOLVED) {
             // Hòa giải không thành - Lập biên bản không thành chuyển Tòa án
             dispute.setResolutionType(DisputeResolutionType.ESCALATED_TO_COURT);
@@ -436,11 +518,46 @@ public class ContractDisputeServiceImpl implements ContractDisputeService {
                     .createdAt(Instant.now())
                     .build();
             messageRepository.save(msg);
+
+            // Đồng bộ sang danh sách xử lý khiếu nại của Admin
+            updateLinkedSupportComplaint(dispute, SupportComplaint.Status.REJECTED, admin,
+                    "Hòa giải không thành: " + request.noteOrMinutes());
+
+            try {
+                activityLogService.logActivity(
+                        dispute.getContract(),
+                        admin,
+                        "DISPUTE_UNRESOLVED",
+                        "Hòa giải tranh chấp không thành",
+                        String.format("BQT đã lập biên bản hòa giải không thành hồ sơ %s. Chuyển Tòa án giải quyết.",
+                                dispute.getDisputeCode()),
+                        String.format("{\"disputeId\":\"%s\",\"disputeCode\":\"%s\"}", dispute.getId(), dispute.getDisputeCode())
+                );
+            } catch (Exception ignored) {}
         }
 
         disputeRepository.save(dispute);
         log.info("Quản trị viên {} đã cập nhật kết quả hòa giải hồ sơ tranh chấp {}", admin.getEmail(), dispute.getDisputeCode());
         return getDisputeDetail(contractId, disputeId, email);
+    }
+
+    private void updateLinkedSupportComplaint(ContractDispute dispute, SupportComplaint.Status status, User admin, String response) {
+        try {
+            List<SupportComplaint> list = supportComplaintRepository.findAll((root, query, cb) ->
+                    cb.and(
+                            cb.equal(root.get("contract").get("id"), dispute.getContract().getId()),
+                            cb.like(root.get("subject"), "%" + dispute.getDisputeCode() + "%")
+                    )
+            );
+            for (SupportComplaint sc : list) {
+                sc.setStatus(status);
+                sc.setHandledBy(admin);
+                if (response != null) sc.setResponse(response.trim());
+                supportComplaintRepository.save(sc);
+            }
+        } catch (Exception e) {
+            log.warn("Không thể đồng bộ trạng thái sang support_complaints: {}", e.getMessage());
+        }
     }
 
     @Override

@@ -5,9 +5,12 @@ import com.phongtro.backend.dto.request.LoginRequest;
 import com.phongtro.backend.dto.request.RefreshTokenRequest;
 import com.phongtro.backend.dto.request.RegisterRequest;
 import com.phongtro.backend.dto.request.ResetPasswordRequest;
+import com.phongtro.backend.dto.request.SendLoginOtpRequest;
+import com.phongtro.backend.dto.request.SendRegisterOtpRequest;
 import com.phongtro.backend.dto.response.AuthResponse;
 import com.phongtro.backend.dto.response.TokenRefreshResponse;
 import com.phongtro.backend.dto.response.UserResponse;
+import com.phongtro.backend.entity.OtpPurpose;
 import com.phongtro.backend.entity.RefreshToken;
 import com.phongtro.backend.entity.User;
 import com.phongtro.backend.entity.UserStatus;
@@ -16,6 +19,7 @@ import com.phongtro.backend.exception.ErrorCode;
 import com.phongtro.backend.mapper.UserMapper;
 import com.phongtro.backend.repository.UserRepository;
 import com.phongtro.backend.security.JwtTokenProvider;
+import com.phongtro.backend.service.AuthOtpService;
 import com.phongtro.backend.service.AuthService;
 import com.phongtro.backend.service.EmailService;
 import com.phongtro.backend.service.RefreshTokenService;
@@ -24,14 +28,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 @Slf4j
 @Service
@@ -45,9 +44,25 @@ public class AuthServiceImpl implements AuthService {
     private final RefreshTokenService refreshTokenService;
     private final AuthenticationManager authenticationManager;
     private final EmailService emailService;
+    private final AuthOtpService authOtpService;
 
-    // Lưu trữ tạm thời mã OTP reset password trong bộ nhớ cho đồ án (token -> email)
-    private final Map<String, String> resetPasswordTokens = new ConcurrentHashMap<>();
+    @Override
+    @Transactional
+    public void sendRegisterOtp(SendRegisterOtpRequest request) {
+        String normalizedEmail = request.getEmail().trim().toLowerCase();
+
+        if (userRepository.existsByEmail(normalizedEmail)) {
+            throw new AppException(ErrorCode.USER_ALREADY_EXISTS);
+        }
+
+        if (request.getPhone() != null && !request.getPhone().isBlank()) {
+            if (userRepository.existsByPhone(request.getPhone().trim())) {
+                throw new AppException(ErrorCode.PHONE_ALREADY_EXISTS);
+            }
+        }
+
+        authOtpService.sendOtp(normalizedEmail, OtpPurpose.REGISTER);
+    }
 
     @Override
     @Transactional
@@ -66,15 +81,18 @@ public class AuthServiceImpl implements AuthService {
             }
         }
 
-        // 3. Mã hóa mật khẩu và lưu Entity
+        // 3. Bắt buộc xác thực mã OTP đã gửi về Gmail
+        authOtpService.verifyAndConsumeOtp(normalizedEmail, OtpPurpose.REGISTER, request.getOtpCode());
+
+        // 4. Mã hóa mật khẩu và lưu Entity
         String encodedPassword = passwordEncoder.encode(request.getPassword());
         User user = userMapper.toEntity(request, encodedPassword);
         User savedUser = userRepository.save(user);
 
-        // 4. Gửi email chào mừng (mock)
+        // 5. Gửi email chào mừng
         emailService.sendWelcomeEmail(savedUser.getEmail(), savedUser.getFullName());
 
-        // 5. Sinh cặp JWT Access Token và Refresh Token
+        // 6. Sinh cặp JWT Access Token và Refresh Token
         String accessToken = jwtTokenProvider.generateAccessToken(
                 savedUser.getId(), savedUser.getEmail(), savedUser.getRole().name()
         );
@@ -82,7 +100,7 @@ public class AuthServiceImpl implements AuthService {
 
         UserResponse userResponse = userMapper.toUserResponse(savedUser);
 
-        log.info("User registered successfully with email: [{}]", normalizedEmail);
+        log.info("User registered successfully with OTP verified email: [{}]", normalizedEmail);
 
         return AuthResponse.builder()
                 .accessToken(accessToken)
@@ -95,12 +113,41 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     @Transactional
+    public void sendLoginOtp(SendLoginOtpRequest request) {
+        String normalizedEmail = request.getEmail().trim().toLowerCase();
+
+        // 1. Xác thực email & mật khẩu trước khi gửi OTP
+        try {
+            authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(normalizedEmail, request.getPassword())
+            );
+        } catch (BadCredentialsException e) {
+            throw new AppException(ErrorCode.BAD_CREDENTIALS);
+        }
+
+        // 2. Kiểm tra trạng thái tài khoản
+        User user = userRepository.findByEmail(normalizedEmail)
+                .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
+
+        if (user.getStatus() == UserStatus.BANNED) {
+            throw new AppException(ErrorCode.USER_BANNED);
+        }
+        if (user.getStatus() == UserStatus.INACTIVE) {
+            throw new AppException(ErrorCode.USER_INACTIVE);
+        }
+
+        // 3. Gửi mã OTP đăng nhập về Gmail
+        authOtpService.sendOtp(normalizedEmail, OtpPurpose.LOGIN);
+    }
+
+    @Override
+    @Transactional
     public AuthResponse login(LoginRequest request) {
         String normalizedEmail = request.getEmail().trim().toLowerCase();
 
         // 1. Xác thực bằng AuthenticationManager
         try {
-            Authentication authentication = authenticationManager.authenticate(
+            authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(normalizedEmail, request.getPassword())
             );
         } catch (BadCredentialsException e) {
@@ -119,7 +166,10 @@ public class AuthServiceImpl implements AuthService {
             throw new AppException(ErrorCode.USER_INACTIVE);
         }
 
-        // 4. Sinh JWT Access Token & Refresh Token
+        // 4. Bắt buộc xác thực mã OTP đã gửi về Gmail
+        authOtpService.verifyAndConsumeOtp(normalizedEmail, OtpPurpose.LOGIN, request.getOtpCode());
+
+        // 5. Sinh JWT Access Token & Refresh Token
         String accessToken = jwtTokenProvider.generateAccessToken(
                 user.getId(), user.getEmail(), user.getRole().name()
         );
@@ -127,7 +177,7 @@ public class AuthServiceImpl implements AuthService {
 
         UserResponse userResponse = userMapper.toUserResponse(user);
 
-        log.info("User logged in successfully: [{}]", normalizedEmail);
+        log.info("User logged in successfully with OTP: [{}]", normalizedEmail);
 
         return AuthResponse.builder()
                 .accessToken(accessToken)
@@ -180,39 +230,33 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
+    @Transactional
     public void forgotPassword(ForgotPasswordRequest request) {
         String normalizedEmail = request.getEmail().trim().toLowerCase();
 
-        // Kiểm tra xem email có tồn tại không
-        userRepository.findByEmail(normalizedEmail).ifPresent(user -> {
-            // Tạo mã OTP 6 chữ số ngẫu nhiên
-            String otpCode = String.format("%06d", (int) (Math.random() * 1000000));
-            resetPasswordTokens.put(otpCode, normalizedEmail);
-            emailService.sendPasswordResetEmail(normalizedEmail, otpCode);
-            log.info("Generated password reset OTP for email: [{}]", normalizedEmail);
-        });
+        User user = userRepository.findByEmail(normalizedEmail)
+                .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND, "Không tìm thấy tài khoản nào ứng với email này"));
+
+        if (user.getStatus() == UserStatus.BANNED) {
+            throw new AppException(ErrorCode.USER_BANNED);
+        }
+
+        authOtpService.sendOtp(normalizedEmail, OtpPurpose.FORGOT_PASSWORD);
+        log.info("Sent password reset OTP to email: [{}]", normalizedEmail);
     }
 
     @Override
     @Transactional
     public void resetPassword(ResetPasswordRequest request) {
-        String email = resetPasswordTokens.get(request.getToken());
+        String normalizedEmail = request.getEmail().trim().toLowerCase();
 
-        if (email == null) {
-            throw new AppException(ErrorCode.PASSWORD_RESET_TOKEN_INVALID);
-        }
+        User user = userRepository.findByEmail(normalizedEmail)
+                .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND, "Không tìm thấy tài khoản nào ứng với email này"));
 
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
+        authOtpService.verifyAndConsumeOtp(normalizedEmail, OtpPurpose.FORGOT_PASSWORD, request.getToken());
 
         user.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
         userRepository.save(user);
-
-        // Hủy token sau khi đã sử dụng
-        resetPasswordTokens.remove(request.getToken());
-        // Thu hồi toàn bộ refresh token cũ để buộc đăng nhập lại
-        refreshTokenService.revokeUserTokens(user);
-
-        log.info("Password successfully reset for user: [{}]", email);
+        log.info("User [{}] reset password successfully via Gmail OTP", normalizedEmail);
     }
 }

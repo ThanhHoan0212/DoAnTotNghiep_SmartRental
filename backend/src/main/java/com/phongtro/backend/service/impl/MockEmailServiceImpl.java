@@ -1,5 +1,6 @@
 package com.phongtro.backend.service.impl;
 
+import com.phongtro.backend.entity.OtpPurpose;
 import com.phongtro.backend.service.EmailService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -9,12 +10,15 @@ import org.springframework.stereotype.Service;
 public class MockEmailServiceImpl implements EmailService {
 
     @Override
+    public void sendOtpEmail(String toEmail, String otpCode, OtpPurpose purpose) {
+        log.info("==================================================================");
+        log.info("[MOCK EMAIL] Gửi OTP [{}] tới: {} -> Mã OTP: {}", purpose, toEmail, otpCode);
+        log.info("==================================================================");
+    }
+
+    @Override
     public void sendPasswordResetEmail(String toEmail, String token) {
-        log.info("==================================================================");
-        log.info("[MOCK EMAIL] Gửi email đặt lại mật khẩu tới: {}", toEmail);
-        log.info("[MOCK EMAIL] Mã xác nhận/Token đặt lại mật khẩu: {}", token);
-        log.info("[MOCK EMAIL] Sử dụng mã này với endpoint /api/v1/auth/reset-password");
-        log.info("==================================================================");
+        sendOtpEmail(toEmail, token, OtpPurpose.FORGOT_PASSWORD);
     }
 
     @Override

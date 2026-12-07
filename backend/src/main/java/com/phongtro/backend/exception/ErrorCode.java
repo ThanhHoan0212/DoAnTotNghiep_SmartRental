@@ -31,6 +31,10 @@ public enum ErrorCode {
     USER_BANNED("USER_005", "Tài khoản của bạn đã bị khóa do vi phạm chính sách", HttpStatus.FORBIDDEN),
     OLD_PASSWORD_INCORRECT("USER_006", "Mật khẩu cũ không chính xác", HttpStatus.BAD_REQUEST),
     PASSWORD_RESET_TOKEN_INVALID("USER_007", "Mã xác thực đặt lại mật khẩu không hợp lệ hoặc đã hết hạn", HttpStatus.BAD_REQUEST),
+    OTP_INVALID("AUTH_009", "Mã OTP không chính xác", HttpStatus.BAD_REQUEST),
+    OTP_EXPIRED("AUTH_010", "Mã OTP đã hết hạn hoặc vượt quá số lần thử, vui lòng yêu cầu mã mới", HttpStatus.BAD_REQUEST),
+    OTP_RATE_LIMITED("AUTH_011", "Vui lòng đợi 30 giây trước khi yêu cầu gửi lại mã OTP", HttpStatus.TOO_MANY_REQUESTS),
+    EMAIL_SEND_FAILED("SYS_003", "Không thể gửi email OTP. Vui lòng kiểm tra cấu hình Gmail SMTP", HttpStatus.INTERNAL_SERVER_ERROR),
 
     // Business & Contract errors
     OPERATION_NOT_ALLOWED("BIZ_001", "Thao tác không được phép thực hiện", HttpStatus.BAD_REQUEST),

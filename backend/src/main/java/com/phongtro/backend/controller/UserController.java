@@ -4,6 +4,7 @@ import com.phongtro.backend.common.ApiResponse;
 import com.phongtro.backend.common.AppConstants;
 import com.phongtro.backend.common.PageResponse;
 import com.phongtro.backend.dto.request.ChangePasswordRequest;
+import com.phongtro.backend.dto.request.SendChangePasswordOtpRequest;
 import com.phongtro.backend.dto.request.UpdateUserRequest;
 import com.phongtro.backend.dto.request.UpdateUserStatusRequest;
 import com.phongtro.backend.dto.response.UserResponse;
@@ -48,8 +49,17 @@ public class UserController {
         return ResponseEntity.ok(ApiResponse.success("Cập nhật thông tin thành công", response));
     }
 
+    @PostMapping("/me/change-password/send-otp")
+    @Operation(summary = "Gửi mã OTP đổi mật khẩu về Gmail", description = "Kiểm tra mật khẩu hiện tại và gửi mã OTP 6 chữ số về Gmail của tài khoản")
+    public ResponseEntity<ApiResponse<Void>> sendChangePasswordOtp(
+            Authentication authentication,
+            @Valid @RequestBody SendChangePasswordOtpRequest request) {
+        userService.sendChangePasswordOtp(authentication.getName(), request);
+        return ResponseEntity.ok(ApiResponse.success("Mã OTP xác thực đổi mật khẩu đã được gửi về Gmail của bạn", null));
+    }
+
     @PutMapping("/me/change-password")
-    @Operation(summary = "Đổi mật khẩu tài khoản", description = "Người dùng tự đổi mật khẩu sau khi cung cấp đúng mật khẩu cũ")
+    @Operation(summary = "Đổi mật khẩu tài khoản", description = "Người dùng tự đổi mật khẩu sau khi cung cấp đúng mật khẩu cũ và mã OTP nhận qua Gmail")
     public ResponseEntity<ApiResponse<Void>> changePassword(
             Authentication authentication,
             @Valid @RequestBody ChangePasswordRequest request) {

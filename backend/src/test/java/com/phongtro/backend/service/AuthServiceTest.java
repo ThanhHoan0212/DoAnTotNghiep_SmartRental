@@ -6,6 +6,7 @@ import com.phongtro.backend.dto.request.RegisterRequest;
 import com.phongtro.backend.dto.response.AuthResponse;
 import com.phongtro.backend.dto.response.TokenRefreshResponse;
 import com.phongtro.backend.dto.response.UserResponse;
+import com.phongtro.backend.entity.OtpPurpose;
 import com.phongtro.backend.entity.RefreshToken;
 import com.phongtro.backend.entity.Role;
 import com.phongtro.backend.entity.User;
@@ -61,6 +62,9 @@ class AuthServiceTest {
     @Mock
     private EmailService emailService;
 
+    @Mock
+    private AuthOtpService authOtpService;
+
     @InjectMocks
     private AuthServiceImpl authService;
 
@@ -108,6 +112,7 @@ class AuthServiceTest {
                 .fullName("Nguyễn Văn Test")
                 .phone("0987654321")
                 .role(Role.TENANT)
+                .otpCode("123456")
                 .build();
 
         when(userRepository.existsByEmail("test@phongtro.vn")).thenReturn(false);
@@ -128,6 +133,7 @@ class AuthServiceTest {
         assertEquals("mock-refresh-token-uuid", response.getRefreshToken());
         assertEquals("test@phongtro.vn", response.getUser().getEmail());
 
+        verify(authOtpService, times(1)).verifyAndConsumeOtp("test@phongtro.vn", OtpPurpose.REGISTER, "123456");
         verify(emailService, times(1)).sendWelcomeEmail(sampleUser.getEmail(), sampleUser.getFullName());
         verify(userRepository, times(1)).save(sampleUser);
     }
@@ -154,6 +160,7 @@ class AuthServiceTest {
         LoginRequest request = LoginRequest.builder()
                 .email("test@phongtro.vn")
                 .password("Password@123")
+                .otpCode("123456")
                 .build();
 
         when(userRepository.findByEmail("test@phongtro.vn")).thenReturn(Optional.of(sampleUser));
@@ -168,6 +175,7 @@ class AuthServiceTest {
         assertNotNull(response);
         assertEquals("mock-access-token", response.getAccessToken());
         assertEquals("mock-refresh-token-uuid", response.getRefreshToken());
+        verify(authOtpService, times(1)).verifyAndConsumeOtp("test@phongtro.vn", OtpPurpose.LOGIN, "123456");
         verify(authenticationManager, times(1)).authenticate(any(UsernamePasswordAuthenticationToken.class));
     }
 
@@ -194,6 +202,7 @@ class AuthServiceTest {
         LoginRequest request = LoginRequest.builder()
                 .email("test@phongtro.vn")
                 .password("Password@123")
+                .otpCode("123456")
                 .build();
 
         when(userRepository.findByEmail("test@phongtro.vn")).thenReturn(Optional.of(sampleUser));

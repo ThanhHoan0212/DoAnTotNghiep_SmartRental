@@ -93,6 +93,11 @@ export default function SmartCaSignModal({
           if (res.contract) {
             onSuccess(res.contract);
           }
+        } else if (res.status === 'FAILED') {
+          if (pollIntervalRef.current) {
+            window.clearInterval(pollIntervalRef.current);
+          }
+          setError(res.message || 'Yêu cầu ký số bị từ chối hoặc đã hết hạn trên ứng dụng VNPT SmartCA.');
         }
       } catch {
         // Polling error silently tolerated

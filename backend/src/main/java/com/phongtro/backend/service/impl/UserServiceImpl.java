@@ -2,8 +2,10 @@ package com.phongtro.backend.service.impl;
 
 import com.phongtro.backend.common.PageResponse;
 import com.phongtro.backend.dto.request.ChangePasswordRequest;
+import com.phongtro.backend.dto.request.SendChangePasswordOtpRequest;
 import com.phongtro.backend.dto.request.UpdateUserRequest;
 import com.phongtro.backend.dto.response.UserResponse;
+import com.phongtro.backend.entity.OtpPurpose;
 import com.phongtro.backend.entity.Role;
 import com.phongtro.backend.entity.User;
 import com.phongtro.backend.entity.UserStatus;
@@ -11,6 +13,7 @@ import com.phongtro.backend.exception.AppException;
 import com.phongtro.backend.exception.ErrorCode;
 import com.phongtro.backend.mapper.UserMapper;
 import com.phongtro.backend.repository.UserRepository;
+import com.phongtro.backend.service.AuthOtpService;
 import com.phongtro.backend.service.UserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -32,6 +35,7 @@ public class UserServiceImpl implements UserService {
     private final UserRepository userRepository;
     private final UserMapper userMapper;
     private final PasswordEncoder passwordEncoder;
+    private final AuthOtpService authOtpService;
 
     @Override
     @Transactional(readOnly = true)
@@ -61,6 +65,18 @@ public class UserServiceImpl implements UserService {
 
     @Override
     @Transactional
+    public void sendChangePasswordOtp(String email, SendChangePasswordOtpRequest request) {
+        User user = getUserEntityByEmail(email);
+
+        if (!passwordEncoder.matches(request.getOldPassword(), user.getPasswordHash())) {
+            throw new AppException(ErrorCode.OLD_PASSWORD_INCORRECT);
+        }
+
+        authOtpService.sendOtp(user.getEmail(), OtpPurpose.CHANGE_PASSWORD);
+    }
+
+    @Override
+    @Transactional
     public void changePassword(String email, ChangePasswordRequest request) {
         User user = getUserEntityByEmail(email);
 
@@ -68,9 +84,11 @@ public class UserServiceImpl implements UserService {
             throw new AppException(ErrorCode.OLD_PASSWORD_INCORRECT);
         }
 
+        authOtpService.verifyAndConsumeOtp(user.getEmail(), OtpPurpose.CHANGE_PASSWORD, request.getOtpCode());
+
         user.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
         userRepository.save(user);
-        log.info("User [{}] changed password successfully", email);
+        log.info("User [{}] changed password successfully with OTP", email);
     }
 
     @Override

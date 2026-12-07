@@ -38,6 +38,7 @@ public class VnptSmartCaClientImpl implements VnptSmartCaClient {
 
     private record TxnState(
             String transactionId,
+            String vnptTranCode,
             String userId,
             String userName,
             String docId,
@@ -165,18 +166,32 @@ public class VnptSmartCaClientImpl implements VnptSmartCaClient {
                 : "SP_CA_" + System.currentTimeMillis();
 
         if (smartCaProperties.isSandboxMode()) {
-            transactionRegistry.put(txnId, new TxnState(txnId, cleanUserId, userName, docId, dataHashHex,
+            transactionRegistry.put(txnId, new TxnState(txnId, txnId, cleanUserId, userName, docId, dataHashHex,
                     true, false, Instant.now(), null, null, null));
             return new SmartCaSignInitResult(true, txnId, "PENDING_CONFIRMATION", "Đã tạo bước ký thử nghiệm; đây không phải chữ ký số thật.", true);
         }
+
+        // Tự động tra cứu serial chứng thư số nếu chưa truyền
+        String resolvedSerial = serialNumber != null ? serialNumber.trim() : "";
+        if (resolvedSerial.isEmpty()) {
+            List<SmartCaCertificateInfo> certs = getCertificates(cleanUserId);
+            if (!certs.isEmpty() && certs.get(0).getSerialNumber() != null
+                    && !certs.get(0).getSerialNumber().startsWith("VNPT-CA-")) {
+                resolvedSerial = certs.get(0).getSerialNumber();
+            }
+        }
+
+        String timeStamp = java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmmss'Z'")
+                .withZone(java.time.ZoneOffset.UTC)
+                .format(Instant.now());
         Map<String, Object> reqBody = new HashMap<>();
         reqBody.put("sp_id", smartCaProperties.getSpId());
         reqBody.put("sp_password", smartCaProperties.getSpPassword());
         reqBody.put("user_id", cleanUserId);
-        reqBody.put("password", "");
-        reqBody.put("otp", "");
         reqBody.put("transaction_id", txnId);
-        reqBody.put("serial_number", serialNumber != null ? serialNumber : "");
+        reqBody.put("transaction_desc", "Ky hop dong thue phong SmartRental - " + (docId != null ? docId : txnId));
+        reqBody.put("serial_number", resolvedSerial);
+        reqBody.put("time_stamp", timeStamp);
 
         Map<String, Object> fileItem = new HashMap<>();
         fileItem.put("doc_id", docId);
@@ -186,11 +201,13 @@ public class VnptSmartCaClientImpl implements VnptSmartCaClient {
         reqBody.put("sign_files", List.of(fileItem));
 
         boolean isRealSuccess = false;
-        String message = "Đang chờ xác nhận từ ứng dụng VNPT SmartCA";
+        String vnptTranCode = txnId;
+        String message = "Đang chờ xác nhận từ ứng dụng VNPT SmartCA trên điện thoại";
         String status = "PENDING_CONFIRMATION";
 
         try {
-            String url = smartCaProperties.getBaseUrl() + "/v2/signatures/sign";
+            // Chuẩn VNPT SmartCA sp769: POST /v1/signatures/sign để đẩy thông báo xác nhận ký về app điện thoại
+            String url = smartCaProperties.getBaseUrl() + "/v1/signatures/sign";
             log.info("Calling VNPT SmartCA Sign API at {} for user [{}] txn [{}]", url, cleanUserId, txnId);
 
             WebClient webClient = WebClient.builder()
@@ -202,22 +219,30 @@ public class VnptSmartCaClientImpl implements VnptSmartCaClient {
                     .bodyValue(reqBody)
                     .retrieve()
                     .bodyToMono(String.class)
-                    .timeout(Duration.ofSeconds(12))
+                    .timeout(Duration.ofSeconds(15))
                     .block();
 
             log.info("VNPT SmartCA Sign API response: {}", response);
             JsonNode root = objectMapper.readTree(response);
-            int statusCode = root.path("status_code").asInt(root.path("status").asInt(200));
+            int statusCode = root.path("status_code").asInt(root.path("status").asInt(-1));
+            JsonNode dataNode = root.path("data");
 
             if (statusCode == 200 || statusCode == 0) {
                 isRealSuccess = true;
-                message = root.path("message").asText("Yêu cầu ký số đã gửi thành công tới ứng dụng VNPT SmartCA");
+                String returnedTranCode = dataNode.path("tran_code").asText(
+                        dataNode.path("transaction_id").asText(
+                                dataNode.path("tran_id").asText("")));
+                if (!returnedTranCode.isBlank()) {
+                    vnptTranCode = returnedTranCode;
+                }
+                message = "Yêu cầu ký số đã được gửi tới ứng dụng VNPT SmartCA trên điện thoại (Mã GD: " + vnptTranCode + "). Vui lòng mở app VNPT SmartCA để xác nhận ký.";
             } else {
-                message = root.path("message").asText("VNPT SmartCA phản hồi: " + statusCode);
+                String gwMsg = root.path("message").asText("Mã lỗi " + statusCode);
+                message = "VNPT SmartCA từ chối yêu cầu (" + statusCode + "): " + gwMsg;
             }
         } catch (WebClientResponseException e) {
             log.warn("VNPT SmartCA Sign returned HTTP {}: {}", e.getStatusCode(), e.getResponseBodyAsString());
-            message = "VNPT Gateway: " + e.getResponseBodyAsString();
+            message = "VNPT SmartCA Gateway trả về HTTP " + e.getStatusCode().value() + ": " + e.getResponseBodyAsString();
         } catch (Exception e) {
             log.warn("Error calling VNPT SmartCA Sign: {}", e.getMessage());
             message = "Lỗi kết nối VNPT SmartCA: " + e.getMessage();
@@ -228,15 +253,17 @@ public class VnptSmartCaClientImpl implements VnptSmartCaClient {
             if (smartCaProperties.isSandboxMode()) {
                 log.info("VNPT SmartCA returned error or user not found. Falling back to Sandbox Mode for txn [{}]", txnId);
                 isSandbox = true;
-                message = "Yêu cầu ký số VNPT SmartCA đã được tạo. Vui lòng xác nhận trên ứng dụng VNPT SmartCA hoặc bấm Xác nhận Sandbox.";
+                message = "Yêu cầu ký số VNPT SmartCA (Sandbox) đã được tạo. (" + message + ")";
                 status = "PENDING_CONFIRMATION";
+            } else {
+                return new SmartCaSignInitResult(false, txnId, "FAILED", message, false);
             }
         }
 
-        // Store transaction state
+        // Store transaction state (kèm tran_code từ VNPT để poll trạng thái)
         transactionRegistry.put(txnId, new TxnState(
-                txnId, cleanUserId, userName, docId, dataHashHex,
-                isSandbox, false, Instant.now(), null, null, null
+                txnId, vnptTranCode, cleanUserId, userName, docId, dataHashHex,
+                isSandbox, false, Instant.now(), null, resolvedSerial, null
         ));
 
         return new SmartCaSignInitResult(isRealSuccess || isSandbox, txnId, isRealSuccess || isSandbox ? status : "FAILED", message, isSandbox);
@@ -294,7 +321,7 @@ public class VnptSmartCaClientImpl implements VnptSmartCaClient {
                     // Update registry
                     if (state != null) {
                         transactionRegistry.put(transactionId, new TxnState(
-                                state.transactionId(), state.userId(), state.userName(), state.docId(), state.dataHash(),
+                                state.transactionId(), state.vnptTranCode(), state.userId(), state.userName(), state.docId(), state.dataHash(),
                                 false, true, state.createdAt(), sig, certSerial, certSubject
                         ));
                     }
@@ -319,12 +346,12 @@ public class VnptSmartCaClientImpl implements VnptSmartCaClient {
 
             if (state != null) {
                 transactionRegistry.put(transactionId, new TxnState(
-                        state.transactionId(), state.userId(), state.userName(), state.docId(), state.dataHash(),
+                        state.transactionId(), state.vnptTranCode(), state.userId(), state.userName(), state.docId(), state.dataHash(),
                         true, true, state.createdAt(), sig, certSerial, certSubject
                 ));
             } else {
                 transactionRegistry.put(transactionId, new TxnState(
-                        transactionId, userId, userName, "DOC-" + transactionId, "HASH-" + transactionId,
+                        transactionId, transactionId, userId, userName, "DOC-" + transactionId, "HASH-" + transactionId,
                         true, true, Instant.now(), sig, certSerial, certSubject
                 ));
             }
@@ -351,9 +378,26 @@ public class VnptSmartCaClientImpl implements VnptSmartCaClient {
             );
         }
 
-        // Call VNPT gateway status API
+        // Nếu giao dịch đang ở chế độ Sandbox thì không gọi gateway thật khi poll
+        if (state != null && state.isSandbox()) {
+            return new SmartCaStatusResult(
+                    true, transactionId, "PENDING_CONFIRMATION",
+                    "Đang chờ xác nhận (Sandbox Mode)",
+                    null, null, null, false
+            );
+        }
+
+        // Call VNPT gateway status API: POST /v1/signatures/sign/{tranCode}/status
+        String queryTranCode = (state != null && state.vnptTranCode() != null && !state.vnptTranCode().isBlank())
+                ? state.vnptTranCode()
+                : transactionId;
         try {
-            String url = smartCaProperties.getBaseUrl() + "/v1/signatures/sign/" + transactionId + "/status";
+            String url = smartCaProperties.getBaseUrl() + "/v1/signatures/sign/" + queryTranCode + "/status";
+            Map<String, Object> reqBody = new HashMap<>();
+            reqBody.put("sp_id", smartCaProperties.getSpId());
+            reqBody.put("sp_password", smartCaProperties.getSpPassword());
+            reqBody.put("transaction_id", transactionId);
+
             log.info("Checking VNPT SmartCA transaction status at {}", url);
 
             WebClient webClient = WebClient.builder()
@@ -362,7 +406,7 @@ public class VnptSmartCaClientImpl implements VnptSmartCaClient {
 
             String response = webClient.post()
                     .uri(url)
-                    .bodyValue(Collections.emptyMap())
+                    .bodyValue(reqBody)
                     .retrieve()
                     .bodyToMono(String.class)
                     .timeout(Duration.ofSeconds(10))
@@ -370,13 +414,30 @@ public class VnptSmartCaClientImpl implements VnptSmartCaClient {
 
             log.info("VNPT SmartCA status response: {}", response);
             JsonNode root = objectMapper.readTree(response);
-            int statusCode = root.path("status_code").asInt(root.path("status").asInt(200));
+            int statusCode = root.path("status_code").asInt(root.path("status").asInt(-1));
             JsonNode dataNode = root.path("data");
-            String signStatus = dataNode.path("status").asText(root.path("message").asText(""));
+            String signStatus = dataNode.path("status").asText(dataNode.path("tran_status").asText(""));
 
-            if ((statusCode == 200 || statusCode == 0) && ("SIGNED".equalsIgnoreCase(signStatus) || "SUCCESS".equalsIgnoreCase(signStatus))) {
-                String sig = dataNode.path("signature").asText("");
-                String certSerial = dataNode.path("serial_number").asText("");
+            // Trích xuất chữ ký thực từ mảng data.signatures (chuẩn VNPT sp769)
+            String sig = dataNode.path("signature").asText("");
+            if (sig.isEmpty() && dataNode.path("signatures").isArray() && !dataNode.path("signatures").isEmpty()) {
+                JsonNode firstSig = dataNode.path("signatures").get(0);
+                sig = firstSig.path("signature_value").asText(firstSig.path("signature").asText(""));
+            }
+
+            boolean isCompleted = (statusCode == 200 || statusCode == 0) && (
+                    !sig.isEmpty()
+                    || "SIGNED".equalsIgnoreCase(signStatus)
+                    || "SUCCESS".equalsIgnoreCase(signStatus)
+                    || "COMPLETED".equalsIgnoreCase(signStatus)
+                    || "DONE".equalsIgnoreCase(signStatus)
+            );
+
+            if (isCompleted) {
+                String certSerial = dataNode.path("serial_number").asText(
+                        (state != null && state.certSerial() != null && !state.certSerial().isBlank())
+                                ? state.certSerial()
+                                : "");
                 String certSubject = "CN=" + (userName != null ? userName : "User") + ", O=VNPT SmartCA, C=VN";
 
                 if (sig.isBlank() || certSerial.isBlank()) {
@@ -385,12 +446,19 @@ public class VnptSmartCaClientImpl implements VnptSmartCaClient {
 
                 if (state != null) {
                     transactionRegistry.put(transactionId, new TxnState(
-                            state.transactionId(), state.userId(), state.userName(), state.docId(), state.dataHash(),
+                            state.transactionId(), state.vnptTranCode(), state.userId(), state.userName(), state.docId(), state.dataHash(),
                             false, true, state.createdAt(), sig, certSerial, certSubject
                     ));
                 }
 
                 return new SmartCaStatusResult(true, transactionId, "SIGNED", "Đã ký thành công trên ứng dụng VNPT SmartCA", sig, certSerial, certSubject, true);
+            }
+
+            if ("REJECTED".equalsIgnoreCase(signStatus) || "CANCELLED".equalsIgnoreCase(signStatus)
+                    || "EXPIRED".equalsIgnoreCase(signStatus) || "FAILED".equalsIgnoreCase(signStatus)) {
+                return new SmartCaStatusResult(false, transactionId, "FAILED",
+                        "Giao dịch ký số bị từ chối hoặc hết hạn trên ứng dụng VNPT SmartCA (" + signStatus + ")",
+                        null, null, null, false);
             }
         } catch (WebClientResponseException e) {
             log.warn("VNPT SmartCA Status check returned HTTP {}: {}", e.getStatusCode(), e.getResponseBodyAsString());
