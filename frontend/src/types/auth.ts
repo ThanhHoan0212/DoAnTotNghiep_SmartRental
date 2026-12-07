@@ -40,9 +40,20 @@ export interface ApiResponse<T> {
   timestamp: string;
 }
 
+export interface SendLoginOtpRequest {
+  email: string;
+  password: string;
+}
+
 export interface LoginRequest {
   email: string;
   password: string;
+  otpCode: string;
+}
+
+export interface SendRegisterOtpRequest {
+  email: string;
+  phone?: string;
 }
 
 export interface RegisterRequest {
@@ -51,6 +62,7 @@ export interface RegisterRequest {
   password: string;
   phone?: string;
   role?: Role;
+  otpCode: string;
 }
 
 export interface RefreshTokenRequest {
@@ -63,9 +75,14 @@ export interface UpdateUserRequest {
   avatarUrl?: string;
 }
 
+export interface SendChangePasswordOtpRequest {
+  oldPassword: string;
+}
+
 export interface ChangePasswordRequest {
   oldPassword: string;
   newPassword: string;
+  otpCode: string;
 }
 
 export interface ForgotPasswordRequest {
@@ -73,6 +90,7 @@ export interface ForgotPasswordRequest {
 }
 
 export interface ResetPasswordRequest {
+  email: string;
   token: string;
   newPassword: string;
 }

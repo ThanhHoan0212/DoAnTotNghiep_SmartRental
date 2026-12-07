@@ -2,6 +2,7 @@ package com.phongtro.backend.dto.request;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -23,4 +24,9 @@ public class ChangePasswordRequest {
     @Size(min = 6, max = 50, message = "Mật khẩu mới phải từ 6 đến 50 ký tự")
     @Schema(description = "Mật khẩu mới", example = "NewPassword@123")
     private String newPassword;
+
+    @NotBlank(message = "Mã OTP xác thực đổi mật khẩu không được để trống")
+    @Pattern(regexp = "^\\d{6}$", message = "Mã OTP phải gồm đúng 6 chữ số")
+    @Schema(description = "Mã OTP 6 chữ số nhận qua Gmail", example = "123456")
+    private String otpCode;
 }

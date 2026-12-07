@@ -36,7 +36,7 @@ class AdminAccountSecurityTest {
         UserRepository users = mock(UserRepository.class);
         UUID id = UUID.randomUUID();
         when(users.findById(id)).thenReturn(Optional.of(User.builder().id(id).role(Role.ADMIN).status(UserStatus.ACTIVE).build()));
-        UserServiceImpl service = new UserServiceImpl(users, mock(UserMapper.class), mock(PasswordEncoder.class));
+        UserServiceImpl service = new UserServiceImpl(users, mock(UserMapper.class), mock(PasswordEncoder.class), mock(com.phongtro.backend.service.AuthOtpService.class));
         assertThrows(AppException.class, () -> service.updateUserStatus(id, UserStatus.BANNED));
         verify(users, never()).save(any(User.class));
     }

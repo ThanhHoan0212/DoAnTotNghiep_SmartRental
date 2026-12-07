@@ -1,5 +1,5 @@
 import { api } from './api';
-import type { ChangePasswordRequest, UpdateUserRequest, User, UserStatus } from '../types/auth';
+import type { ChangePasswordRequest, SendChangePasswordOtpRequest, UpdateUserRequest, User, UserStatus } from '../types/auth';
 
 export const userService = {
   /**
@@ -21,7 +21,14 @@ export const userService = {
   },
 
   /**
-   * Đổi mật khẩu
+   * Gửi mã OTP đổi mật khẩu về Gmail
+   */
+  async sendChangePasswordOtp(data: SendChangePasswordOtpRequest): Promise<void> {
+    await api.post<void>('/users/me/change-password/send-otp', data);
+  },
+
+  /**
+   * Đổi mật khẩu (bắt buộc OTP)
    */
   async changePassword(data: ChangePasswordRequest): Promise<void> {
     await api.put<void>('/users/me/change-password', data);
