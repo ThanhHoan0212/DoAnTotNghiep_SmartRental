@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import type { InvoiceDetail, ConfirmPaymentPayload } from '../types/invoice';
 import { invoiceService } from '../services/invoiceService';
+import { useAppDialog } from '../context/appDialogContext';
 import './InvoiceDetailModal.css';
 import UploadedImage from './UploadedImage';
 
@@ -37,6 +38,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
   onRefresh,
   onEdit,
 }) => {
+  const { confirmAction, requestText } = useAppDialog();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showConfirmCashModal, setShowConfirmCashModal] = useState(false);
@@ -72,7 +74,14 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
 
   // Hủy hóa đơn
   const handleCancel = async () => {
-    const reason = prompt('Nhập lý do hủy hóa đơn này:');
+    const reason = await requestText({
+      title: 'Hủy hóa đơn?',
+      message: `Hóa đơn ${invoice.invoiceCode} sẽ chuyển sang trạng thái đã hủy.`,
+      tone: 'danger',
+      inputLabel: 'Lý do hủy (không bắt buộc)',
+      placeholder: 'Nhập lý do hủy hóa đơn',
+      confirmLabel: 'Hủy hóa đơn',
+    });
     if (reason === null) return;
     try {
       setLoading(true);
@@ -123,7 +132,13 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
 
   // Demo Sandbox Confirm (Giả lập thanh toán thành công trong dev)
   const handleSandboxConfirm = async () => {
-    if (!confirm('Xác nhận hoàn tất thanh toán hóa đơn này bằng VNPAY Sandbox?')) return;
+    if (!await confirmAction({
+      title: 'Xác nhận thanh toán thử',
+      message: 'Thao tác này ghi nhận hóa đơn đã thanh toán trong môi trường VNPAY Sandbox.',
+      detail: { label: 'Số tiền mô phỏng', value: `${invoice.totalAmount.toLocaleString('vi-VN')} ₫` },
+      tone: 'payment',
+      confirmLabel: 'Xác nhận mô phỏng',
+    })) return;
     try {
       setLoading(true);
       setError(null);

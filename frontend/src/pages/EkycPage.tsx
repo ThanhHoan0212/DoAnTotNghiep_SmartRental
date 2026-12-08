@@ -1,3 +1,4 @@
+import { useAppDialog } from '../context/appDialogContext';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Camera,
@@ -21,6 +22,7 @@ import { ekycService } from '../services/ekycService';
 import type { EkycVerificationResponse, EkycPersonalInfo, EkycStatusResponse } from '../types/ekyc';
 
 export default function EkycPage() {
+  const { showNotice } = useAppDialog();
   const { user, refreshUser, isLoading: isAuthLoading } = useAuth();
 
   // Trạng thái định danh eKYC hiện tại của tài khoản
@@ -219,14 +221,14 @@ export default function EkycPage() {
   const handleCaptureFront = async () => {
     try {
       if (!isCameraActive) {
-        alert('Camera chưa sẵn sàng hoặc bị chặn. Vui lòng cấp quyền truy cập Camera trên trình duyệt để chụp ảnh thật.');
+        void showNotice({ title: 'Chưa mở được camera', message: 'Vui lòng cấp quyền truy cập camera trên trình duyệt để chụp ảnh.', tone: 'error' });
         return;
       }
       const captured = await capturePhoto('cccd_front.jpg');
       setFrontFile(captured.file);
       setFrontPreview(captured.preview);
     } catch (err) {
-      alert('Không thể chụp ảnh: ' + (err as Error).message);
+      void showNotice({ title: 'Chưa chụp được ảnh', message: err instanceof Error ? err.message : 'Vui lòng thử lại.', tone: 'error' });
     }
   };
 
@@ -234,14 +236,14 @@ export default function EkycPage() {
   const handleCaptureBack = async () => {
     try {
       if (!isCameraActive) {
-        alert('Camera chưa sẵn sàng hoặc bị chặn. Vui lòng cấp quyền truy cập Camera trên trình duyệt để chụp ảnh thật.');
+        void showNotice({ title: 'Chưa mở được camera', message: 'Vui lòng cấp quyền truy cập camera trên trình duyệt để chụp ảnh.', tone: 'error' });
         return;
       }
       const captured = await capturePhoto('cccd_back.jpg');
       setBackFile(captured.file);
       setBackPreview(captured.preview);
     } catch (err) {
-      alert('Không thể chụp ảnh: ' + (err as Error).message);
+      void showNotice({ title: 'Chưa chụp được ảnh', message: err instanceof Error ? err.message : 'Vui lòng thử lại.', tone: 'error' });
     }
   };
 
@@ -249,14 +251,14 @@ export default function EkycPage() {
   const handleCaptureSelfie = async () => {
     try {
       if (!isCameraActive) {
-        alert('Camera chưa sẵn sàng hoặc bị chặn. Vui lòng cấp quyền truy cập Camera trên trình duyệt để chụp ảnh chân dung selfie.');
+        void showNotice({ title: 'Chưa mở được camera', message: 'Vui lòng cấp quyền truy cập camera trên trình duyệt để chụp ảnh chân dung.', tone: 'error' });
         return;
       }
       const captured = await capturePhoto('selfie.jpg');
       setSelfieFile(captured.file);
       setSelfiePreview(captured.preview);
     } catch (err) {
-      alert('Không thể chụp ảnh: ' + (err as Error).message);
+      void showNotice({ title: 'Chưa chụp được ảnh', message: err instanceof Error ? err.message : 'Vui lòng thử lại.', tone: 'error' });
     }
   };
 

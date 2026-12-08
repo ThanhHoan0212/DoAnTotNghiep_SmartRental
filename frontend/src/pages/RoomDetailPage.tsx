@@ -1,3 +1,4 @@
+import { useAppDialog } from '../context/appDialogContext';
 import { useState, useEffect } from "react";
 import { ArrowLeft, Check, Eye, Heart, Maximize2, Phone, Mail, FileText, CheckCircle } from "lucide-react";
 import { Link, useParams, useNavigate } from "react-router-dom";
@@ -17,6 +18,7 @@ export default function RoomDetailPage() {
 }
 
 function RoomDetailContent() {
+  const { confirmAction } = useAppDialog();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { user, isAuthenticated, isLoading: isAuthLoading } = useAuth();
@@ -102,8 +104,11 @@ function RoomDetailContent() {
   const handleToggleFavorite = async () => {
     if (!room) return;
     if (!isAuthenticated) {
-      alert("Vui lòng đăng nhập để lưu phòng trọ vào danh sách quan tâm!");
-      navigate("/login");
+      if (await confirmAction({
+        title: 'Đăng nhập để lưu tin',
+        message: 'Đăng nhập để lưu phòng trọ vào danh sách quan tâm.',
+        confirmLabel: 'Đăng nhập',
+      })) navigate("/login");
       return;
     }
 
@@ -120,10 +125,13 @@ function RoomDetailContent() {
     }
   };
 
-  const handleOpenRentalModal = () => {
+  const handleOpenRentalModal = async () => {
     if (!isAuthenticated) {
-      alert("Vui lòng đăng nhập để gửi yêu cầu thuê phòng!");
-      navigate("/login");
+      if (await confirmAction({
+        title: 'Đăng nhập để gửi yêu cầu thuê',
+        message: 'Đăng nhập để liên hệ với chủ phòng và gửi yêu cầu thuê.',
+        confirmLabel: 'Đăng nhập',
+      })) navigate("/login");
       return;
     }
     setIsRentalModalOpen(true);

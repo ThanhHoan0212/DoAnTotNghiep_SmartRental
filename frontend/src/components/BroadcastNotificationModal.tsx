@@ -1,3 +1,4 @@
+import { useAppDialog } from '../context/appDialogContext';
 import React, { useState } from 'react';
 import { X, Send, Radio } from 'lucide-react';
 import { notificationService } from '../services/notificationService';
@@ -9,6 +10,7 @@ interface Props {
 }
 
 export const BroadcastNotificationModal: React.FC<Props> = ({ onClose, onSuccess }) => {
+  const { showNotice } = useAppDialog();
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [type, setType] = useState<NotificationType>('SYSTEM');
@@ -24,7 +26,7 @@ export const BroadcastNotificationModal: React.FC<Props> = ({ onClose, onSuccess
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !content.trim()) {
-      alert('Vui lòng nhập tiêu đề và nội dung thông báo.');
+      void showNotice({ title: 'Thông báo chưa đầy đủ', message: 'Vui lòng nhập tiêu đề và nội dung thông báo.' });
       return;
     }
 
@@ -42,11 +44,11 @@ export const BroadcastNotificationModal: React.FC<Props> = ({ onClose, onSuccess
         actionUrl: actionUrl.trim() || undefined,
       });
 
-      alert(`Đã phát sóng thông báo thành công tới ${count} tài khoản!`);
+      await showNotice({ title: 'Đã gửi thông báo', message: `Thông báo đã được gửi tới ${count} tài khoản.`, tone: 'success' });
       if (onSuccess) onSuccess();
       onClose();
-    } catch (err: any) {
-      alert(err.message || 'Không thể phát sóng thông báo.');
+    } catch (err: unknown) {
+      await showNotice({ title: 'Chưa gửi được thông báo', message: err instanceof Error ? err.message : 'Vui lòng thử lại.', tone: 'error' });
     } finally {
       setLoading(false);
     }

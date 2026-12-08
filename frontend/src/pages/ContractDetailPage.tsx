@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 
 import { useAuth } from '../context/AuthContext';
+import { useAppDialog } from '../context/appDialogContext';
 import { contractService } from '../services/contractService';
 import { invoiceService } from '../services/invoiceService';
 import { contractDisputeService } from '../services/contractDisputeService';
@@ -64,6 +65,7 @@ export default function ContractDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
+  const { confirmAction, showNotice } = useAppDialog();
 
   // Tab State
   const tabParam = searchParams.get('tab') as TabKey | null;
@@ -225,14 +227,18 @@ export default function ContractDetailPage() {
   // Handle Pay Deposit via VNPay
   const handlePayDeposit = async () => {
     if (!contract) return;
-    if (!window.confirm(`Xác nhận chuyển hướng sang cổng thanh toán VNPAY để nộp cọc ${formatMoney(contract.depositAmount)}?`)) {
-      return;
-    }
+    if (!await confirmAction({
+      title: 'Thanh toán tiền cọc',
+      message: 'Bạn sẽ được chuyển sang cổng VNPAY để kiểm tra thông tin và thực hiện thanh toán.',
+      detail: { label: 'Số tiền đặt cọc', value: formatMoney(contract.depositAmount) },
+      tone: 'payment',
+      confirmLabel: 'Tiếp tục đến VNPAY',
+    })) return;
     try {
       const payment = await paymentService.create(contract.id);
       window.location.assign(payment.paymentUrl);
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Không thể khởi tạo giao dịch VNPAY');
+      await showNotice({ title: 'Chưa mở được VNPAY', message: err instanceof Error ? err.message : 'Vui lòng thử lại.', tone: 'error' });
     }
   };
 
@@ -242,7 +248,7 @@ export default function ContractDetailPage() {
       const detail = await invoiceService.getInvoiceDetail(invoiceId);
       setSelectedInvoice(detail);
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Không thể tải chi tiết hóa đơn');
+      await showNotice({ title: 'Chưa tải được hóa đơn', message: err instanceof Error ? err.message : 'Vui lòng thử lại.', tone: 'error' });
     }
   };
 

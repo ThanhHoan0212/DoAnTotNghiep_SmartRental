@@ -1,18 +1,25 @@
 import { useState } from 'react';
 import { Badge, Empty, LoadState, Pager } from '../../components/AdminShared';
 import { useRemote } from '../../hooks/useRemote';
+import { useAppDialog } from '../../context/appDialogContext';
 import { date, labels, message } from '../../services/adminFormat';
 import { userService } from '../../services/userService';
 import type { PageResponse } from '../../services/roomService';
 import type { User, UserStatus } from '../../types/auth';
 
 export default function AdminUsers() {
+  const { confirmAction } = useAppDialog();
   const [page, setPage] = useState(0), [role, setRole] = useState(''), [status, setStatus] = useState('');
   const [keyword, setKeyword] = useState(''), [input, setInput] = useState(''), [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [success, setSuccess] = useState('');
   const { data, loading, error: loadError } = useRemote<PageResponse<User>>(`/admin/users?${new URLSearchParams({ page: String(page), size: '10', keyword, ...(role ? { role } : {}), ...(status ? { status } : {}) })}`, revision);
   async function update(user: User, next: UserStatus) {
-    if (!window.confirm(`${labels[next]} tài khoản ${user.email}?`)) return;
+    if (!await confirmAction({
+      title: 'Đổi trạng thái tài khoản?',
+      message: `Tài khoản ${user.email} sẽ chuyển sang trạng thái ${labels[next].toLowerCase()}.`,
+      tone: next === 'ACTIVE' ? 'info' : 'danger',
+      confirmLabel: 'Đổi trạng thái',
+    })) return;
     setBusy(true); setError(''); setSuccess('');
     try { await userService.updateUserStatus(user.id, next); setRevision(x => x + 1); setSuccess('Đã cập nhật trạng thái tài khoản.'); }
     catch (err) { setError(message(err)); } finally { setBusy(false); }

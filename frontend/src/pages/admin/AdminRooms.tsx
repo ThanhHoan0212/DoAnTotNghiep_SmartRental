@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge, Empty, LoadState, Modal, Pager } from '../../components/AdminShared';
 import { useRemote } from '../../hooks/useRemote';
+import { useAppDialog } from '../../context/appDialogContext';
 import { date, labels, message, money } from '../../services/adminFormat';
 import RoomModerationPanel from '../../components/RoomModerationPanel';
 import RoomEditForm from '../../components/RoomEditForm';
@@ -11,6 +12,7 @@ import type { PageResponse } from '../../services/roomService';
 import type { RoomDetail, RoomSummary } from '../../types/room';
 
 export default function AdminRooms() {
+  const { confirmAction } = useAppDialog();
   const [page, setPage] = useState(0), [status, setStatus] = useState('PENDING'), [district, setDistrict] = useState('');
   const [districtInput, setDistrictInput] = useState(''), [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [success, setSuccess] = useState('');
@@ -37,8 +39,14 @@ export default function AdminRooms() {
     {data && <div className="admin-panel"><div className="admin-table-wrap"><table><thead><tr><th>Phòng cho thuê</th><th>Giá / diện tích</th><th>Trạng thái</th><th>Ngày đăng</th><th>Thao tác</th></tr></thead><tbody>
       {data.content.map(room => <tr key={room.id}><td><Link className="admin-title-link" to={`/rooms/${room.id}`}>{room.title}</Link><small>{room.address} · {room.district}</small></td><td><strong>{money(room.price)}</strong><small>{room.area} m² · {room.viewCount} lượt xem</small></td><td><Badge value={room.status} /></td><td>{date(room.createdAt)}</td><td><div className="admin-row-actions">
         <button disabled={busy} onClick={() => void edit(room.id)}>Xem hồ sơ / kiểm duyệt</button>
-        {!['RESERVED','RENTED'].includes(room.status) && <button className="admin-danger" disabled={busy} onClick={() => {
-          if (window.confirm(`Xóa tin “${room.title}”? Chỉ xóa được phòng chưa phát sinh hợp đồng.`)) void act(async () => {
+        {!['RESERVED','RENTED'].includes(room.status) && <button className="admin-danger" disabled={busy} onClick={async () => {
+          if (!await confirmAction({
+            title: 'Xóa tin đăng?',
+            message: `Tin “${room.title}” sẽ bị xóa nếu phòng chưa phát sinh hợp đồng.`,
+            tone: 'danger',
+            confirmLabel: 'Xóa tin đăng',
+          })) return;
+          await act(async () => {
             await roomService.deleteRoom(room.id);
             if (data.content.length === 1 && page > 0) setPage(page - 1);
           }, 'Đã xóa tin đăng.');

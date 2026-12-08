@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { notificationService } from '../services/notificationService';
 import { useAuth } from '../hooks/useAuth';
+import { useAppDialog } from '../context/appDialogContext';
 import type { NotificationItem, NotificationType } from '../types/notification';
 import { NotificationPreferencesModal } from '../components/NotificationPreferencesModal';
 import { BroadcastNotificationModal } from '../components/BroadcastNotificationModal';
@@ -25,6 +26,7 @@ import './NotificationsPage.css';
 
 export const NotificationsPage: React.FC = () => {
   const { user } = useAuth();
+  const { confirmAction } = useAppDialog();
   const navigate = useNavigate();
 
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -107,7 +109,12 @@ export const NotificationsPage: React.FC = () => {
   };
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm('Bạn có chắc chắn muốn xóa thông báo này?')) return;
+    if (!await confirmAction({
+      title: 'Xóa thông báo này?',
+      message: 'Thông báo sẽ được xóa khỏi hộp thông báo của bạn.',
+      tone: 'danger',
+      confirmLabel: 'Xóa thông báo',
+    })) return;
     try {
       setActionError('');
       await notificationService.deleteNotification(id);
@@ -120,7 +127,12 @@ export const NotificationsPage: React.FC = () => {
   };
 
   const handleDeleteAllRead = async () => {
-    if (!window.confirm('Bạn có chắc chắn muốn xóa tất cả các thông báo đã đọc?')) return;
+    if (!await confirmAction({
+      title: 'Xóa thông báo đã đọc?',
+      message: 'Tất cả thông báo bạn đã đọc sẽ được xóa khỏi hộp thông báo.',
+      tone: 'danger',
+      confirmLabel: 'Xóa thông báo đã đọc',
+    })) return;
     try {
       setActionError('');
       await notificationService.deleteAllRead();

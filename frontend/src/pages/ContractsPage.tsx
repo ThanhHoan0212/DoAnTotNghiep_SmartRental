@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useAppDialog } from '../context/appDialogContext';
 import { contractService } from '../services/contractService';
 import ContractClosurePanel from '../components/ContractClosurePanel';
 import SmartCaSignModal from '../components/SmartCaSignModal';
@@ -31,6 +32,7 @@ import './ContractsPage.css';
 
 export default function ContractsPage() {
   const { user } = useAuth();
+  const { confirmAction, showNotice } = useAppDialog();
   const [searchParams] = useSearchParams();
   const requestedContractId = searchParams.get('contractId');
   const [supportTarget, setSupportTarget] = useState<Contract | null>(null);
@@ -161,7 +163,13 @@ export default function ContractsPage() {
   };
 
   const handleSimulation = async (contract: Contract, action: 'deposit' | 'signature') => {
-    if (action === 'deposit' && !window.confirm(`Xác nhận thanh toán cọc  ${contract.depositAmount.toLocaleString('vi-VN')} đ? .`)) return;
+    if (action === 'deposit' && !await confirmAction({
+      title: 'Thanh toán tiền cọc',
+      message: 'Bạn sẽ được chuyển sang cổng VNPAY để kiểm tra thông tin và thực hiện thanh toán.',
+      detail: { label: 'Số tiền đặt cọc', value: `${contract.depositAmount.toLocaleString('vi-VN')} ₫` },
+      tone: 'payment',
+      confirmLabel: 'Tiếp tục đến VNPAY',
+    })) return;
     setIsProcessingAction(true);
     try {
       if (action === 'deposit') {
@@ -171,7 +179,7 @@ export default function ContractsPage() {
       }
       setSmartCaTarget(contract);
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Không thể thực hiện thao tác .');
+      await showNotice({ title: 'Chưa thực hiện được thao tác', message: err instanceof Error ? err.message : 'Vui lòng thử lại.', tone: 'error' });
       await loadContracts();
     } finally {
       setIsProcessingAction(false);
@@ -181,13 +189,12 @@ export default function ContractsPage() {
   // Xử lý Phê duyệt hợp đồng (Landlord)
   const handleApprove = async (contract: Contract) => {
     const code = contract.contractCode || contract.contractNumber || contract.id.slice(0, 8);
-    if (
-      !window.confirm(
-        `Xác nhận phê duyệt yêu cầu thuê phòng #${code}? Phòng sẽ được giữ chỗ trong 24 giờ để người thuê thanh toán cọc .`
-      )
-    ) {
-      return;
-    }
+    if (!await confirmAction({
+      title: 'Chấp nhận yêu cầu thuê',
+      message: 'Phòng sẽ được giữ trong 24 giờ để người thuê thanh toán tiền cọc.',
+      detail: { label: 'Mã yêu cầu', value: code },
+      confirmLabel: 'Chấp nhận',
+    })) return;
 
     try {
       setIsProcessingAction(true);
@@ -199,7 +206,7 @@ export default function ContractsPage() {
       await loadContracts(true);
     } catch (err: unknown) {
       console.error('Lỗi phê duyệt hợp đồng:', err);
-      alert(err instanceof Error ? err.message : 'Có lỗi xảy ra khi phê duyệt hợp đồng.');
+      await showNotice({ title: 'Chưa chấp nhận được yêu cầu', message: err instanceof Error ? err.message : 'Vui lòng thử lại.', tone: 'error' });
     } finally {
       setIsProcessingAction(false);
     }
@@ -232,7 +239,7 @@ export default function ContractsPage() {
       await loadContracts(true);
     } catch (err: unknown) {
       console.error('Lỗi xử lý hợp đồng:', err);
-      alert(err instanceof Error ? err.message : 'Có lỗi xảy ra.');
+      await showNotice({ title: 'Chưa cập nhật được hợp đồng', message: err instanceof Error ? err.message : 'Vui lòng thử lại.', tone: 'error' });
     } finally {
       setIsProcessingAction(false);
     }

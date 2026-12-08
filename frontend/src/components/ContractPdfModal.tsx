@@ -1,3 +1,4 @@
+import { useAppDialog } from '../context/appDialogContext';
 import { useEffect, useState } from 'react';
 import { smartcaService } from '../services/smartcaService';
 import jsPDF from 'jspdf';
@@ -23,6 +24,7 @@ interface ContractPdfModalProps {
 }
 
 export default function ContractPdfModal({ contract: c, onClose }: ContractPdfModalProps) {
+  const { showNotice } = useAppDialog();
   const [isDownloading, setIsDownloading] = useState(false);
   const [showRawText, setShowRawText] = useState(false);
   const [pdfError, setPdfError] = useState('');
@@ -129,7 +131,7 @@ export default function ContractPdfModal({ contract: c, onClose }: ContractPdfMo
       pdf.save(`Hop_dong_thue_phong_${code}.pdf`);
     } catch (err) {
       console.error('Lỗi xuất file PDF:', err);
-      alert('Không thể tạo file PDF tự động. Bạn có thể sử dụng nút "In / Lưu PDF" để lưu văn bản dưới dạng PDF qua trình duyệt.');
+      void showNotice({ title: 'Chưa tạo được PDF', message: 'Bạn có thể chọn “In / Lưu PDF” để lưu bản đọc qua trình duyệt.', tone: 'error' });
     } finally {
       if (scrollContainer) {
         scrollContainer.scrollTop = prevScrollTop;
