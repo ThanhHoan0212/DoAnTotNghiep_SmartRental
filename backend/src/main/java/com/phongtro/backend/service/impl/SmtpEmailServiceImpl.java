@@ -5,23 +5,35 @@ import com.phongtro.backend.exception.AppException;
 import com.phongtro.backend.exception.ErrorCode;
 import com.phongtro.backend.service.EmailService;
 import jakarta.mail.internet.MimeMessage;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Primary;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 @Slf4j
 @Service
 @Primary
-@RequiredArgsConstructor
 public class SmtpEmailServiceImpl implements EmailService {
 
     private final JavaMailSender mailSender;
+    private final RestClient brevoClient;
+    @Value("${app.email.provider:smtp}")
+    private String provider;
+    @Value("${BREVO_API_KEY:}")
+    private String brevoApiKey;
+    @Value("${BREVO_SENDER_EMAIL:}")
+    private String brevoSenderEmail;
 
     @Value("${spring.mail.username:}")
     private String mailUsername;
@@ -29,33 +41,34 @@ public class SmtpEmailServiceImpl implements EmailService {
     @Value("${spring.mail.password:}")
     private String mailPassword;
 
+    public SmtpEmailServiceImpl(JavaMailSender mailSender, RestClient.Builder restClientBuilder) {
+        this.mailSender = mailSender;
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(5_000);
+        requestFactory.setReadTimeout(10_000);
+        this.brevoClient = restClientBuilder.baseUrl("https://api.brevo.com")
+                .requestFactory(requestFactory)
+                .build();
+    }
+
     @Override
     public void sendOtpEmail(String toEmail, String otpCode, OtpPurpose purpose) {
-        if (mailUsername == null || mailUsername.isBlank() || mailPassword == null || mailPassword.isBlank()) {
-            log.error("Chưa cấu hình MAIL_USERNAME / MAIL_PASSWORD trong backend/.env để gửi OTP tới {}", toEmail);
+        if (!isConfigured()) {
+            log.warn("Email delivery is not configured for provider {}", provider);
             throw new AppException(
                     ErrorCode.EMAIL_SEND_FAILED,
-                    "Hệ thống chưa được cấu hình Gmail SMTP (MAIL_USERNAME và MAIL_PASSWORD trong backend/.env). Vui lòng cấu hình Gmail App Password để gửi mã OTP."
+                    "Hệ thống chưa cấu hình dịch vụ gửi mã OTP. Vui lòng liên hệ quản trị viên."
             );
         }
 
-        String subject = "[SmartRental] Mã OTP xác thực " + purpose.getDisplayName().toLowerCase() + ": " + otpCode;
-        String htmlBody = buildOtpHtml(otpCode, purpose);
-
         try {
-            MimeMessage mimeMessage = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, StandardCharsets.UTF_8.name());
-            helper.setFrom(mailUsername, "SmartRental");
-            helper.setTo(toEmail);
-            helper.setSubject(subject);
-            helper.setText(htmlBody, true);
-            mailSender.send(mimeMessage);
-            log.info("Đã gửi email OTP [{}] thành công tới [{}]", purpose, toEmail);
+            String subject = "[SmartRental] Mã OTP xác thực " + purpose.getDisplayName().toLowerCase(Locale.ROOT);
+            sendHtmlEmail(toEmail, subject, buildOtpHtml(otpCode, purpose));
         } catch (Exception ex) {
-            log.error("Lỗi gửi email OTP tới [{}]: {}", toEmail, ex.getMessage(), ex);
+            logDeliveryFailure("OTP", ex);
             throw new AppException(
                     ErrorCode.EMAIL_SEND_FAILED,
-                    "Không thể gửi mã OTP tới Gmail " + toEmail + ". Vui lòng kiểm tra cấu hình MAIL_USERNAME / MAIL_PASSWORD (App Password 16 ký tự) trong backend/.env."
+                    "Chưa gửi được mã OTP. Vui lòng thử lại sau hoặc liên hệ quản trị viên."
             );
         }
     }
@@ -67,29 +80,65 @@ public class SmtpEmailServiceImpl implements EmailService {
 
     @Override
     public void sendWelcomeEmail(String toEmail, String fullName) {
-        if (mailUsername == null || mailUsername.isBlank() || mailPassword == null || mailPassword.isBlank()) {
-            log.info("[Welcome Email skipped - SMTP not configured] User: {} ({})", fullName, toEmail);
+        if (!isConfigured()) {
             return;
         }
         try {
-            MimeMessage mimeMessage = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, StandardCharsets.UTF_8.name());
-            helper.setFrom(mailUsername, "SmartRental");
-            helper.setTo(toEmail);
-            helper.setSubject("[SmartRental] Chào mừng " + fullName + " đến với SmartRental");
-            helper.setText(
+            sendHtmlEmail(toEmail, "[SmartRental] Chào mừng " + fullName + " đến với SmartRental",
                     "<div style='font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;'>"
                             + "<h2 style='color:#167c5a;margin-top:0;'>Chào mừng đến với SmartRental!</h2>"
                             + "<p>Xin chào <strong>" + escapeHtml(fullName) + "</strong>,</p>"
                             + "<p>Tài khoản của bạn đã được đăng ký và xác thực email thành công trên hệ thống quản lý & tìm kiếm phòng trọ thông minh SmartRental.</p>"
                             + "<p style='color:#64748b;font-size:13px;margin-top:24px;'>Trân trọng,<br/>Đội ngũ SmartRental</p>"
-                            + "</div>",
-                    true
+                            + "</div>"
             );
-            mailSender.send(mimeMessage);
         } catch (Exception ex) {
-            log.warn("Không thể gửi welcome email tới [{}]: {}", toEmail, ex.getMessage());
+            logDeliveryFailure("welcome email", ex);
         }
+    }
+
+    private boolean isConfigured() {
+        return switch (provider) {
+            case "brevo" -> !brevoApiKey.isBlank() && !brevoSenderEmail.isBlank();
+            case "smtp" -> !mailUsername.isBlank() && !mailPassword.isBlank();
+            default -> false;
+        };
+    }
+
+    private void sendHtmlEmail(String toEmail, String subject, String htmlBody) throws Exception {
+        if ("brevo".equals(provider)) {
+            var response = brevoClient.post()
+                    .uri("/v3/smtp/email")
+                    .header("api-key", brevoApiKey.strip())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of(
+                            "sender", Map.of("name", "SmartRental", "email", brevoSenderEmail.strip()),
+                            "to", List.of(Map.of("email", toEmail)),
+                            "subject", subject,
+                            "htmlContent", htmlBody
+                    ))
+                    .retrieve()
+                    .toBodilessEntity();
+            if (response.getStatusCode().value() != 201) {
+                throw new IllegalStateException("Brevo did not confirm email creation");
+            }
+            return;
+        }
+
+        MimeMessage mimeMessage = mailSender.createMimeMessage();
+        MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, StandardCharsets.UTF_8.name());
+        helper.setFrom(mailUsername, "SmartRental");
+        helper.setTo(toEmail);
+        helper.setSubject(subject);
+        helper.setText(htmlBody, true);
+        mailSender.send(mimeMessage);
+    }
+
+    private void logDeliveryFailure(String type, Exception ex) {
+        String reason = ex instanceof RestClientResponseException responseException
+                ? "HTTP " + responseException.getStatusCode().value()
+                : ex.getClass().getSimpleName();
+        log.warn("Delivery failed for {} via {} ({})", type, provider, reason);
     }
 
     private String buildOtpHtml(String otpCode, OtpPurpose purpose) {
