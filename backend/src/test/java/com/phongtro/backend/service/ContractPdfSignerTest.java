@@ -19,6 +19,29 @@ class ContractPdfSignerTest {
     @Test void readableVietnameseIsEmbeddedInPdf() throws Exception {
         try(var doc=Loader.loadPDF(base())) { assertTrue(new PDFTextStripper().getText(doc).contains("Giá thuê: 4.000.000 đồng")); }
     }
+    @Test void longAgreementKeepsAllClausesAndShowsPageNumbersAndSandboxStatus() throws Exception {
+        String longReference = "ABCDEFGHIJ".repeat(14);
+        var content = new StringBuilder("HỢP ĐỒNG THUÊ NHÀ Ở (PHÒNG TRỌ)\n");
+        for (int i = 1; i <= 60; i++) content.append("Dòng ").append(i).append(" - Bên thuê xác nhận điều khoản.\n");
+        content.append("Điều 12. Điều khoản cuối\n").append(longReference);
+
+        try (var doc = Loader.loadPDF(pdf.render("HD-TEST", content.toString(), true))) {
+            int pageCount = doc.getNumberOfPages();
+            assertTrue(pageCount > 1);
+            var extractor = new PDFTextStripper();
+            var text = extractor.getText(doc);
+            for (int i = 1; i <= 60; i++) assertTrue(text.contains("Dòng " + i + " - Bên thuê xác nhận điều khoản."));
+            assertTrue(text.contains("Điều 12. Điều khoản cuối"));
+            assertTrue(text.replaceAll("\\s+", "").contains(longReference));
+            for (int i = 1; i <= pageCount; i++) {
+                extractor.setStartPage(i);
+                extractor.setEndPage(i);
+                String page = extractor.getText(doc);
+                assertTrue(page.contains("Trang " + i + " / " + pageCount));
+                assertTrue(page.contains("BẢN MÔ PHỎNG - KHÔNG CHỨA CHỮ KÝ SỐ SMARTCA THẬT"));
+            }
+        }
+    }
     @Test void twoIncrementalSignaturesPreserveBothCryptographicProofs() throws Exception {
         byte[] first=signed(base(),tenant); assertEquals(1,pdf.verifyAll(first));
         byte[] both=signed(first,owner); assertEquals(2,pdf.verifyAll(both));

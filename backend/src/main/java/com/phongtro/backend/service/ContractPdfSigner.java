@@ -2,9 +2,6 @@ package com.phongtro.backend.service;
 
 import com.phongtro.backend.exception.*;
 import org.apache.pdfbox.Loader;
-import org.apache.pdfbox.pdmodel.*;
-import org.apache.pdfbox.pdmodel.common.PDRectangle;
-import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.pdfbox.pdmodel.interactive.digitalsignature.*;
 import org.bouncycastle.asn1.*;
 import org.bouncycastle.asn1.cms.*;
@@ -22,43 +19,17 @@ import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.security.cert.X509Certificate;
 import java.time.Instant;
-import java.text.Normalizer;
 import java.util.*;
 
 @Service
 public class ContractPdfSigner {
     public record Prepared(byte[] pdf, byte[] attributes, String hash) {}
     public byte[] render(String code, String content, boolean sandbox) {
-        try (var doc = new PDDocument(); var fontInput = getClass().getResourceAsStream("/fonts/BeVietnamPro-Regular.ttf")) {
-            if (fontInput == null) throw new IOException("Missing PDF font");
-            var font = PDType0Font.load(doc, fontInput, true);
-            List<String> lines = new ArrayList<>();
-            lines.add("HỢP ĐỒNG THUÊ PHÒNG " + code);
-            if (sandbox) lines.add("BẢN MÔ PHỎNG - KHÔNG CHỨA CHỮ KÝ SỐ SMARTCA THẬT");
-            lines.add("");
-            String text = Normalizer.normalize(content, Normalizer.Form.NFC).replace("\t", "    ");
-            for (String raw : text.split("\\R", -1)) {
-                StringBuilder line = new StringBuilder();
-                for (int point : raw.codePoints().filter(cp -> !Character.isISOControl(cp)).toArray()) {
-                    String character = new String(Character.toChars(point));
-                    // Never silently drop characters from the agreed document.
-                    if (font.getStringWidth(line + character) / 1000 * 11 > 490 && !line.isEmpty()) { lines.add(line.toString()); line.setLength(0); }
-                    line.append(character);
-                }
-                lines.add(line.toString());
-            }
-            for (int offset = 0; offset < lines.size(); offset += 45) {
-                var page = new PDPage(PDRectangle.A4); doc.addPage(page);
-                try (var stream = new PDPageContentStream(doc, page)) {
-                    stream.beginText(); stream.setFont(font, 11); stream.setLeading(16); stream.newLineAtOffset(50, 790);
-                    for (int i = offset; i < Math.min(offset + 45, lines.size()); i++) { stream.showText(lines.get(i)); stream.newLine(); }
-                    stream.endText();
-                    stream.beginText(); stream.setFont(font,9); stream.newLineAtOffset(50,28);
-                    stream.showText("SmartRental | " + code + " | Trang " + (offset/45+1) + "/" + ((lines.size()+44)/45)); stream.endText();
-                }
-            }
-            var output = new ByteArrayOutputStream(); doc.save(output); return output.toByteArray();
-        } catch (Exception ex) { throw invalid("Không tạo được PDF hợp đồng. Vui lòng kiểm tra nội dung và font chữ của máy chủ."); }
+        try {
+            return new ContractPdfLayout().render(code, content, sandbox);
+        } catch (IOException | IllegalArgumentException ex) {
+            throw invalid("Không tạo được PDF hợp đồng. Vui lòng kiểm tra nội dung và font chữ của máy chủ.");
+        }
     }
     public Prepared prepare(byte[] pdf, X509Certificate certificate, Instant time) {
         try (var doc = Loader.loadPDF(pdf); var options = new SignatureOptions()) {
