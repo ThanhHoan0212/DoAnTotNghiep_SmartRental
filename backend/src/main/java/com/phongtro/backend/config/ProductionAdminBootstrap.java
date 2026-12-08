@@ -1,5 +1,6 @@
 package com.phongtro.backend.config;
 
+import lombok.extern.slf4j.Slf4j;
 import org.flywaydb.core.api.callback.BaseCallback;
 import org.flywaydb.core.api.callback.Context;
 import org.flywaydb.core.api.callback.Event;
@@ -16,6 +17,7 @@ import java.util.UUID;
 
 @Component
 @Profile("prod")
+@Slf4j
 final class ProductionAdminBootstrap extends BaseCallback {
 
     // The original Flyway seeds are kept intact for databases that already applied them.
@@ -32,16 +34,6 @@ final class ProductionAdminBootstrap extends BaseCallback {
         this.passwordEncoder = passwordEncoder;
         this.email = email.strip().toLowerCase(Locale.ROOT);
         this.password = password;
-        if (this.email.isEmpty() && password.isEmpty()) {
-            return;
-        }
-        if (!this.email.matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+") || this.email.length() > 150
-                || this.email.equals(DataInitializer.DEVELOPMENT_ADMIN_EMAIL)
-                || password.isBlank() || password.length() < 16
-                || password.getBytes(StandardCharsets.UTF_8).length > 72) {
-            throw new IllegalArgumentException("Set BOOTSTRAP_ADMIN_EMAIL to a separate valid email and "
-                    + "BOOTSTRAP_ADMIN_PASSWORD to a password of at least 16 characters and at most 72 UTF-8 bytes.");
-        }
     }
 
     @Override
@@ -54,12 +46,29 @@ final class ProductionAdminBootstrap extends BaseCallback {
         try {
             Connection connection = context.getConnection();
             disableDevelopmentCredential(connection);
-            if (!email.isEmpty()) {
+            if (hasValidBootstrapCredentials()) {
                 createAdmin(connection);
             }
         } catch (SQLException exception) {
             throw new IllegalStateException("Could not prepare production administrator accounts", exception);
         }
+    }
+
+    private boolean hasValidBootstrapCredentials() {
+        if (email.isEmpty() && password.isEmpty()) {
+            return false;
+        }
+        if (!email.matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+") || email.length() > 150
+                || email.equals(DataInitializer.DEVELOPMENT_ADMIN_EMAIL)) {
+            log.warn("Administrator setup skipped: BOOTSTRAP_ADMIN_EMAIL needs a separate valid email address.");
+            return false;
+        }
+        if (password.isBlank() || password.length() < 16
+                || password.getBytes(StandardCharsets.UTF_8).length > 72) {
+            log.warn("Administrator setup skipped: BOOTSTRAP_ADMIN_PASSWORD needs at least 16 characters and at most 72 UTF-8 bytes.");
+            return false;
+        }
+        return true;
     }
 
     private void disableDevelopmentCredential(Connection connection) throws SQLException {
@@ -106,6 +115,6 @@ final class ProductionAdminBootstrap extends BaseCallback {
                 }
             }
         }
-        throw new IllegalStateException("BOOTSTRAP_ADMIN_EMAIL is already assigned to a non-admin account.");
+        log.warn("Administrator setup skipped: BOOTSTRAP_ADMIN_EMAIL is already assigned to a non-admin account.");
     }
 }
