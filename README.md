@@ -63,7 +63,9 @@ npm run dev
 2. Kiểm tra `GET /api/v1/amenities` trên URL HTTPS của Render. Trên Vercel, nhập cùng nhánh Git, chọn thư mục gốc `frontend` và Node.js `24.x`. Cấu hình `frontend/vercel.json` chuyển `/api` đến `smartrental-api.onrender.com`. Nếu dùng một backend khác, cập nhật URL trong file này.
 3. Đặt `CORS_ALLOWED_ORIGINS` trên Render bằng URL HTTPS của Vercel. Kiểm tra trang danh sách phòng, tải lại một đường dẫn như `/contracts`, và đăng nhập bằng tài khoản quản trị đã tạo.
 
-Thêm `CLOUDINARY_URL` và nhóm biến `MAIL_*` trên Render để bật tải ảnh và gửi OTP. Bản demo dùng [PostgreSQL miễn phí của Render](https://render.com/docs/free#free-postgres), hết hạn sau 30 ngày.
+Thêm `CLOUDINARY_URL` trên Render để bật tải ảnh. Bản demo dùng [PostgreSQL miễn phí của Render](https://render.com/docs/free#free-postgres), hết hạn sau 30 ngày.
+
+Để bật OTP trên Render, xác minh địa chỉ gửi trong Brevo và tạo API key. Thêm `BREVO_API_KEY` và `BREVO_SENDER_EMAIL` trong **Environment** của dịch vụ Render rồi triển khai lại. Profile `prod` dùng Brevo qua HTTPS. Bản chạy local dùng Gmail SMTP với `MAIL_USERNAME` và `MAIL_PASSWORD`.
 
 ## 4. Tài Khoản Demo Khi Chạy Local
 

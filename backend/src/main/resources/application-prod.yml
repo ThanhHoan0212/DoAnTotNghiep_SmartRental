@@ -9,6 +9,8 @@ spring:
       ddl-auto: validate
 
 app:
+  email:
+    provider: ${MAIL_PROVIDER:brevo}
   jwt:
     secret: ${JWT_SECRET}
   cors:
