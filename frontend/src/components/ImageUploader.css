@@ -1,0 +1,11 @@
+.image-uploader { display: grid; gap: 10px; margin: 12px 0 24px; min-width: 0; }
+.image-uploader > label { font-weight: 600; }
+.image-uploader > input { width: 100%; min-height: 44px; max-width: 100%; }
+.image-uploader > p { margin: 0; font-size: 14px; color: #5b6d61; }
+.image-uploader .image-uploader-error { color: #b42318; }
+.image-uploader-previews { display: flex; flex-wrap: wrap; gap: 12px; }
+.image-uploader-item { width: 150px; max-width: 100%; border: 1px solid #dce5dc; border-radius: 10px; overflow: hidden; }
+.image-uploader-item img { display: block; width: 100%; height: 110px; object-fit: cover; }
+.image-uploader-item > div { padding: 4px; display: grid; gap: 4px; }
+.image-uploader-item button { min-height: 44px; border: 0; border-radius: 6px; color: #216c4d; background: #eef5ef; cursor: pointer; }
+.image-uploader-item button:disabled { opacity: .6; cursor: default; }

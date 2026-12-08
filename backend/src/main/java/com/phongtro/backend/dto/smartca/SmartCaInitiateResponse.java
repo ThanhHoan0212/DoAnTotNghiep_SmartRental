@@ -14,6 +14,7 @@ import java.util.UUID;
 @AllArgsConstructor
 @Schema(description = "Kết quả khởi tạo yêu cầu ký số VNPT SmartCA")
 public class SmartCaInitiateResponse {
+    private String expiresAt;
 
     @Schema(description = "ID hợp đồng")
     private UUID contractId;
@@ -24,7 +25,7 @@ public class SmartCaInitiateResponse {
     @Schema(description = "Mã tài liệu")
     private String docId;
 
-    @Schema(description = "Mã băm SHA-256 nội dung hợp đồng gửi ký")
+    @Schema(description = "SHA-256 của thuộc tính CMS/PDF gửi SmartCA; mô phỏng dùng hash văn bản")
     private String dataHash;
 
     @Schema(description = "Số CCCD người ký")

@@ -23,7 +23,11 @@ class SmartCaServiceTest {
     ContractMapper mapper = new ContractMapper();
     NotificationService notifications = mock(NotificationService.class);
     VnptSmartCaProperties config = new VnptSmartCaProperties();
-    SmartCaServiceImpl service = new SmartCaServiceImpl(contracts, rooms, users, provider, mapper, notifications, config);
+    SmartCaTransactionRepository transactions = mock(SmartCaTransactionRepository.class);
+    ContractSigningDocumentRepository documents = mock(ContractSigningDocumentRepository.class);
+    Map<String, SmartCaTransaction> transactionStore = new HashMap<>();
+    Map<UUID, ContractSigningDocument> documentStore = new HashMap<>();
+    SmartCaServiceImpl service = new SmartCaServiceImpl(contracts, rooms, users, provider, mapper, notifications, config, transactions, documents, new ContractPdfSigner(), new SigningCertificateValidator(config));
     User tenant = User.builder().id(UUID.randomUUID()).email("tenant@example.test").fullName("Tenant").role(Role.TENANT).build();
     User owner = User.builder().id(UUID.randomUUID()).email("owner@example.test").fullName("Owner").role(Role.LANDLORD).build();
     Room room = Room.builder().id(UUID.randomUUID()).landlord(owner).status(RoomStatus.RESERVED).build();
@@ -34,14 +38,25 @@ class SmartCaServiceTest {
 
     @BeforeEach void setup() {
         config.setSandboxMode(true);
+        tenant.setStatus(UserStatus.ACTIVE); owner.setStatus(UserStatus.ACTIVE);
+        when(transactions.findById(anyString())).thenAnswer(inv -> Optional.ofNullable(transactionStore.get(inv.getArgument(0))));
+        when(transactions.findContractIdById(anyString())).thenAnswer(inv -> Optional.ofNullable(transactionStore.get(inv.getArgument(0))).map(SmartCaTransaction::getContractId));
+        when(transactions.findByContractIdOrderByRequestedAtDesc(any())).thenAnswer(inv -> transactionStore.values().stream().filter(t -> t.getContractId().equals(inv.getArgument(0))).sorted(Comparator.comparing(SmartCaTransaction::getRequestedAt).reversed()).toList());
+        when(transactions.save(any())).thenAnswer(inv -> { SmartCaTransaction t=inv.getArgument(0); transactionStore.put(t.getId(),t); return t; });
+        when(transactions.saveAndFlush(any())).thenAnswer(inv -> { SmartCaTransaction t=inv.getArgument(0); transactionStore.put(t.getId(),t); return t; });
+        when(documents.findById(any())).thenAnswer(inv -> Optional.ofNullable(documentStore.get(inv.getArgument(0))));
+        when(documents.save(any())).thenAnswer(inv -> { ContractSigningDocument d=inv.getArgument(0); documentStore.put(d.getContractId(),d); return d; });
+        when(documents.saveAndFlush(any())).thenAnswer(inv -> { ContractSigningDocument d=inv.getArgument(0); documentStore.put(d.getContractId(),d); return d; });
         when(contracts.findByIdForUpdate(contract.getId())).thenReturn(Optional.of(contract));
         when(users.findByEmail(tenant.getEmail())).thenReturn(Optional.of(tenant));
         when(users.findByEmail(owner.getEmail())).thenReturn(Optional.of(owner));
+        when(users.findById(tenant.getId())).thenReturn(Optional.of(tenant));
+        when(users.findById(owner.getId())).thenReturn(Optional.of(owner));
         when(rooms.findByIdForUpdate(room.getId())).thenReturn(Optional.of(room));
         when(contracts.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(provider.initiateSign(anyString(), anyString(), anyString(), anyString(), anyString(), any())).thenAnswer(inv ->
                 new VnptSmartCaClient.SmartCaSignInitResult(true, inv.getArgument(2), "PENDING_CONFIRMATION", "demo", true));
-        when(provider.confirmSign(anyString(), anyString(), anyString(), any(), anyString(), anyBoolean())).thenAnswer(inv ->
+        when(provider.confirmSign(anyString(), anyString(), anyString(), any(), any(), anyBoolean())).thenAnswer(inv ->
                 new VnptSmartCaClient.SmartCaConfirmResult(true, inv.getArgument(2), "SIGNED", "ok", "signature", "serial", "subject"));
     }
     SmartCaInitiateResponse initiate(User user) { return service.initiateSigning(contract.getId(), user.getEmail(), null); }
@@ -134,5 +149,128 @@ class SmartCaServiceTest {
         contract.setTenantSignedAt(Instant.now());
         assertThrows(AppException.class, () -> initiate(owner));
         verifyNoInteractions(provider);
+    }
+    @Test void pendingRequestIsReusedAndOnlyOnePartyCanPrepareTheNextPdfRevision() {
+        String first=initiate(tenant).getTransactionId();
+        assertEquals(first,initiate(tenant).getTransactionId());
+        assertThrows(AppException.class,()->initiate(owner));
+        verify(provider,times(1)).initiateSign(any(),any(),any(),any(),any(),any());
+    }
+    @Test void localCancellationBlocksLateProviderCompletion() {
+        String id=initiate(tenant).getTransactionId();
+        service.cancelSigning(contract.getId(),tenant.getEmail(),id);
+        assertEquals("CANCELLED",service.getSigningStatus(contract.getId(),tenant.getEmail(),id).getStatus());
+        assertThrows(AppException.class,()->confirm(tenant,id));
+        assertNull(contract.getTenantSignedAt());
+        verify(provider,never()).checkSignStatus(any(),any(),any());
+        assertNotEquals(id,initiate(tenant).getTransactionId());
+    }
+    @Test void requestExpiryAllowsAnotherPartyToStartWithoutApplyingLateSignature() {
+        String id=initiate(tenant).getTransactionId(); transactionStore.get(id).setExpiresAt(Instant.now().minusSeconds(1));
+        assertEquals("EXPIRED",service.getSigningStatus(contract.getId(),tenant.getEmail(),id).getStatus());
+        assertNull(contract.getTenantSignedAt());
+        assertNotNull(initiate(owner).getTransactionId());
+        verify(provider,never()).checkSignStatus(any(),any(),any());
+    }
+    @Test void requestExpiringWhileProviderRespondsCannotApplyTheReturnedSignature() {
+        String id=initiate(tenant).getTransactionId();
+        when(provider.checkSignStatus(any(),any(),any())).thenAnswer(inv->{
+            transactionStore.get(id).setExpiresAt(Instant.now().minusSeconds(1));
+            return new VnptSmartCaClient.SmartCaStatusResult(true,id,"SIGNED","late","signature","serial","subject",true);
+        });
+        assertThrows(AppException.class,()->service.getSigningStatus(contract.getId(),tenant.getEmail(),id));
+        assertNull(contract.getTenantSignedAt());
+        assertEquals(0,documentStore.get(contract.getId()).getRevision());
+        assertEquals(ContractStatus.AWAITING_SIGNATURES,contract.getStatus());
+    }
+    @Test void currentRequestSurvivesServiceRecreationAndPdfIsDownloadableByPartiesOnly() {
+        String id=initiate(tenant).getTransactionId();
+        service=new SmartCaServiceImpl(contracts,rooms,users,provider,mapper,notifications,config,transactions,documents,new ContractPdfSigner(),new SigningCertificateValidator(config));
+        when(contracts.findById(contract.getId())).thenReturn(Optional.of(contract));
+        assertEquals(id,service.currentSigning(contract.getId(),tenant.getEmail()).getTransactionId());
+        assertTrue(service.document(contract.getId(),owner.getEmail()).length>100);
+        User stranger=User.builder().id(UUID.randomUUID()).email("stranger@example.test").status(UserStatus.ACTIVE).role(Role.TENANT).build();
+        when(users.findByEmail(stranger.getEmail())).thenReturn(Optional.of(stranger));
+        assertThrows(AppException.class,()->service.document(contract.getId(),stranger.getEmail()));
+    }
+    @org.junit.jupiter.api.io.TempDir java.nio.file.Path temp;
+    SigningTestCertificates.Identity tenantKey,ownerKey;
+    void realSigning() throws Exception {
+        config.setSandboxMode(false); config.setRevocationEnabled(false);
+        var root=SigningTestCertificates.root(); tenantKey=SigningTestCertificates.leaf(root,"TEST-TENANT",2); ownerKey=SigningTestCertificates.leaf(root,"TEST-OWNER",3);
+        var rootFile=temp.resolve("test-root.pem"); java.nio.file.Files.writeString(rootFile,SigningTestCertificates.pem(root.certificate())); config.setTrustedCertificatesPem(rootFile.toString());
+        tenant.setIdentityVerified(true); tenant.setIdCardNumber("TEST-TENANT"); owner.setIdentityVerified(true); owner.setIdCardNumber("TEST-OWNER");
+        when(provider.getCertificates(anyString())).thenAnswer(inv->{
+            var key=inv.getArgument(0).equals("TEST-TENANT")?tenantKey:ownerKey;
+            return List.of(SmartCaCertificateInfo.builder().serialNumber(key.certificate().getSerialNumber().toString(16)).status("OPERATIONAL")
+                    .certificatePem(SigningTestCertificates.pem(key.certificate())).chainPem(SigningTestCertificates.pem(root.certificate())).build());
+        });
+        when(provider.initiateSign(any(),any(),any(),any(),any(),any())).thenAnswer(inv->new VnptSmartCaClient.SmartCaSignInitResult(true,inv.getArgument(2),"PENDING_CONFIRMATION","Awaiting app",false));
+        when(provider.checkSignStatus(any(),any(),any())).thenAnswer(inv->{
+            var txn=transactionStore.get(inv.getArgument(0)); var key=txn.getSignerId().equals(tenant.getId())?tenantKey:ownerKey;
+            return new VnptSmartCaClient.SmartCaStatusResult(true,txn.getId(),"SIGNED","received",SigningTestCertificates.sign(key,txn.getSignedAttributes()),txn.getCertificateSerial(),txn.getCertificateSubject(),true);
+        });
+        when(contracts.findById(contract.getId())).thenReturn(Optional.of(contract));
+    }
+    @Test void realTwoPartyFlowVerifiesAndDownloadsTheSameSignedPdfAfterRestart() throws Exception {
+        realSigning();
+        String id=initiate(tenant).getTransactionId();
+        service=new SmartCaServiceImpl(contracts,rooms,users,provider,mapper,notifications,config,transactions,documents,new ContractPdfSigner(),new SigningCertificateValidator(config));
+        assertTrue(service.getSigningStatus(contract.getId(),tenant.getEmail(),id).isVerified());
+        assertEquals(1,new ContractPdfSigner().verifyAll(service.document(contract.getId(),owner.getEmail())));
+        String second=initiate(owner).getTransactionId();
+        assertTrue(service.getSigningStatus(contract.getId(),owner.getEmail(),second).isContractCompleted());
+        assertEquals(2,new ContractPdfSigner().verifyAll(service.document(contract.getId(),tenant.getEmail())));
+        assertEquals(ContractStatus.ACTIVE,contract.getStatus()); assertEquals(RoomStatus.RENTED,room.getStatus());
+        assertTrue(service.getSigningStatus(contract.getId(),tenant.getEmail(),id).isVerified());
+        assertEquals("Agreed immutable text",contract.getDocumentContent());
+    }
+    @Test void forgedRemoteSignatureCannotActivateOrModifyThePdf() throws Exception {
+        realSigning(); String id=initiate(tenant).getTransactionId();
+        byte[] before=service.document(contract.getId(),tenant.getEmail()).clone();
+        var txn=transactionStore.get(id);
+        doReturn(new VnptSmartCaClient.SmartCaStatusResult(true,id,"SIGNED","bad",SigningTestCertificates.sign(ownerKey,txn.getSignedAttributes()),txn.getCertificateSerial(),"",true))
+                .when(provider).checkSignStatus(any(),any(),any());
+        assertThrows(AppException.class,()->service.getSigningStatus(contract.getId(),tenant.getEmail(),id));
+        assertNull(contract.getTenantSignedAt()); assertArrayEquals(before,service.document(contract.getId(),tenant.getEmail()));
+        assertEquals(ContractStatus.AWAITING_SIGNATURES,contract.getStatus()); assertEquals(RoomStatus.RESERVED,room.getStatus());
+    }
+    @Test void backgroundReconciliationCompletesRealSignaturesWithoutAnOpenBrowser() throws Exception {
+        realSigning(); String first=initiate(tenant).getTransactionId();
+        service.refreshPendingSigning(first);
+        assertNotNull(contract.getTenantSignedAt());
+        assertEquals("SIGNED",service.currentSigning(contract.getId(),tenant.getEmail()).getStatus());
+        String second=initiate(owner).getTransactionId();
+        service.refreshPendingSigning(second);
+        assertEquals(ContractStatus.ACTIVE,contract.getStatus());
+        assertEquals(2,new ContractPdfSigner().verifyAll(service.document(contract.getId(),tenant.getEmail())));
+        service.refreshPendingSigning(second);
+        verify(provider,times(2)).checkSignStatus(any(),any(),any());
+        verify(provider,never()).confirmSign(any(),any(),any(),any(),any(),anyBoolean());
+    }
+    @Test void backgroundReconciliationExpiresOrCancelsRequestsWithoutCallingProvider() {
+        String id=initiate(tenant).getTransactionId(); var txn=transactionStore.get(id); txn.setSandbox(false);
+        txn.setExpiresAt(Instant.now().minusSeconds(1)); service.refreshPendingSigning(id);
+        assertEquals(SmartCaTransaction.Status.EXPIRED,txn.getStatus());
+        String next=initiate(owner).getTransactionId(); var other=transactionStore.get(next); other.setSandbox(false);
+        contract.setStatus(ContractStatus.CANCELLED); service.refreshPendingSigning(next);
+        assertEquals(SmartCaTransaction.Status.CANCELLED,other.getStatus());
+        verify(provider,never()).checkSignStatus(any(),any(),any());
+    }
+    @Test void backgroundNeverConfirmsSimulationAndPausesWhileCancellationIsPending() {
+        String id=initiate(tenant).getTransactionId(); service.refreshPendingSigning(id);
+        verify(provider,never()).checkSignStatus(any(),any(),any());
+        var txn=transactionStore.get(id); txn.setSandbox(false);
+        ContractClosure closure=new ContractClosure(); closure.setStatus(ContractClosure.Status.PENDING); contract.getClosureRequests().add(closure);
+        var before=txn.getNextCheckAt(); service.refreshPendingSigning(id);
+        assertEquals(SmartCaTransaction.Status.PENDING,txn.getStatus()); assertTrue(txn.getNextCheckAt().isAfter(before));
+        verify(provider,never()).checkSignStatus(any(),any(),any());
+    }
+    @Test void capabilitiesDoNotAcceptAnExistingButInvalidCaFile() throws Exception {
+        config.setSandboxMode(false); config.setSpId("test"); config.setSpPassword("test");
+        var file=temp.resolve("invalid.pem"); java.nio.file.Files.writeString(file,"not a certificate"); config.setTrustedCertificatesPem(file.toString());
+        assertEquals(false,service.capabilities().get("ready"));
+        assertTrue(((List<?>)service.capabilities().get("issues")).contains("INVALID_TRUSTED_CA"));
+        config.setTrustedCertificatesPem("bad\u0000path"); assertEquals(false,service.capabilities().get("ready"));
     }
 }

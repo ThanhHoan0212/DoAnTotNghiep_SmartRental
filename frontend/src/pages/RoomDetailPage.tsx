@@ -232,12 +232,14 @@ function RoomDetailContent() {
 
         {/* Gallery thumbnails nếu có nhiều hơn 1 ảnh */}
         {room.images && room.images.length > 1 && (
-          <div style={{ display: 'flex', gap: '10px', marginTop: '12px', overflowX: 'auto', paddingBottom: '8px' }}>
-            {room.images.map((img) => (
+          <div className="room-gallery-thumbnails" style={{ display: 'flex', gap: '10px', marginTop: '12px', overflowX: 'auto', paddingBottom: '8px' }}>
+            {room.images.map((img, index) => (
               <button
                 key={img.id}
                 type="button"
                 onClick={() => setSelectedImage(img.imageUrl)}
+                aria-label={`Xem ảnh phòng ${index + 1}`}
+                aria-pressed={selectedImage === img.imageUrl}
                 style={{
                   width: '80px',
                   height: '60px',

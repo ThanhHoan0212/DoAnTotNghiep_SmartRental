@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Heart, Maximize2 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
@@ -15,13 +15,14 @@ interface RoomCardProps {
 export default function RoomCard({ room, initialFavorited = false, onFavoriteToggle }: RoomCardProps) {
   const { isAuthenticated } = useAuth();
   const navigate = useNavigate();
-  const [isFavorited, setIsFavorited] = useState<boolean>(initialFavorited);
+  const [favoriteState, setFavoriteState] = useState({ source: initialFavorited, value: initialFavorited });
+  if (favoriteState.source !== initialFavorited) {
+    setFavoriteState({ source: initialFavorited, value: Boolean(initialFavorited) });
+  }
+  const isFavorited = favoriteState.value;
+  const setIsFavorited = (value: boolean) => setFavoriteState({ source: initialFavorited, value });
   const [isToggling, setIsToggling] = useState<boolean>(false);
-
-  // Cập nhật trạng thái khi prop initialFavorited thay đổi
-  useEffect(() => {
-    setIsFavorited(Boolean(initialFavorited));
-  }, [initialFavorited]);
+  const [favoriteError, setFavoriteError] = useState('');
 
   const imageUrl =
     (room as RoomSummary).primaryImageUrl ||
@@ -34,9 +35,7 @@ export default function RoomCard({ room, initialFavorited = false, onFavoriteTog
     e.stopPropagation();
 
     if (!isAuthenticated) {
-      if (window.confirm("Vui lòng đăng nhập để lưu phòng trọ vào danh sách yêu thích. Bạn có muốn chuyển đến trang đăng nhập ngay không?")) {
-        navigate("/login");
-      }
+      navigate('/login', { state: { from: { pathname: `/rooms/${room.id}` } } });
       return;
     }
 
@@ -47,6 +46,7 @@ export default function RoomCard({ room, initialFavorited = false, onFavoriteTog
     const nextState = !previousState;
     setIsFavorited(nextState);
     setIsToggling(true);
+    setFavoriteError('');
 
     try {
       const res = await favoriteService.toggleFavorite(room.id);
@@ -61,11 +61,10 @@ export default function RoomCard({ room, initialFavorited = false, onFavoriteTog
       if (onFavoriteToggle) {
         onFavoriteToggle(room.id, Boolean(newStatus));
       }
-    } catch (error: any) {
+    } catch (error) {
       console.error("Lỗi khi cập nhật yêu thích:", error);
       setIsFavorited(previousState);
-      const msg = error?.message || "Không thể cập nhật trạng thái yêu thích. Vui lòng thử lại!";
-      alert(msg);
+      setFavoriteError(error instanceof Error ? error.message : 'Chưa lưu được tin. Vui lòng thử lại.');
     } finally {
       setIsToggling(false);
     }
@@ -74,7 +73,7 @@ export default function RoomCard({ room, initialFavorited = false, onFavoriteTog
   return (
     <article className="room-card">
       <div className="room-image-wrapper">
-        <img src={imageUrl} alt={room.title} className="room-image" loading="lazy" />
+        <img src={imageUrl} alt={room.title} className="room-image" width={640} height={480} loading="lazy" decoding="async" />
 
         <button
           className={`favorite-button ${isFavorited ? "favorited" : ""}`}
@@ -83,6 +82,7 @@ export default function RoomCard({ room, initialFavorited = false, onFavoriteTog
           aria-label={isFavorited ? "Bỏ lưu phòng trọ" : "Lưu vào yêu thích"}
           title={isFavorited ? "Bỏ lưu yêu thích" : "Lưu vào yêu thích"}
           disabled={isToggling}
+          aria-pressed={isFavorited}
         >
           <Heart
             size={19}
@@ -94,6 +94,7 @@ export default function RoomCard({ room, initialFavorited = false, onFavoriteTog
       </div>
 
       <div className="room-card-body">
+        {favoriteError && <p role="alert" className="inline-action-error">{favoriteError}</p>}
         {['APPROVED', 'RESERVED', 'RENTED'].includes(room.status) && <span
           className={`room-availability room-availability-${room.status.toLowerCase()}`}>
           {room.status === 'RESERVED' ? 'Đang giữ chỗ' : room.status === 'RENTED' ? 'Đã cho thuê' : 'Còn trống'}

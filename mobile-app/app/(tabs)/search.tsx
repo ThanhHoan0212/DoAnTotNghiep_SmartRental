@@ -13,25 +13,29 @@ const examples = ['Dưới 4 triệu ở Bình Thạnh', 'Gần trường đại
 
 export default function SearchScreen() {
   const params = useLocalSearchParams<{ district?: string }>();
+  return <SearchContent key={params.district || ''} initialDistrict={params.district || ''} />;
+}
+
+function SearchContent({ initialDistrict }: { initialDistrict: string }) {
   const { user } = useAuth();
-  const [query, setQuery] = useState('');
-  const [district, setDistrict] = useState('');
+  const [query, setQuery] = useState(initialDistrict ? `Phòng trọ ở ${initialDistrict}` : '');
+  const [district, setDistrict] = useState(initialDistrict);
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [searched, setSearched] = useState(false);
+  const [busy, setBusy] = useState(Boolean(initialDistrict));
+  const [searched, setSearched] = useState(Boolean(initialDistrict));
   const [error, setError] = useState('');
   const [insight, setInsight] = useState('');
 
   useEffect(() => {
-    if (params.district) {
-      setDistrict(params.district);
-      setQuery(`Phòng trọ ở ${params.district}`);
-      void searchNlp(`Phòng trọ ở ${params.district}`);
-    }
-  // Run when a home-area chip navigates to this tab.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params.district]);
+    if (!initialDistrict) return;
+    let active = true;
+    api.post<NlpSearchResponse>('/rooms/search/nlp', { queryText: `Phòng trọ ở ${initialDistrict}`, page: 0, size: 12 })
+      .then(response => { if (active) { setRooms(response.results?.content || []); setInsight(`Khu vực: ${initialDistrict}`); } })
+      .catch(searchError => { if (active) setError(searchError instanceof Error ? searchError.message : 'Chưa tìm được phòng phù hợp.'); })
+      .finally(() => { if (active) setBusy(false); });
+    return () => { active = false; };
+  }, [initialDistrict]);
 
   const searchNlp = async (text: string) => {
     if (!text.trim()) {

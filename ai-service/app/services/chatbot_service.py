@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 from typing import Dict, List, Tuple
 
 from app.schemas.chatbot import ChatbotContext, ChatbotRequest, ChatbotResponse, ChatMessage
-from app.services.nlp_service import nlp_service, remove_accents, AMENITY_RULES
+from app.services.nlp_service import nlp_service, remove_accents, AMENITY_RULES, DISTRICT_ALIASES
 from app.knowledge.utilities import electricity_reply, water_reply, money
 
 
@@ -15,14 +15,30 @@ def norm(text):
 
 
 def is_room_search(text):
-    room = r"(?:phong(?:\s+tro)?|nha\s+tro|can\s+ho|studio)"
+    room = r"(?:phong(?:\s+tro)?|nha\s+tro|can\s+ho|studio|(?<!ho )tro)\b"
     request = r"\b(?:tim|kiem|goi y|gioi thieu|de xuat|can|muon thue)\s+(?:(?:giup|cho|minh|toi|mot|vai|nhung)\s+){0,4}" + room
     availability = r"\b(?:co|con)\s+(?:(?:nhung|cac|mot|vai)\s+){0,2}" + room + r"(?:\s+(?:nao|gi|re|gia|trong|cho thue|o|tai|khong)\b|\s*[?!]|$)"
     if re.search(request, text) or re.search(availability, text) or re.search(r"\bthue\s+" + room + r".*\d+", text):
         return True
-    return bool(re.search(r"\b" + room + r"\b", text)
-                and re.search(r"\bre(?:\s+nhat)?\b|con trong|dang cho thue", text)
+    # A utility question may mention a cheap room without requesting a room search.
+    utility_question = re.search(r"\b(?:dien|nuoc|kwh|m3|m³|cong to)\b", text)
+    return bool(not utility_question and re.search(r"\b" + room, text)
+                and re.search(r"\bre(?:\s+nhat)?\b|gia thap nhat|con trong|dang cho thue", text)
                 and nlp_service._extract_district(text))
+
+
+_AREA_FOLLOWUP = re.compile(
+    r"(?:(?:con|the|vay|o|tai|voi|khu vuc|quan)\s+)*"
+    r"(?:" + "|".join(re.escape(alias) for alias in sorted(
+        {norm(alias) for alias in DISTRICT_ALIASES}, key=len, reverse=True)) + r")"
+    r"(?:\s+(?:thi sao|thi tinh the nao|tinh the nao|the nao|sao|nua|a|nhi))*[?!.]*"
+)
+
+
+def is_utility_followup(text):
+    # Match a short area-only question, not any sentence containing "ở" or "còn".
+    return bool(_AREA_FOLLOWUP.fullmatch(text) or re.search(
+        r"\d.*\b(?:kwh|so|chu|m3|m³|khoi)\b|\b(?:cong to|ke khai|dinh muc)\b", text))
 
 
 class SessionManager:
@@ -120,7 +136,7 @@ class ChatbotService:
         if intent in {"ask_electricity", "ask_utility_fees"} and state.get("intent") not in {None, "ask_electricity", "ask_utility_fees"}:
             state.pop("electricity_rate", None)
         if intent == "general_fallback" and state.get("intent") in {"ask_electricity", "ask_water", "ask_utility_fees"}:
-            if district and re.search(r"con|the|vay|tai|o\s", text) or re.search(r"\d.*(?:kwh|so|chu|m3|m³|khoi)|cong to|ke khai|dinh muc", text):
+            if is_utility_followup(text):
                 intent, confidence = state["intent"], .88
         self.session_manager.add_message(req.session_id, "user", message)
         room = ctx.room if ctx.room and str(ctx.room.room_id) == room_key else None

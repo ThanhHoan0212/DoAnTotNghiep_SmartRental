@@ -40,15 +40,9 @@ export interface ApiResponse<T> {
   timestamp: string;
 }
 
-export interface SendLoginOtpRequest {
-  email: string;
-  password: string;
-}
-
 export interface LoginRequest {
   email: string;
   password: string;
-  otpCode: string;
 }
 
 export interface SendRegisterOtpRequest {

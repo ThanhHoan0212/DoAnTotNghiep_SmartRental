@@ -7,11 +7,15 @@ import { useAuth } from '@/src/auth/AuthContext';
 import { api, resolveMediaUrl } from '@/src/lib/api';
 import { formatCompactPrice } from '@/src/lib/format';
 import { theme } from '@/src/theme';
-import type { ChatConversation, RoomDetail } from '@/src/types';
+import type { ChatConversation, RoomDetail, User } from '@/src/types';
 
 export default function RoomDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user } = useAuth();
+  return <RoomDetailContent key={`${id}-${user?.id || 'guest'}`} id={id} user={user} />;
+}
+
+function RoomDetailContent({ id, user }: { id: string; user: User | null }) {
   const [room, setRoom] = useState<RoomDetail | null>(null);
   const [favorited, setFavorited] = useState(false);
   const [busy, setBusy] = useState(true);
@@ -20,7 +24,6 @@ export default function RoomDetailScreen() {
 
   useEffect(() => {
     let active = true;
-    setBusy(true); setError('');
     Promise.all([
       api.get<RoomDetail>(`/rooms/${id}`),
       user ? api.get<{ isFavorited?: boolean; favorited?: boolean }>(`/favorites/${id}/status`).catch(() => null) : Promise.resolve(null),

@@ -15,6 +15,9 @@ import java.util.UUID;
 @AllArgsConstructor
 @Schema(description = "Trạng thái giao dịch ký số VNPT SmartCA")
 public class SmartCaStatusResponse {
+    private boolean verified;
+    private boolean sandbox;
+    private String expiresAt;
 
     @Schema(description = "ID hợp đồng")
     private UUID contractId;

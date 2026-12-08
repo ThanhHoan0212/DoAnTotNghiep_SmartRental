@@ -6,7 +6,6 @@ import com.phongtro.backend.dto.request.LoginRequest;
 import com.phongtro.backend.dto.request.RefreshTokenRequest;
 import com.phongtro.backend.dto.request.RegisterRequest;
 import com.phongtro.backend.dto.request.ResetPasswordRequest;
-import com.phongtro.backend.dto.request.SendLoginOtpRequest;
 import com.phongtro.backend.dto.request.SendRegisterOtpRequest;
 import com.phongtro.backend.dto.response.AuthResponse;
 import com.phongtro.backend.dto.response.TokenRefreshResponse;
@@ -44,15 +43,8 @@ public class AuthController {
         );
     }
 
-    @PostMapping("/login/send-otp")
-    @Operation(summary = "Gửi mã OTP đăng nhập về Gmail", description = "Xác thực email và mật khẩu, sau đó gửi mã OTP 6 chữ số về Gmail")
-    public ResponseEntity<ApiResponse<Void>> sendLoginOtp(@Valid @RequestBody SendLoginOtpRequest request) {
-        authService.sendLoginOtp(request);
-        return ResponseEntity.ok(ApiResponse.success("Mã OTP xác thực đăng nhập đã được gửi về Gmail của bạn", null));
-    }
-
     @PostMapping("/login")
-    @Operation(summary = "Đăng nhập hệ thống", description = "Xác thực email, mật khẩu và mã OTP nhận qua Gmail để cấp JWT Access Token và Refresh Token")
+    @Operation(summary = "Đăng nhập hệ thống", description = "Xác thực email và mật khẩu để cấp JWT Access Token và Refresh Token")
     public ResponseEntity<ApiResponse<AuthResponse>> login(@Valid @RequestBody LoginRequest request) {
         AuthResponse response = authService.login(request);
         return ResponseEntity.ok(ApiResponse.success("Đăng nhập thành công", response));

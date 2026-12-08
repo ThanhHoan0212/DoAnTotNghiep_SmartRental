@@ -1313,7 +1313,7 @@ export default function ContractDetailPage() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
               <div>
                 <h3 style={{ margin: '0 0 4px', fontSize: '18px', color: '#0f172a', fontWeight: 700 }}>
-                  Nhật ký hoạt động & Kiểm toán hợp đồng (Audit Trail)
+                  Lịch sử hợp đồng
                 </h3>
                 <p style={{ margin: 0, color: '#64748b', fontSize: '14px' }}>
                   Toàn bộ các thao tác tác động vào hợp đồng được ghi nhận tự động, bất biến và minh bạch.

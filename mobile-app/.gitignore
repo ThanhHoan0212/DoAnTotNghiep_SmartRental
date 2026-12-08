@@ -23,6 +23,7 @@ expo-env.d.ts
 
 # debug
 npm-debug.*
+local-*.log
 yarn-debug.*
 yarn-error.*
 

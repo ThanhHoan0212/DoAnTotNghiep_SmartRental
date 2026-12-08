@@ -1,0 +1,50 @@
+.site-header.header { height: var(--sr-header-height); background: var(--sr-surface); border-bottom: 1px solid #e6ece7; z-index: 100; }
+.site-header .header-content { position: relative; display: flex; gap: 24px; }
+.site-header .logo { flex-shrink: 0; font-size: 21px; letter-spacing: -.6px; }
+.site-header .site-navigation { display: flex; flex: 1; gap: 2px; margin: 0; }
+.site-header .site-navigation a { padding: 10px 9px; font-size: 14px; color: var(--sr-muted); }
+.site-header .site-navigation .navigation-post { display: none; }
+.site-header .header-actions { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.site-header .user-menu { position: relative; }
+.site-header .header-account { min-width: 44px; min-height: 44px; display: flex; align-items: center; gap: 8px; max-width: 190px; padding: 6px; border: 0; border-radius: 10px; background: transparent; color: #243c30; }
+.site-header .header-account:hover { background: #f3f7f3; }
+.site-header .header-account-name { max-width: 100px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; font-weight: 600; }
+.site-header .header-account-avatar { display: grid; place-items: center; width: 34px; height: 34px; flex-shrink: 0; border-radius: 50%; background-color: #eaf2ea; background-size: cover; background-position: center; color: var(--sr-green); font-weight: 650; }
+.site-header .header-account-check { color: var(--sr-green); flex-shrink: 0; }
+.site-header .header-profile-menu { position: absolute; top: calc(100% + 14px); right: 0; width: min(280px, calc(100vw - 32px)); max-height: calc(100dvh - var(--sr-header-height) - 32px); overflow-y: auto; padding: 6px; border: 1px solid #e3eae4; border-radius: 14px; background: var(--sr-surface); box-shadow: 0 14px 44px #1e332418; z-index: 110; }
+.site-header .header-profile-summary { display: grid; gap: 4px; padding: 12px; margin-bottom: 4px; border-bottom: 1px solid #eef1ed; overflow-wrap: anywhere; }
+.site-header .header-profile-summary strong { font-size: 14px; }
+.site-header .header-profile-summary span { font-size: 12px; color: var(--sr-muted); }
+.site-header .header-profile-menu > a, .site-header .header-profile-menu > button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 10px 12px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 14px; text-align: left; color: #405646; }
+.site-header .header-profile-menu > a:hover { background: #f2f6ef; }
+.site-header .header-profile-menu > .header-logout { margin-top: 4px; color: #b53c3c; border-top: 1px solid #eef1ed; border-radius: 0 0 8px 8px; }
+.site-header .header-logout:hover { background: #fff4f3; }
+.site-header .header-navigation-toggle { display: none; align-items: center; justify-content: center; width: 44px; height: 44px; border: 1px solid #e3eae4; border-radius: 10px; background: var(--sr-surface); color: #385941; }
+.site-header .nav-badge { position: static; margin-left: 4px; display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: #e4eee3; color: var(--sr-green); font-size: 12px; line-height: 1; }
+@media (max-width: 480px) {
+  .site-header .logo { font-size: 16px; }
+  .site-header .logo-mark { width: 28px; height: 30px; }
+  .site-header .header-account { padding: 4px; }
+  .site-header .header-account-avatar { width: 32px; height: 32px; }
+  .site-header .header-post { display: none; }
+  .site-header .header-account > svg { display: none; }
+  .site-header .site-navigation .navigation-post { display: block; }
+}
+@media (max-width: 1199px) {
+  .site-header.header { height: 68px; }
+  .site-header .header-navigation-toggle { display: inline-flex; }
+  .site-header .site-navigation { display: none; position: absolute; top: calc(var(--sr-header-height) - 1px); left: 0; right: 0; flex-direction: column; gap: 4px; padding: 12px; border: 1px solid #e3eae4; border-radius: 0 0 14px 14px; background: var(--sr-surface); box-shadow: 0 16px 28px #1e332410; }
+  .site-header .site-navigation.is-open { display: flex; max-height: calc(100dvh - var(--sr-header-height) - 24px); overflow-y: auto; }
+  .site-header .site-navigation a { min-height: 44px; font-size: 14px; }
+}
+@media (max-width: 600px) {
+  .site-header .header-content { gap: 10px; }
+  .site-header .header-actions { gap: 6px; }
+  .site-header .header-account-name, .site-header .header-account-check, .site-header .header-register { display: none; }
+  .site-header .header-account { gap: 2px; }
+  .site-header .header-post { min-height: 38px; padding: 8px 10px; font-size: 12px; }
+  .site-header .logo { gap: 6px; }
+
+}
+
+.site-header .notification-bell-btn { min-width: 44px; min-height: 44px; }

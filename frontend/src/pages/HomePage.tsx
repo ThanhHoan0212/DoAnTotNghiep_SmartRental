@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Search, Sparkles, ArrowUpRight, Heart, MapPin } from "lucide-react";
+import { Search, Sparkles } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import RoomCard from "../components/RoomCard";
 import { roomService } from "../services/roomService";
@@ -102,12 +102,12 @@ export default function HomePage() {
           </h1>
 
           <p>
-            Khám phá hàng ngàn phòng trọ chất lượng với thông tin minh bạch,
-            hình ảnh thực tế và tích hợp AI hỗ trợ tìm kiếm tối ưu.
+            Tìm phòng theo khu vực, mức giá và tiện ích bạn cần.
+            Lưu tin yêu thích và liên hệ trực tiếp với chủ phòng.
           </p>
 
-          <form onSubmit={handleSearchSubmit} className="search-box">
-            <Search size={21} />
+          <form onSubmit={handleSearchSubmit} className="search-box" role="search">
+            <Search size={21} aria-hidden="true" />
 
             <input
               type="text"
@@ -131,9 +131,7 @@ export default function HomePage() {
           </div>
         </div>
         <div className="home-hero-visual">
-          <img src="https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&w=1000&q=85" alt="Không gian căn hộ sáng thoáng với khu vực sinh hoạt và phòng ngủ" fetchPriority="high" />
-          <Link to="/rooms" className="home-hero-card"><span className="home-hero-icon"><MapPin size={22} /></span><span><small>BẮT ĐẦU TÌM KIẾM</small><strong>Nơi ở tiếp theo của bạn</strong></span><ArrowUpRight size={20} /></Link>
-          <Link to="/favorites" className="home-hero-save"><Heart size={17} /> Phòng bạn yêu thích</Link>
+          <img src="https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&w=1000&q=85" alt="Không gian căn hộ sáng thoáng với khu vực sinh hoạt và phòng ngủ" width={1000} height={750} fetchPriority="high" />
         </div>
         </div>
       </section>
@@ -149,23 +147,16 @@ export default function HomePage() {
             </div>
 
             <div className="home-recommendation-actions">
-              {hasAiRecs && <button type="button" className="btn btn-outline" onClick={retryRecommendations}>Làm mới gợi ý</button>}
+              <button type="button" className="btn btn-outline" disabled={recommendationsLoading} onClick={retryRecommendations}>{recommendationsLoading ? 'Đang tải…' : hasAiRecs ? 'Làm mới gợi ý' : 'Gợi ý cho tôi'}</button>
               <Link to="/rooms" className="view-all">Xem tất cả →</Link>
             </div>
           </div>
 
           {hasAiRecs && <p className="home-recommendation-description">{recommendationPresentation.description}</p>}
+          {!hasAiRecs && !recommendationsLoading && recommendationAttempt > 0 && <p className="home-recommendation-description" role="status">
+            {recommendations.status === 'unavailable' ? 'Chưa tải được gợi ý. Bạn có thể xem các phòng bên dưới hoặc thử lại.' : 'Chưa có gợi ý phù hợp. Bạn có thể tìm thêm theo khu vực và mức giá.'}
+          </p>}
 
-          {!hasAiRecs && (
-            <div className="home-room-notice" role="status" aria-live="polite">
-              <p>{recommendationsLoading ? 'Đang tải gợi ý AI…' : recommendations.status === 'unavailable'
-                ? 'Gợi ý AI hiện chưa khả dụng. Bạn vẫn có thể khám phá các phòng nổi bật bên dưới.'
-                : recommendations.status === 'unmatched'
-                  ? 'Các phòng AI đề xuất hiện không còn trong danh sách công khai. Bạn có thể xem các phòng nổi bật bên dưới.'
-                  : 'Chưa có gợi ý AI phù hợp. Bạn có thể khám phá các phòng nổi bật bên dưới.'}</p>
-              {!recommendationsLoading && <button type="button" className="btn btn-outline" onClick={retryRecommendations}>Thử lại gợi ý AI</button>}
-            </div>
-          )}
           {!hasAiRecs && featured.status === 'loading' && <div className="home-room-state" role="status">Đang tải danh sách phòng…</div>}
           {!hasAiRecs && featured.status === 'error' && <div className="home-room-state home-room-state-error" role="alert"><p>Không tải được danh sách phòng. Vui lòng kiểm tra kết nối và thử lại.</p><button type="button" className="btn btn-primary" onClick={retryFeatured}>Thử lại tải phòng</button></div>}
           {!hasAiRecs && featured.status === 'empty' && <div className="home-room-state" role="status"><p>Chưa có phòng nào được đăng công khai.</p><button type="button" className="btn btn-outline" onClick={retryFeatured}>Tải lại danh sách</button></div>}
@@ -184,8 +175,8 @@ export default function HomePage() {
                     });
                   }}
                 />
-                {hasAiRecs && <p className="home-recommendation-reason"><Sparkles size={15} aria-hidden="true" />
-                  <span>{recommendations.reasons[room.id] || 'Phòng đang còn trống trong danh mục hiện tại. Xem chi tiết để cân nhắc mức giá và tiện ích.'}</span>
+                {hasAiRecs && recommendations.reasons[room.id] && <p className="home-recommendation-reason"><Sparkles size={15} aria-hidden="true" />
+                  <span>{recommendations.reasons[room.id]}</span>
                 </p>}
               </div>
             ))}

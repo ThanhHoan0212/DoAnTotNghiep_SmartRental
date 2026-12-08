@@ -18,6 +18,7 @@ import {
 import type { InvoiceDetail, ConfirmPaymentPayload } from '../types/invoice';
 import { invoiceService } from '../services/invoiceService';
 import './InvoiceDetailModal.css';
+import UploadedImage from './UploadedImage';
 
 interface InvoiceDetailModalProps {
   invoice: InvoiceDetail;
@@ -529,7 +530,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
         {selectedPhoto && (
           <div className="invoice-modal-overlay" style={{ zIndex: 1200 }} onClick={() => setSelectedPhoto(null)}>
             <div style={{ maxWidth: 600, maxHeight: '80vh', position: 'relative' }} onClick={(e) => e.stopPropagation()}>
-              <img src={selectedPhoto} alt="Chỉ số đồng hồ" style={{ width: '100%', maxHeight: '80vh', objectFit: 'contain', borderRadius: 8 }} />
+              <UploadedImage src={selectedPhoto} alt="Chỉ số đồng hồ" style={{ width: '100%', maxHeight: '80vh', objectFit: 'contain', borderRadius: 8 }} />
               <button
                 onClick={() => setSelectedPhoto(null)}
                 style={{ position: 'absolute', top: 10, right: 10, background: '#000', color: '#fff', border: 'none', borderRadius: '50%', width: 32, height: 32, cursor: 'pointer' }}

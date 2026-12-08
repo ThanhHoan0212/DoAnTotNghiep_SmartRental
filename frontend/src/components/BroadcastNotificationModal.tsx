@@ -62,10 +62,10 @@ export const BroadcastNotificationModal: React.FC<Props> = ({ onClose, onSuccess
             </div>
             <div>
               <h3 style={{ margin: 0, fontSize: '1.1rem', color: '#0f172a' }}>
-                Phát sóng Thông báo Đa kênh
+                Gửi thông báo
               </h3>
               <p style={{ margin: '3px 0 0', fontSize: '0.84rem', color: '#64748b' }}>
-                Gửi thông báo broadcast toàn hệ thống hoặc theo nhóm người dùng
+                Gửi đến tất cả tài khoản hoặc một nhóm người dùng.
               </p>
             </div>
           </div>

@@ -1,9 +1,20 @@
 import * as SecureStore from 'expo-secure-store';
+import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import type { ApiEnvelope } from '@/src/types';
+import { resolveApiBaseUrl } from './apiUrl';
 
-const fallbackHost = Platform.OS === 'android' ? 'http://10.0.2.2:8080' : 'http://localhost:8080';
-export const API_BASE_URL = (process.env.EXPO_PUBLIC_API_URL || `${fallbackHost}/api/v1`).replace(/\/$/, '');
+export const API_BASE_URL = resolveApiBaseUrl(process.env.EXPO_PUBLIC_API_URL, Constants.expoConfig?.hostUri, Platform.OS, __DEV__);
+
+async function fetchWithTimeout(url: string, options: RequestInit) {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (options.signal?.aborted) abort();
+  options.signal?.addEventListener('abort', abort, { once: true });
+  const timer = setTimeout(abort, 30000);
+  try { return await fetch(url, { ...options, signal: controller.signal }); }
+  finally { clearTimeout(timer); options.signal?.removeEventListener('abort', abort); }
+}
 
 const ACCESS_KEY = 'smartrental.accessToken';
 const REFRESH_KEY = 'smartrental.refreshToken';
@@ -48,17 +59,17 @@ async function refreshAccessToken(): Promise<string | null> {
     const refreshToken = await readItem(REFRESH_KEY);
     if (!refreshToken) return null;
     try {
-      const response = await fetch(`${API_BASE_URL}/auth/refresh-token`, {
+      const response = await fetchWithTimeout(`${API_BASE_URL}/auth/refresh-token`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ refreshToken }),
       });
+      if ([400, 401, 403].includes(response.status)) { await clearTokens(); return null; }
       const envelope = (await response.json()) as ApiEnvelope<{ accessToken: string; refreshToken?: string }>;
       if (!response.ok || !envelope.success || !envelope.data?.accessToken) throw new Error('Phiên đăng nhập đã hết hạn.');
       await saveTokens(envelope.data.accessToken, envelope.data.refreshToken || refreshToken);
       return envelope.data.accessToken;
     } catch {
-      await clearTokens();
       return null;
     }
   })();
@@ -77,9 +88,9 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}, ret
 
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, { ...options, headers });
+    response = await fetchWithTimeout(`${API_BASE_URL}${path}`, { ...options, headers });
   } catch {
-    throw new Error('Không kết nối được máy chủ. Kiểm tra backend và địa chỉ API trong .env.');
+    throw new Error(`Không kết nối được máy chủ ${API_BASE_URL}. Kiểm tra backend, kết nối cùng Wi-Fi và quyền truy cập mạng nội bộ.`);
   }
 
   if (response.status === 401 && retry && !path.startsWith('/auth/')) {
@@ -111,8 +122,8 @@ export function resolveMediaUrl(path?: string | null): string | undefined {
 
 export const api = {
   get: <T,>(path: string) => apiRequest<T>(path),
-  post: <T,>(path: string, body?: unknown) => apiRequest<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) }),
-  put: <T,>(path: string, body?: unknown) => apiRequest<T>(path, { method: 'PUT', body: body === undefined ? undefined : JSON.stringify(body) }),
+  post: <T,>(path: string, body?: unknown) => apiRequest<T>(path, { method: 'POST', body: body instanceof FormData ? body : body === undefined ? undefined : JSON.stringify(body) }),
+  put: <T,>(path: string, body?: unknown) => apiRequest<T>(path, { method: 'PUT', body: body instanceof FormData ? body : body === undefined ? undefined : JSON.stringify(body) }),
   patch: <T,>(path: string, body?: unknown) => apiRequest<T>(path, { method: 'PATCH', body: body === undefined ? undefined : JSON.stringify(body) }),
   delete: <T,>(path: string) => apiRequest<T>(path, { method: 'DELETE' }),
 };

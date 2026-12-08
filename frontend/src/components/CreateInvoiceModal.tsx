@@ -7,13 +7,13 @@ import {
   Wifi,
   Calendar,
   AlertCircle,
-  Camera,
   CheckCircle,
 } from 'lucide-react';
 import type { CreateInvoicePayload, InvoiceDetail, WaterCalculationType } from '../types/invoice';
 import type { Contract } from '../types/contract';
 import { invoiceService } from '../services/invoiceService';
 import './CreateInvoiceModal.css';
+import ImageUploader from './ImageUploader';
 
 interface CreateInvoiceModalProps {
   contracts: Contract[];
@@ -83,6 +83,8 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
   const [discountReason, setDiscountReason] = useState<string>(editInvoice?.discountReason || '');
 
   const [notes, setNotes] = useState<string>(editInvoice?.notes || '');
+  const [uploadingElectricity, setUploadingElectricity] = useState(false);
+  const [uploadingWater, setUploadingWater] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -148,6 +150,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
   );
 
   const handleSubmit = async (isIssued: boolean) => {
+    if (loading || uploadingElectricity || uploadingWater) return;
     if (!selectedContractId) {
       setError('Vui lòng chọn hợp đồng thuê phòng.');
       return;
@@ -180,13 +183,13 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
         electricityOldIndex: electricityOldIndex !== '' ? Number(electricityOldIndex) : undefined,
         electricityNewIndex: electricityNewIndex !== '' ? Number(electricityNewIndex) : undefined,
         electricityUnitPrice,
-        electricityMeterImageUrl: electricityMeterImageUrl || undefined,
+        electricityMeterImageUrl,
         waterCalculationType,
         waterOldIndex: waterOldIndex !== '' ? Number(waterOldIndex) : undefined,
         waterNewIndex: waterNewIndex !== '' ? Number(waterNewIndex) : undefined,
         waterUsage: waterCalculationType === 'PER_PERSON' && waterUsage !== '' ? Number(waterUsage) : undefined,
         waterUnitPrice,
-        waterMeterImageUrl: waterMeterImageUrl || undefined,
+        waterMeterImageUrl,
         internetAmount,
         garbageAmount,
         parkingCount,
@@ -260,8 +263,8 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                 <select
                   className="cinv-select"
                   value={selectedContractId}
-                  onChange={(e) => setSelectedContractId(e.target.value)}
-                  disabled={!!editInvoice}
+                  onChange={(e) => (setSelectedContractId(e.target.value), setElectricityMeterImageUrl(''), setWaterMeterImageUrl(''))}
+                  disabled={!!editInvoice || uploadingElectricity || uploadingWater}
                 >
                   {activeContracts.length === 0 ? (
                     <option value="">Không có hợp đồng đang hoạt động</option>
@@ -283,7 +286,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                   className="cinv-select"
                   value={billingMonth}
                   onChange={(e) => setBillingMonth(Number(e.target.value))}
-                  disabled={!!editInvoice}
+                  disabled={!!editInvoice || uploadingElectricity || uploadingWater}
                 >
                   {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
                     <option key={m} value={m}>Tháng {m}</option>
@@ -298,7 +301,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                   className="cinv-input"
                   value={billingYear}
                   onChange={(e) => setBillingYear(Number(e.target.value))}
-                  disabled={!!editInvoice}
+                  disabled={!!editInvoice || uploadingElectricity || uploadingWater}
                 />
               </div>
 
@@ -390,18 +393,9 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
               <span>Thành tiền điện: <strong>{formatVND(electricityAmount)}</strong></span>
             </div>
 
-            <div style={{ marginTop: 10 }}>
-              <label style={{ fontSize: '0.82rem', color: '#64748b', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                <Camera size={14} /> Link ảnh đồng hồ điện (chứng minh minh bạch):
-              </label>
-              <input
-                type="text"
-                className="cinv-input"
-                placeholder="https://... (URL ảnh đồng hồ điện)"
-                value={electricityMeterImageUrl}
-                onChange={(e) => setElectricityMeterImageUrl(e.target.value)}
-              />
-            </div>
+            <ImageUploader key={`electricityMeterImageUrl-${selectedContractId}`} label="Ảnh đồng hồ điện" purpose="METER" contractId={selectedContractId}
+              value={electricityMeterImageUrl ? [electricityMeterImageUrl] : []} onChange={urls => setElectricityMeterImageUrl(urls[0] || '')}
+              disabled={loading || !selectedContractId} onBusyChange={setUploadingElectricity} />
           </div>
 
           {/* Section 3: Tiền nước */}
@@ -480,18 +474,9 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
               <span>Thành tiền nước: <strong>{formatVND(waterAmount)}</strong></span>
             </div>
 
-            <div style={{ marginTop: 10 }}>
-              <label style={{ fontSize: '0.82rem', color: '#64748b', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                <Camera size={14} /> Link ảnh đồng hồ nước:
-              </label>
-              <input
-                type="text"
-                className="cinv-input"
-                placeholder="https://... (URL ảnh đồng hồ nước)"
-                value={waterMeterImageUrl}
-                onChange={(e) => setWaterMeterImageUrl(e.target.value)}
-              />
-            </div>
+            <ImageUploader key={`waterMeterImageUrl-${selectedContractId}`} label="Ảnh đồng hồ nước" purpose="METER" contractId={selectedContractId}
+              value={waterMeterImageUrl ? [waterMeterImageUrl] : []} onChange={urls => setWaterMeterImageUrl(urls[0] || '')}
+              disabled={loading || !selectedContractId} onBusyChange={setUploadingWater} />
           </div>
 
           {/* Section 4: Dịch vụ & Phụ phí */}
@@ -628,21 +613,21 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
 
         {/* Footer */}
         <div className="cinv-modal-footer">
-          <button className="btn btn-secondary" onClick={onClose} disabled={loading}>
+          <button className="btn btn-secondary" onClick={onClose} disabled={loading || uploadingElectricity || uploadingWater}>
             Hủy bỏ
           </button>
           <div style={{ display: 'flex', gap: 10 }}>
             <button
               className="btn btn-outline"
               onClick={() => handleSubmit(false)}
-              disabled={loading}
+              disabled={loading || uploadingElectricity || uploadingWater}
             >
               {loading ? 'Đang lưu...' : 'Lưu bản nháp (DRAFT)'}
             </button>
             <button
               className="btn btn-primary"
               onClick={() => handleSubmit(true)}
-              disabled={loading}
+              disabled={loading || uploadingElectricity || uploadingWater}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
             >
               <CheckCircle size={16} />

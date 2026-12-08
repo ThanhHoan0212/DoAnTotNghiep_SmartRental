@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Bell,
@@ -9,8 +9,6 @@ import {
   MessageSquare,
   AlertCircle,
   Check,
-  Mail,
-  Smartphone,
 } from 'lucide-react';
 import { notificationService } from '../services/notificationService';
 import type { NotificationItem, NotificationType } from '../types/notification';
@@ -22,35 +20,33 @@ export const NotificationBell: React.FC = () => {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [activeTab, setActiveTab] = useState<'ALL' | 'UNREAD'>('ALL');
   const [loading, setLoading] = useState<boolean>(false);
+  const [actionError, setActionError] = useState('');
+  const [loadError, setLoadError] = useState('');
   const dropdownRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
 
   // Load unread count on mount & every 30s
-  const fetchUnreadCount = async () => {
-    try {
-      const count = await notificationService.getUnreadCount();
-      setUnreadCount(count);
-    } catch {
-      // ignore
-    }
-  };
+  const fetchUnreadCount = useCallback(() => notificationService.getUnreadCount()
+    .then(setUnreadCount).catch(() => undefined), []);
 
-  const fetchDropdownNotifications = async () => {
-    try {
-      setLoading(true);
-      const res = await notificationService.getMyNotifications(
+  const dropdownRequest = useRef(0);
+  const fetchDropdownNotifications = useCallback(() => {
+    const request = ++dropdownRequest.current;
+    return notificationService.getMyNotifications(
         0,
         8,
         undefined,
         activeTab === 'UNREAD' ? true : undefined
-      );
-      setNotifications(res.content || []);
-    } catch {
-      // ignore
-    } finally {
-      setLoading(false);
-    }
-  };
+      ).then(res => {
+        if (request !== dropdownRequest.current) return;
+        setNotifications(res.content || []);
+        setLoadError('');
+      }).catch(() => {
+        if (request === dropdownRequest.current) setLoadError('Chưa tải được thông báo. Vui lòng thử lại.');
+      }).finally(() => {
+        if (request === dropdownRequest.current) setLoading(false);
+      });
+  }, [activeTab]);
 
   useEffect(() => {
     fetchUnreadCount();
@@ -64,13 +60,15 @@ export const NotificationBell: React.FC = () => {
       clearInterval(interval);
       window.removeEventListener('smartrental:notifications-updated', handleSync);
     };
-  }, [isOpen]);
+  }, [isOpen, fetchUnreadCount, fetchDropdownNotifications]);
 
   useEffect(() => {
+    const pendingRequests = dropdownRequest;
     if (isOpen) {
       fetchDropdownNotifications();
     }
-  }, [isOpen, activeTab]);
+    return () => { pendingRequests.current++; };
+  }, [isOpen, fetchDropdownNotifications]);
 
   // Click outside to close
   useEffect(() => {
@@ -84,18 +82,20 @@ export const NotificationBell: React.FC = () => {
   }, []);
 
   const handleToggle = () => {
+    if (!isOpen) setLoading(true);
     setIsOpen(!isOpen);
   };
 
   const handleMarkAllRead = async (e: React.MouseEvent) => {
     e.stopPropagation();
+    setActionError('');
     try {
       await notificationService.markAllAsRead();
       setUnreadCount(0);
       setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
       window.dispatchEvent(new Event('smartrental:notifications-updated'));
-    } catch (err: any) {
-      alert(err.message || 'Không thể đánh dấu đã đọc.');
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Chưa đánh dấu được thông báo. Vui lòng thử lại.');
     }
   };
 
@@ -164,7 +164,8 @@ export const NotificationBell: React.FC = () => {
         className={`notification-bell-btn ${isOpen ? 'active' : ''}`}
         onClick={handleToggle}
         aria-label="Thông báo"
-        title="Trung tâm thông báo đa kênh"
+        title="Thông báo"
+        aria-expanded={isOpen}
       >
         <Bell size={20} />
         {unreadCount > 0 && (
@@ -202,25 +203,28 @@ export const NotificationBell: React.FC = () => {
             <button
               type="button"
               className={`notification-dropdown-tab ${activeTab === 'ALL' ? 'active' : ''}`}
-              onClick={() => setActiveTab('ALL')}
+              onClick={() => { if (activeTab !== 'ALL') setLoading(true); setActiveTab('ALL'); }}
             >
               Tất cả
             </button>
             <button
               type="button"
               className={`notification-dropdown-tab ${activeTab === 'UNREAD' ? 'active' : ''}`}
-              onClick={() => setActiveTab('UNREAD')}
+              onClick={() => { if (activeTab !== 'UNREAD') setLoading(true); setActiveTab('UNREAD'); }}
             >
               Chưa đọc {unreadCount > 0 ? `(${unreadCount})` : ''}
             </button>
           </div>
 
           {/* List */}
+          {actionError && <p role="alert" className="inline-action-error">{actionError}</p>}
           <div className="notification-dropdown-list">
             {loading ? (
               <div style={{ padding: '24px 16px', textAlign: 'center', color: '#64748b', fontSize: '13px' }}>
                 Đang tải thông báo...
               </div>
+            ) : loadError ? (
+              <p className="inline-action-error" role="alert">{loadError} <button type="button" className="btn btn-outline" onClick={() => { setLoading(true); void fetchDropdownNotifications(); }}>Thử lại</button></p>
             ) : notifications.length === 0 ? (
               <div className="notification-empty-dropdown">
                 {activeTab === 'UNREAD'
@@ -247,18 +251,6 @@ export const NotificationBell: React.FC = () => {
                       </span>
                     </div>
                     <div className="notification-item-text">{notif.content}</div>
-                    <div className="notification-item-footer">
-                      {notif.channelsSentList?.includes('EMAIL') && (
-                        <span className="channel-tag email" title="Đã gửi qua Email">
-                          <Mail size={10} /> Email
-                        </span>
-                      )}
-                      {notif.channelsSentList?.includes('SMS') && (
-                        <span className="channel-tag sms" title="Đã gửi qua SMS/Zalo">
-                          <Smartphone size={10} /> SMS
-                        </span>
-                      )}
-                    </div>
                   </div>
                   {!notif.isRead && <span className="notification-unread-dot" />}
                 </div>
@@ -277,7 +269,7 @@ export const NotificationBell: React.FC = () => {
                 navigate('/notifications');
               }}
             >
-              Xem tất cả thông báo & Cài đặt đa kênh &rarr;
+              Xem tất cả thông báo &rarr;
             </a>
           </div>
         </div>

@@ -31,6 +31,5 @@ export default function AdminUsers() {
         {user.status !== 'BANNED' && <button className="admin-danger" disabled={busy} onClick={() => void update(user, 'BANNED')}>Khóa tài khoản</button>}
       </div>}</td></tr>)}
     </tbody></table></div>{!data.content.length && <Empty />}<Pager data={data} change={setPage} /></div>}
-    <p className="admin-note">Tài khoản bị khóa mất quyền gọi API ngay cả khi phiên đăng nhập cũ vẫn còn thời hạn.</p>
   </>;
 }

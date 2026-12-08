@@ -1,6 +1,7 @@
-import { api } from './api';
+import { api, requestBlob } from './api';
 import type {
   SmartCaCertificateInfo,
+  SmartCaCapabilities,
   SmartCaConfirmRequest,
   SmartCaInitiateRequest,
   SmartCaInitiateResponse,
@@ -8,6 +9,19 @@ import type {
 } from '../types/smartca';
 
 export const smartcaService = {
+  async capabilities(): Promise<SmartCaCapabilities> {
+    return (await api.get<SmartCaCapabilities>('/smartca/capabilities')).data;
+  },
+  async current(contractId: string): Promise<SmartCaInitiateResponse | null> {
+    return (await api.get<SmartCaInitiateResponse | null>(`/contracts/${contractId}/smartca/current`)).data;
+  },
+  async cancel(contractId: string, transactionId: string): Promise<SmartCaStatusResponse> {
+    return (await api.post<SmartCaStatusResponse>(`/contracts/${contractId}/smartca/cancel/${transactionId}`)).data;
+  },
+  async documentInfo(contractId: string): Promise<{mode: string; signatureCount: number; integrityVerified: boolean}> {
+    return (await api.get<{mode: string; signatureCount: number; integrityVerified: boolean}>(`/contracts/${contractId}/smartca/document/info`)).data;
+  },
+  async downloadDocument(contractId: string) { return requestBlob(`/contracts/${contractId}/smartca/document`); },
   /**
    * Khởi tạo giao dịch ký số hợp đồng qua VNPT SmartCA
    */
@@ -17,7 +31,7 @@ export const smartcaService = {
   },
 
   /**
-   * Xác nhận ký số (qua mã PIN hoặc sandbox confirm)
+   * Chỉ xác nhận mô phỏng khi máy chủ cho phép. Ký thật xác nhận trên ứng dụng SmartCA.
    */
   async confirm(contractId: string, request: SmartCaConfirmRequest): Promise<SmartCaStatusResponse> {
     const res = await api.post<SmartCaStatusResponse>(`/contracts/${contractId}/smartca/confirm`, request);

@@ -1,535 +1,175 @@
 package com.phongtro.backend.service.client.impl;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.*;
 import com.phongtro.backend.config.VnptSmartCaProperties;
 import com.phongtro.backend.dto.smartca.SmartCaCertificateInfo;
+import com.phongtro.backend.entity.SmartCaTransaction;
+import com.phongtro.backend.exception.*;
+import com.phongtro.backend.repository.SmartCaTransactionRepository;
+import com.phongtro.backend.service.*;
 import com.phongtro.backend.service.client.VnptSmartCaClient;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
-import org.springframework.web.reactive.function.BodyInserters;
-import org.springframework.web.reactive.function.client.WebClient;
-import org.springframework.web.reactive.function.client.WebClientResponseException;
-
+import java.net.*;
+import java.net.http.*;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.time.Duration;
-import java.time.Instant;
+import java.time.*;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 
-@Slf4j
-@Component
-@RequiredArgsConstructor
+@Component @RequiredArgsConstructor
 public class VnptSmartCaClientImpl implements VnptSmartCaClient {
+    private final VnptSmartCaProperties config;
+    private final ObjectMapper json;
+    private final SmartCaTransactionRepository transactions;
+    private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).followRedirects(HttpClient.Redirect.NEVER).build();
 
-    private final VnptSmartCaProperties smartCaProperties;
-    private final ObjectMapper objectMapper;
-
-    // Token caching
-    private volatile String cachedAccessToken;
-    private volatile Instant tokenExpiresAt = Instant.MIN;
-
-    // In-memory registry for pending transactions
-    private final Map<String, TxnState> transactionRegistry = new ConcurrentHashMap<>();
-
-    private record TxnState(
-            String transactionId,
-            String vnptTranCode,
-            String userId,
-            String userName,
-            String docId,
-            String dataHash,
-            boolean isSandbox,
-            boolean isSigned,
-            Instant createdAt,
-            String signatureValue,
-            String certSerial,
-            String certSubject
-    ) {}
-
-    @Override
-    public synchronized String getAccessToken() {
-        if (cachedAccessToken != null && Instant.now().isBefore(tokenExpiresAt)) {
-            return cachedAccessToken;
-        }
-
-        try {
-            log.info("Requesting VNPT SmartCA Access Token from {}", smartCaProperties.getAuthUrl());
-            WebClient webClient = WebClient.builder()
-                    .baseUrl(smartCaProperties.getAuthUrl())
-                    .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_FORM_URLENCODED_VALUE)
-                    .build();
-
-            String response = webClient.post()
-                    .body(BodyInserters.fromFormData("client_id", smartCaProperties.getClientId())
-                            .with("client_secret", smartCaProperties.getClientSecret())
-                            .with("grant_type", "client_credentials"))
-                    .retrieve()
-                    .bodyToMono(String.class)
-                    .timeout(Duration.ofSeconds(10))
-                    .block();
-
-            JsonNode root = objectMapper.readTree(response);
-            String token = root.path("access_token").asText();
-            int expiresIn = root.path("expires_in").asInt(3600);
-
-            if (token != null && !token.isEmpty()) {
-                this.cachedAccessToken = token;
-                // Expire 300s earlier for safety
-                this.tokenExpiresAt = Instant.now().plusSeconds(Math.max(60, expiresIn - 300));
-                log.info("Successfully fetched VNPT SmartCA Access Token (valid for {}s)", expiresIn);
-                return token;
-            }
-        } catch (Exception e) {
-            log.error("Failed to obtain VNPT SmartCA Access Token: {}", e.getMessage());
-        }
-
-        return null;
+    @Override public String getAccessToken() {
+        if (!config.hasCredentials()) throw unavailable("Máy chủ chưa cấu hình tài khoản tích hợp SmartCA.");
+        String body = "client_id=" + encode(config.getClientId()) + "&client_secret=" + encode(config.getClientSecret()) + "&grant_type=client_credentials";
+        JsonNode result = send(config.getAuthUrl(), body, "application/x-www-form-urlencoded", null);
+        String token = result.path("access_token").asText();
+        if (token.isBlank()) throw unavailable("SmartCA chưa cấp mã truy cập cho tài khoản tích hợp.");
+        return token;
     }
-
-    @Override
-    public List<SmartCaCertificateInfo> getCertificates(String userId) {
-        List<SmartCaCertificateInfo> certs = new ArrayList<>();
-        if (userId == null || userId.trim().isEmpty()) {
-            return certs;
+    @Override public List<SmartCaCertificateInfo> getCertificates(String userId) {
+        if (config.isSandboxMode()) return List.of(); // No fabricated certificate masquerading as a CA-issued certificate.
+        requireCredentials();
+        JsonNode result = post("/v1/credentials/get_certificate", Map.of("sp_id", config.getSpId(), "sp_password", config.getSpPassword(),
+                "user_id", userId, "serial_number", "", "transaction_id", "SR_CERT_"+UUID.randomUUID()));
+        requireSuccess(result);
+        JsonNode list = result.path("data").path("user_certificates");
+        if (!list.isArray()) throw unavailable("Phản hồi danh sách chứng thư SmartCA không hợp lệ.");
+        List<SmartCaCertificateInfo> output = new ArrayList<>();
+        for (JsonNode cert : list) {
+            String chain = SigningCertificateValidator.pem(cert.path("chain_data").path("ca_cert").asText(""))
+                    + SigningCertificateValidator.pem(cert.path("chain_data").path("root_cert").asText(""));
+            output.add(SmartCaCertificateInfo.builder().serialNumber(cert.path("serial_number").asText())
+                    .subject(value(cert,"cert_subject","subject")).issuer(cert.path("issuer").asText("VNPT-CA"))
+                    .validFrom(value(cert,"cert_valid_from","valid_from")).validTo(value(cert,"cert_valid_to","valid_to"))
+                    .status(value(cert,"cert_status","status")).certificatePem(SigningCertificateValidator.pem(cert.path("cert_data").asText("")))
+                    .chainPem(chain).build());
         }
-
-        try {
-            String url = smartCaProperties.getBaseUrl() + "/v1/credentials/get_certificate";
-            Map<String, Object> reqBody = new HashMap<>();
-            reqBody.put("sp_id", smartCaProperties.getSpId());
-            reqBody.put("sp_password", smartCaProperties.getSpPassword());
-            reqBody.put("user_id", userId.trim());
-            reqBody.put("serial_number", "");
-            reqBody.put("transaction_id", "SP_CA_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12));
-
-            log.info("Calling VNPT SmartCA Get Certificate for user [{}] at {}", userId, url);
-            WebClient webClient = WebClient.builder()
-                    .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
-                    .build();
-
-            String response = webClient.post()
-                    .uri(url)
-                    .bodyValue(reqBody)
-                    .retrieve()
-                    .bodyToMono(String.class)
-                    .timeout(Duration.ofSeconds(10))
-                    .block();
-
-            log.debug("VNPT SmartCA Get Certificate response: {}", response);
-            JsonNode root = objectMapper.readTree(response);
-            JsonNode dataNode = root.path("data");
-            JsonNode certsNode = dataNode.path("user_certificates");
-
-            if (certsNode.isArray()) {
-                for (JsonNode cNode : certsNode) {
-                    certs.add(SmartCaCertificateInfo.builder()
-                            .serialNumber(cNode.path("serial_number").asText())
-                            .subject(cNode.path("subject").asText())
-                            .issuer(cNode.path("issuer").asText("VNPT-CA"))
-                            .validFrom(cNode.path("valid_from").asText())
-                            .validTo(cNode.path("valid_to").asText())
-                            .status(cNode.path("status").asText("OPERATIONAL"))
-                            .build());
-                }
-            }
-        } catch (WebClientResponseException e) {
-            log.warn("VNPT SmartCA Get Certificate returned HTTP {}: {}", e.getStatusCode(), e.getResponseBodyAsString());
-        } catch (Exception e) {
-            log.warn("Error calling VNPT SmartCA Get Certificate: {}", e.getMessage());
-        }
-
-        // If no certificate found in VNPT gateway and sandbox mode enabled, provide sandbox certificate
-        if (certs.isEmpty() && smartCaProperties.isSandboxMode()) {
-            certs.add(SmartCaCertificateInfo.builder()
-                    .serialNumber("VNPT-CA-" + Math.abs(userId.hashCode()))
-                    .subject("CN=" + userId + ", O=VNPT SmartCA Test, C=VN")
-                    .issuer("VNPT-CA Remote Signing Sub-CA")
-                    .validFrom(Instant.now().toString())
-                    .validTo(Instant.now().plus(Duration.ofDays(365)).toString())
-                    .status("OPERATIONAL")
-                    .build());
-        }
-
-        return certs;
+        return output;
     }
-
-    @Override
-    public SmartCaSignInitResult initiateSign(String userId, String userName, String transactionId, String docId, String dataHashHex, String serialNumber) {
-        String cleanUserId = userId != null ? userId.trim() : "";
-        String txnId = (transactionId != null && !transactionId.isEmpty())
-                ? transactionId
-                : "SP_CA_" + System.currentTimeMillis();
-
-        if (smartCaProperties.isSandboxMode()) {
-            transactionRegistry.put(txnId, new TxnState(txnId, txnId, cleanUserId, userName, docId, dataHashHex,
-                    true, false, Instant.now(), null, null, null));
-            return new SmartCaSignInitResult(true, txnId, "PENDING_CONFIRMATION", "Đã tạo bước ký thử nghiệm; đây không phải chữ ký số thật.", true);
+    @Override public SmartCaSignInitResult initiateSign(String userId, String userName, String transactionId, String docId, String hash, String serial) {
+        SmartCaTransaction txn = bound(transactionId, userId);
+        if (!txn.pending()) return new SmartCaSignInitResult(false,transactionId,txn.getStatus().name(),"Giao dịch đã kết thúc.",txn.isSandbox());
+        if (txn.isSandbox()) {
+            if (!config.isSandboxMode()) throw unavailable("Máy chủ đã tắt chế độ mô phỏng.");
+            txn.setStatus(SmartCaTransaction.Status.PENDING); transactions.save(txn);
+            return new SmartCaSignInitResult(true, transactionId,"PENDING_CONFIRMATION","Chế độ mô phỏng, không tạo chữ ký số thật.",true);
         }
-
-        // Tự động tra cứu serial chứng thư số nếu chưa truyền
-        String resolvedSerial = serialNumber != null ? serialNumber.trim() : "";
-        if (resolvedSerial.isEmpty()) {
-            List<SmartCaCertificateInfo> certs = getCertificates(cleanUserId);
-            if (!certs.isEmpty() && certs.get(0).getSerialNumber() != null
-                    && !certs.get(0).getSerialNumber().startsWith("VNPT-CA-")) {
-                resolvedSerial = certs.get(0).getSerialNumber();
-            }
-        }
-
-        String timeStamp = java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmmss'Z'")
-                .withZone(java.time.ZoneOffset.UTC)
-                .format(Instant.now());
-        Map<String, Object> reqBody = new HashMap<>();
-        reqBody.put("sp_id", smartCaProperties.getSpId());
-        reqBody.put("sp_password", smartCaProperties.getSpPassword());
-        reqBody.put("user_id", cleanUserId);
-        reqBody.put("transaction_id", txnId);
-        reqBody.put("transaction_desc", "Ky hop dong thue phong SmartRental - " + (docId != null ? docId : txnId));
-        reqBody.put("serial_number", resolvedSerial);
-        reqBody.put("time_stamp", timeStamp);
-
-        Map<String, Object> fileItem = new HashMap<>();
-        fileItem.put("doc_id", docId);
-        fileItem.put("file_type", "pdf");
-        fileItem.put("sign_type", "hash");
-        fileItem.put("data_to_be_signed", dataHashHex);
-        reqBody.put("sign_files", List.of(fileItem));
-
-        boolean isRealSuccess = false;
-        String vnptTranCode = txnId;
-        String message = "Đang chờ xác nhận từ ứng dụng VNPT SmartCA trên điện thoại";
-        String status = "PENDING_CONFIRMATION";
-
+        requireCredentials();
+        if (serial == null || serial.isBlank()) throw unavailable("Chưa chọn chứng thư số để gửi yêu cầu ký.");
         try {
-            // Chuẩn VNPT SmartCA sp769: POST /v1/signatures/sign để đẩy thông báo xác nhận ký về app điện thoại
-            String url = smartCaProperties.getBaseUrl() + "/v1/signatures/sign";
-            log.info("Calling VNPT SmartCA Sign API at {} for user [{}] txn [{}]", url, cleanUserId, txnId);
-
-            WebClient webClient = WebClient.builder()
-                    .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
-                    .build();
-
-            String response = webClient.post()
-                    .uri(url)
-                    .bodyValue(reqBody)
-                    .retrieve()
-                    .bodyToMono(String.class)
-                    .timeout(Duration.ofSeconds(15))
-                    .block();
-
-            log.info("VNPT SmartCA Sign API response: {}", response);
-            JsonNode root = objectMapper.readTree(response);
-            int statusCode = root.path("status_code").asInt(root.path("status").asInt(-1));
-            JsonNode dataNode = root.path("data");
-
-            if (statusCode == 200 || statusCode == 0) {
-                isRealSuccess = true;
-                String returnedTranCode = dataNode.path("tran_code").asText(
-                        dataNode.path("transaction_id").asText(
-                                dataNode.path("tran_id").asText("")));
-                if (!returnedTranCode.isBlank()) {
-                    vnptTranCode = returnedTranCode;
-                }
-                message = "Yêu cầu ký số đã được gửi tới ứng dụng VNPT SmartCA trên điện thoại (Mã GD: " + vnptTranCode + "). Vui lòng mở app VNPT SmartCA để xác nhận ký.";
-            } else {
-                String gwMsg = root.path("message").asText("Mã lỗi " + statusCode);
-                message = "VNPT SmartCA từ chối yêu cầu (" + statusCode + "): " + gwMsg;
-            }
-        } catch (WebClientResponseException e) {
-            log.warn("VNPT SmartCA Sign returned HTTP {}: {}", e.getStatusCode(), e.getResponseBodyAsString());
-            message = "VNPT SmartCA Gateway trả về HTTP " + e.getStatusCode().value() + ": " + e.getResponseBodyAsString();
-        } catch (Exception e) {
-            log.warn("Error calling VNPT SmartCA Sign: {}", e.getMessage());
-            message = "Lỗi kết nối VNPT SmartCA: " + e.getMessage();
-        }
-
-        boolean isSandbox = false;
-        if (!isRealSuccess) {
-            if (smartCaProperties.isSandboxMode()) {
-                log.info("VNPT SmartCA returned error or user not found. Falling back to Sandbox Mode for txn [{}]", txnId);
-                isSandbox = true;
-                message = "Yêu cầu ký số VNPT SmartCA (Sandbox) đã được tạo. (" + message + ")";
-                status = "PENDING_CONFIRMATION";
-            } else {
-                return new SmartCaSignInitResult(false, txnId, "FAILED", message, false);
-            }
-        }
-
-        // Store transaction state (kèm tran_code từ VNPT để poll trạng thái)
-        transactionRegistry.put(txnId, new TxnState(
-                txnId, vnptTranCode, cleanUserId, userName, docId, dataHashHex,
-                isSandbox, false, Instant.now(), null, resolvedSerial, null
-        ));
-
-        return new SmartCaSignInitResult(isRealSuccess || isSandbox, txnId, isRealSuccess || isSandbox ? status : "FAILED", message, isSandbox);
-    }
-
-    @Override
-    public SmartCaConfirmResult confirmSign(String userId, String userName, String transactionId, String pin, String sad, boolean forceSandbox) {
-        TxnState state = transactionRegistry.get(transactionId);
-        boolean useSandbox = smartCaProperties.isSandboxMode() && state != null && state.isSandbox();
-        if (state == null || !Objects.equals(state.userId(), userId) || (forceSandbox && !useSandbox)
-                || (state.isSandbox() && !smartCaProperties.isSandboxMode())) {
-            return new SmartCaConfirmResult(false, transactionId, "FAILED", "Giao dịch ký không hợp lệ hoặc đã hết phiên. Vui lòng tạo lại bước ký.", null, null, null);
-        }
-        if (state.isSigned()) return new SmartCaConfirmResult(true, transactionId, "SIGNED", "Đã xác nhận ký.", state.signatureValue(), state.certSerial(), state.certSubject());
-
-        // 1. Try real VNPT SmartCA confirm API if not purely forced sandbox
-        if (!useSandbox) {
-            try {
-                String url = smartCaProperties.getBaseUrl() + "/v2/signatures/confirm";
-                Map<String, Object> reqBody = new HashMap<>();
-                reqBody.put("sp_id", smartCaProperties.getSpId());
-                reqBody.put("sp_password", smartCaProperties.getSpPassword());
-                reqBody.put("user_id", userId != null ? userId.trim() : (state != null ? state.userId() : ""));
-                reqBody.put("password", pin != null ? pin.trim() : "");
-                reqBody.put("transaction_id", transactionId);
-                reqBody.put("sad", sad != null ? sad.trim() : "");
-
-                log.info("Calling VNPT SmartCA Confirm API at {} for txn [{}]", url, transactionId);
-                WebClient webClient = WebClient.builder()
-                        .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
-                        .build();
-
-                String response = webClient.post()
-                        .uri(url)
-                        .bodyValue(reqBody)
-                        .retrieve()
-                        .bodyToMono(String.class)
-                        .timeout(Duration.ofSeconds(12))
-                        .block();
-
-                log.info("VNPT SmartCA Confirm API response: {}", response);
-                JsonNode root = objectMapper.readTree(response);
-                int statusCode = root.path("status_code").asInt(root.path("status").asInt(200));
-
-                if (statusCode == 200 || statusCode == 0) {
-                    JsonNode dataNode = root.path("data");
-                    String sig = dataNode.path("signature").asText(dataNode.path("signatures").asText(""));
-                    String certSerial = dataNode.path("serial_number").asText("");
-                    String certSubject = "CN=" + (userName != null ? userName : userId) + ", O=VNPT SmartCA, C=VN";
-
-                    if (sig.isBlank() || certSerial.isBlank()) {
-                        return new SmartCaConfirmResult(false, transactionId, "PENDING_CONFIRMATION", "Chưa nhận đủ bằng chứng chữ ký từ VNPT SmartCA.", null, null, null);
-                    }
-
-                    // Update registry
-                    if (state != null) {
-                        transactionRegistry.put(transactionId, new TxnState(
-                                state.transactionId(), state.vnptTranCode(), state.userId(), state.userName(), state.docId(), state.dataHash(),
-                                false, true, state.createdAt(), sig, certSerial, certSubject
-                        ));
-                    }
-
-                    return new SmartCaConfirmResult(true, transactionId, "SIGNED", "Ký số thành công qua VNPT SmartCA", sig, certSerial, certSubject);
-                }
-            } catch (WebClientResponseException e) {
-                log.warn("VNPT SmartCA Confirm returned HTTP {}: {}", e.getStatusCode(), e.getResponseBodyAsString());
-            } catch (Exception e) {
-                log.warn("Error calling VNPT SmartCA Confirm: {}", e.getMessage());
-            }
-        }
-
-        // 2. Fallback to Sandbox confirm if allowed
-        if (useSandbox) {
-            log.info("Confirming VNPT SmartCA transaction [{}] in Sandbox Mode", transactionId);
-            String sig = generateSimulatedSignature(state != null ? state.dataHash() : transactionId);
-            String certSerial = "VNPT-CA-" + Math.abs(transactionId.hashCode());
-            String certSubject = "CN=" + (userName != null ? userName : (state != null ? state.userName() : "Người dùng VNPT SmartCA")) +
-                    ", UID=" + (userId != null ? userId : (state != null ? state.userId() : "CCCD")) +
-                    ", O=VNPT-CA Remote Signing, C=VN";
-
-            if (state != null) {
-                transactionRegistry.put(transactionId, new TxnState(
-                        state.transactionId(), state.vnptTranCode(), state.userId(), state.userName(), state.docId(), state.dataHash(),
-                        true, true, state.createdAt(), sig, certSerial, certSubject
-                ));
-            } else {
-                transactionRegistry.put(transactionId, new TxnState(
-                        transactionId, transactionId, userId, userName, "DOC-" + transactionId, "HASH-" + transactionId,
-                        true, true, Instant.now(), sig, certSerial, certSubject
-                ));
-            }
-
-            return new SmartCaConfirmResult(true, transactionId, "SIGNED", "Ký số VNPT SmartCA (Sandbox) thành công", sig, certSerial, certSubject);
-        }
-
-        return new SmartCaConfirmResult(false, transactionId, "FAILED", "Xác nhận ký số không thành công trên VNPT Gateway", null, null, null);
-    }
-
-    @Override
-    public SmartCaStatusResult checkSignStatus(String transactionId, String userId, String userName) {
-        TxnState state = transactionRegistry.get(transactionId);
-        if (state == null || !Objects.equals(state.userId(), userId) || (state.isSandbox() && !smartCaProperties.isSandboxMode())) {
-            return new SmartCaStatusResult(false, transactionId, "FAILED", "Giao dịch không hợp lệ hoặc đã hết phiên. Vui lòng tạo lại bước ký.", null, null, null, false);
-        }
-        if (state.isSandbox() && !state.isSigned()) {
-            return new SmartCaStatusResult(true, transactionId, "PENDING_CONFIRMATION", "Đang chờ xác nhận ký thử nghiệm.", null, null, null, false);
-        }
-        if (state.isSigned()) {
-            return new SmartCaStatusResult(
-                    true, transactionId, "SIGNED", "Ký số đã hoàn tất",
-                    state.signatureValue(), state.certSerial(), state.certSubject(), true
-            );
-        }
-
-        // Nếu giao dịch đang ở chế độ Sandbox thì không gọi gateway thật khi poll
-        if (state != null && state.isSandbox()) {
-            return new SmartCaStatusResult(
-                    true, transactionId, "PENDING_CONFIRMATION",
-                    "Đang chờ xác nhận (Sandbox Mode)",
-                    null, null, null, false
-            );
-        }
-
-        // Call VNPT gateway status API: POST /v1/signatures/sign/{tranCode}/status
-        String queryTranCode = (state != null && state.vnptTranCode() != null && !state.vnptTranCode().isBlank())
-                ? state.vnptTranCode()
-                : transactionId;
-        try {
-            String url = smartCaProperties.getBaseUrl() + "/v1/signatures/sign/" + queryTranCode + "/status";
-            Map<String, Object> reqBody = new HashMap<>();
-            reqBody.put("sp_id", smartCaProperties.getSpId());
-            reqBody.put("sp_password", smartCaProperties.getSpPassword());
-            reqBody.put("transaction_id", transactionId);
-
-            log.info("Checking VNPT SmartCA transaction status at {}", url);
-
-            WebClient webClient = WebClient.builder()
-                    .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
-                    .build();
-
-            String response = webClient.post()
-                    .uri(url)
-                    .bodyValue(reqBody)
-                    .retrieve()
-                    .bodyToMono(String.class)
-                    .timeout(Duration.ofSeconds(10))
-                    .block();
-
-            log.info("VNPT SmartCA status response: {}", response);
-            JsonNode root = objectMapper.readTree(response);
-            int statusCode = root.path("status_code").asInt(root.path("status").asInt(-1));
-            JsonNode dataNode = root.path("data");
-            String signStatus = dataNode.path("status").asText(dataNode.path("tran_status").asText(""));
-
-            // Trích xuất chữ ký thực từ mảng data.signatures (chuẩn VNPT sp769)
-            String sig = dataNode.path("signature").asText("");
-            if (sig.isEmpty() && dataNode.path("signatures").isArray() && !dataNode.path("signatures").isEmpty()) {
-                JsonNode firstSig = dataNode.path("signatures").get(0);
-                sig = firstSig.path("signature_value").asText(firstSig.path("signature").asText(""));
-            }
-
-            boolean isCompleted = (statusCode == 200 || statusCode == 0) && (
-                    !sig.isEmpty()
-                    || "SIGNED".equalsIgnoreCase(signStatus)
-                    || "SUCCESS".equalsIgnoreCase(signStatus)
-                    || "COMPLETED".equalsIgnoreCase(signStatus)
-                    || "DONE".equalsIgnoreCase(signStatus)
-            );
-
-            if (isCompleted) {
-                String certSerial = dataNode.path("serial_number").asText(
-                        (state != null && state.certSerial() != null && !state.certSerial().isBlank())
-                                ? state.certSerial()
-                                : "");
-                String certSubject = "CN=" + (userName != null ? userName : "User") + ", O=VNPT SmartCA, C=VN";
-
-                if (sig.isBlank() || certSerial.isBlank()) {
-                    return new SmartCaStatusResult(false, transactionId, "PENDING_CONFIRMATION", "Chưa nhận đủ bằng chứng chữ ký từ VNPT SmartCA.", null, null, null, false);
-                }
-
-                if (state != null) {
-                    transactionRegistry.put(transactionId, new TxnState(
-                            state.transactionId(), state.vnptTranCode(), state.userId(), state.userName(), state.docId(), state.dataHash(),
-                            false, true, state.createdAt(), sig, certSerial, certSubject
-                    ));
-                }
-
-                return new SmartCaStatusResult(true, transactionId, "SIGNED", "Đã ký thành công trên ứng dụng VNPT SmartCA", sig, certSerial, certSubject, true);
-            }
-
-            if ("REJECTED".equalsIgnoreCase(signStatus) || "CANCELLED".equalsIgnoreCase(signStatus)
-                    || "EXPIRED".equalsIgnoreCase(signStatus) || "FAILED".equalsIgnoreCase(signStatus)) {
-                return new SmartCaStatusResult(false, transactionId, "FAILED",
-                        "Giao dịch ký số bị từ chối hoặc hết hạn trên ứng dụng VNPT SmartCA (" + signStatus + ")",
-                        null, null, null, false);
-            }
-        } catch (WebClientResponseException e) {
-            log.warn("VNPT SmartCA Status check returned HTTP {}: {}", e.getStatusCode(), e.getResponseBodyAsString());
-        } catch (Exception e) {
-            log.warn("Error calling VNPT SmartCA Status API: {}", e.getMessage());
-        }
-
-        // Check if still waiting
-        if (state != null) {
-            return new SmartCaStatusResult(
-                    true, transactionId, state.isSigned() ? "SIGNED" : "PENDING_CONFIRMATION",
-                    state.isSigned() ? "Đã ký thành công" : "Đang chờ người dùng mở app VNPT SmartCA để xác nhận",
-                    state.signatureValue(), state.certSerial(), state.certSubject(), state.isSigned()
-            );
-        }
-
-        return new SmartCaStatusResult(false, transactionId, "PENDING_CONFIRMATION", "Đang chờ xác nhận từ VNPT SmartCA", null, null, null, false);
-    }
-
-    @Override
-    public boolean registerCertificate(String uid, String fullName, String phone, String email) {
-        String token = getAccessToken();
-        if (token == null) {
-            log.warn("Cannot register certificate: Access token is missing");
-            return false;
-        }
-
-        try {
-            Map<String, Object> reqBody = new HashMap<>();
-            reqBody.put("uid", uid);
-            reqBody.put("email", email);
-            reqBody.put("fullName", fullName);
-            reqBody.put("loaiGiayTo", "cccd");
-            reqBody.put("phone", phone);
-            reqBody.put("pricingCode", "19187");
-
-            log.info("Calling VNPT Partner Init to register CTS for user [{}]", uid);
-            WebClient webClient = WebClient.builder()
-                    .defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + token)
-                    .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
-                    .build();
-
-            String response = webClient.post()
-                    .uri(smartCaProperties.getPartnerInitUrl())
-                    .bodyValue(reqBody)
-                    .retrieve()
-                    .bodyToMono(String.class)
-                    .timeout(Duration.ofSeconds(15))
-                    .block();
-
-            log.info("VNPT Partner Init response: {}", response);
-            return true;
-        } catch (Exception e) {
-            log.warn("Error registering certificate with VNPT Partner Init: {}", e.getMessage());
-            return false;
+            JsonNode result = post("/v1/signatures/sign", Map.of("sp_id",config.getSpId(),"sp_password",config.getSpPassword(),"user_id",userId,
+                    "serial_number",serial,"transaction_id",transactionId,"transaction_desc","Ký hợp đồng " + docId,
+                    "sign_files",List.of(Map.of("doc_id",docId,"file_type","pdf","sign_type","hash","data_to_be_signed",hash))));
+            requireSuccess(result);
+            String providerId = value(result.path("data"),"tran_code","transaction_id");
+            if (providerId.isBlank()) throw unavailable("SmartCA chưa trả mã giao dịch. Vui lòng kiểm tra lại trạng thái trước khi tạo yêu cầu mới.");
+            txn.setProviderTransactionId(providerId); txn.setStatus(SmartCaTransaction.Status.PENDING); transactions.save(txn);
+            return new SmartCaSignInitResult(true,transactionId,"PENDING_CONFIRMATION","Mở ứng dụng SmartCA để kiểm tra và xác nhận yêu cầu ký.",false);
+        } catch (AppException ex) {
+            txn.setStatus(SmartCaTransaction.Status.FAILED); txn.setMessage(ex.getMessage()); transactions.save(txn);
+            return new SmartCaSignInitResult(false,transactionId,"FAILED",ex.getMessage(),false);
         }
     }
-
-    private String generateSimulatedSignature(String rawData) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] hash = digest.digest((rawData != null ? rawData : UUID.randomUUID().toString()).getBytes(StandardCharsets.UTF_8));
-            StringBuilder hexString = new StringBuilder("VNPT-SIG-");
-            for (byte b : hash) {
-                String hex = Integer.toHexString(0xff & b);
-                if (hex.length() == 1) hexString.append('0');
-                hexString.append(hex);
-            }
-            return hexString.toString().toUpperCase();
-        } catch (Exception e) {
-            return "VNPT-SIG-" + UUID.randomUUID().toString().replace("-", "").toUpperCase();
+    @Override public SmartCaConfirmResult confirmSign(String userId, String name, String transactionId, String pin, String sad, boolean forceSandbox) {
+        SmartCaTransaction txn = bound(transactionId,userId);
+        if (!txn.isSandbox() || !config.isSandboxMode() || !forceSandbox || !txn.pending())
+            return new SmartCaConfirmResult(false,transactionId,"FAILED","Yêu cầu ký thật cần xác nhận trên ứng dụng SmartCA.",null,null,null);
+        txn.setSignatureValue("SIMULATED-"+transactionId); txn.setCertificateSerial("SIMULATED");
+        txn.setStatus(SmartCaTransaction.Status.SIGNED); txn.setSignedAt(Instant.now()); transactions.save(txn);
+        return new SmartCaConfirmResult(true,transactionId,"SIGNED","Đã xác nhận mô phỏng.",txn.getSignatureValue(),"SIMULATED",null);
+    }
+    @Override public SmartCaStatusResult checkSignStatus(String transactionId, String userId, String name) {
+        SmartCaTransaction txn = bound(transactionId,userId);
+        if (txn.isSandbox()) {
+            if (!config.isSandboxMode()) throw unavailable("Máy chủ đã tắt chế độ mô phỏng.");
+            return status(txn, txn.getStatus()==SmartCaTransaction.Status.SIGNED);
         }
+        if (!txn.pending()) return status(txn, txn.getStatus()==SmartCaTransaction.Status.SIGNED);
+        String providerId = txn.getProviderTransactionId();
+        if (providerId == null || providerId.isBlank()) throw unavailable("Thiếu mã giao dịch từ VNPT. Vui lòng tạo lại yêu cầu ký.");
+        var body = Map.of("sp_id",config.getSpId(),"sp_password",config.getSpPassword(),"user_id",userId,"transaction_id",transactionId);
+        String statusPath = "/v1/signatures/sign/";
+        JsonNode result = post(statusPath + encode(providerId) + "/status", body);
+        if (!providerId.equals(transactionId) && result.path("status_code").asInt() == 404
+                && "sig_tran_not_exist".equals(result.path("message").asText())) {
+            // The UAT gateway can index status by the transaction ID supplied when submitting the request.
+            result = post(statusPath + encode(transactionId) + "/status", body);
+        }
+        String providerStatus = value(result.path("data"),"status","transaction_status").toUpperCase(Locale.ROOT);
+        if (Set.of("REJECTED","CANCELLED","EXPIRED","FAILED").contains(providerStatus)) {
+            txn.setStatus(SmartCaTransaction.Status.valueOf(providerStatus)); txn.setMessage("Yêu cầu ký đã bị từ chối, hủy hoặc hết hạn."); transactions.save(txn); return status(txn,false);
+        }
+        requireSuccess(result);
+        JsonNode returned = result.path("data").path("transaction_id");
+        if (returned.isTextual() && !returned.asText().isBlank() && !transactionId.equals(returned.asText()) && !providerId.equals(returned.asText()))
+            throw unavailable("Kết quả SmartCA không khớp mã giao dịch.");
+        JsonNode signatures = result.path("data").path("signatures");
+        String signature = null; int matches=0;
+        if (signatures.isArray()) for (var item : signatures) if (txn.getDocId().equals(item.path("doc_id").asText())) {
+            matches++; signature = item.path("signature_value").asText("");
+        }
+        if (matches > 1) throw unavailable("SmartCA trả nhiều kết quả cho cùng tài liệu.");
+        if (signature != null && !signature.isBlank()) {
+            // Only the service may mark SIGNED, after cryptographic/PDF/certificate validation.
+            return new SmartCaStatusResult(true,transactionId,"SIGNED","Đã nhận chữ ký; đang xác minh.",signature,txn.getCertificateSerial(),txn.getCertificateSubject(),true);
+        }
+        return status(txn,false);
+    }
+    private SmartCaStatusResult status(SmartCaTransaction t, boolean signed) {
+        return new SmartCaStatusResult(true,t.getId(),signed?"SIGNED":t.pending()?"PENDING_CONFIRMATION":t.getStatus().name(),
+                t.getMessage()==null?"Đang chờ xác nhận trên SmartCA.":t.getMessage(),signed?t.getSignatureValue():null,t.getCertificateSerial(),t.getCertificateSubject(),signed);
+    }
+    private SmartCaTransaction bound(String id,String identity) {
+        SmartCaTransaction t=transactions.findById(id).orElseThrow(()->unavailable("Không tìm thấy giao dịch ký. Vui lòng mở lại bước ký."));
+        if (!Objects.equals(t.getSignerIdentityHash(),ContractDocument.hash(identity))) throw new AppException(ErrorCode.UNAUTHORIZED);
+        return t;
+    }
+    private JsonNode post(String path, Object body) {
+        requireCredentials();
+        try { return send(config.getBaseUrl().replaceAll("/+$","")+path,json.writeValueAsString(body),"application/json",null); }
+        catch (com.fasterxml.jackson.core.JsonProcessingException ex) { throw unavailable("Không chuẩn bị được yêu cầu SmartCA."); }
+    }
+    private JsonNode send(String url, String body, String contentType, String token) {
+        try {
+            URI uri=URI.create(url);
+            boolean local = config.isLocalEnvironment() && Set.of("127.0.0.1","localhost","[::1]").contains(uri.getHost());
+            if (!"https".equals(uri.getScheme()) && !local) throw unavailable("SmartCA yêu cầu kết nối HTTPS hợp lệ.");
+            var request=HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(12)).header("Content-Type",contentType).header("Accept","application/json");
+            if (token!=null) request.header("Authorization","Bearer "+token);
+            var response=HTTP.send(request.POST(HttpRequest.BodyPublishers.ofString(body)).build(),HttpResponse.BodyHandlers.ofString());
+            JsonNode result;
+            try { result=json.readTree(response.body()); } catch (Exception ex) { throw unavailable("SmartCA trả phản hồi không hợp lệ."); }
+            for (int i=0;i<4 && result.has("responseBody");i++) result=result.path("responseBody");
+            if (response.statusCode()<200 || response.statusCode()>=300) {
+                if (response.statusCode()==401 || response.statusCode()==403) throw unavailable("SmartCA từ chối thông tin tích hợp hoặc quyền truy cập chứng thư.");
+                throw unavailable("SmartCA chưa xử lý được yêu cầu (HTTP "+response.statusCode()+"). Vui lòng thử lại sau.");
+            }
+            return result;
+        } catch (AppException ex) { throw ex; }
+        catch (InterruptedException ex) { Thread.currentThread().interrupt(); throw unavailable("Kết nối SmartCA bị gián đoạn."); }
+        catch (Exception ex) {
+            for (Throwable cause=ex;cause!=null;cause=cause.getCause()) if (cause instanceof javax.net.ssl.SSLException)
+                throw unavailable("Không xác minh được chứng chỉ HTTPS của SmartCA. Vui lòng liên hệ VNPT kiểm tra môi trường tích hợp.");
+            throw unavailable("Chưa kết nối được SmartCA hoặc máy chủ phản hồi quá lâu. Vui lòng thử lại.");
+        }
+    }
+    private void requireSuccess(JsonNode result) {
+        if (result.path("status_code").asInt(-1)!=200 || result.has("success") && !result.path("success").asBoolean())
+            throw unavailable("SmartCA chưa chấp nhận yêu cầu. Kiểm tra quyền tích hợp và chứng thư số của tài khoản.");
+    }
+    private void requireCredentials() { if (!config.hasSpCredentials()) throw unavailable("Máy chủ chưa cấu hình sp_id/sp_password cho SmartCA."); }
+    private static String value(JsonNode node,String primary,String fallback) { return node.path(primary).asText(node.path(fallback).asText("")); }
+    private static String encode(String s) { return URLEncoder.encode(s,StandardCharsets.UTF_8); }
+    private static AppException unavailable(String message) { return new AppException(ErrorCode.SMARTCA_UNAVAILABLE,message); }
+    @Override public boolean registerCertificate(String uid,String fullName,String phone,String email) {
+        try {
+            JsonNode result=send(config.getPartnerInitUrl(),json.writeValueAsString(Map.of("uid",uid,"fullName",fullName,"phone",phone,"email",email,"loaiGiayTo","cccd","pricingCode","19187")),"application/json",getAccessToken());
+            return result.path("success").asBoolean(false) || result.path("status_code").asInt(-1)==200;
+        } catch (Exception ex) { return false; }
     }
 }

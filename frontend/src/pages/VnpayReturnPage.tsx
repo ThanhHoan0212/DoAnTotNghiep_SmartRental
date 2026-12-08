@@ -387,8 +387,8 @@ export default function VnpayReturnPage() {
                 {isConfirmingSandbox
                   ? 'Đang xác nhận…'
                   : isInvoicePayment
-                  ? '⚡ Xác nhận thanh toán hóa đơn thành công (Thử nghiệm Sandbox)'
-                  : '⚡ Xác nhận thanh toán cọc thành công (Thử nghiệm Sandbox)'}
+                  ? 'Xác nhận thanh toán hóa đơn thử nghiệm'
+                  : 'Xác nhận thanh toán cọc thử nghiệm'}
               </button>
             </div>
           )}
@@ -414,7 +414,7 @@ export default function VnpayReturnPage() {
         </div>
 
         <div style={{ marginTop: 24, paddingTop: 16, borderTop: '1px solid #f1f5f9', fontSize: 13, color: '#94a3b8' }}>
-          Môi trường thử nghiệm VNPAY Sandbox • Không trừ tiền thật
+          Giao dịch thử nghiệm VNPAY · Không trừ tiền thật
         </div>
       </div>
     </main>
