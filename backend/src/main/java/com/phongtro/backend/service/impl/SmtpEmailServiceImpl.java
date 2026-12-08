@@ -28,6 +28,7 @@ public class SmtpEmailServiceImpl implements EmailService {
 
     private final JavaMailSender mailSender;
     private final RestClient brevoClient;
+    private final GmailApiClient gmailApiClient;
     @Value("${app.email.provider:smtp}")
     private String provider;
     @Value("${BREVO_API_KEY:}")
@@ -41,8 +42,9 @@ public class SmtpEmailServiceImpl implements EmailService {
     @Value("${spring.mail.password:}")
     private String mailPassword;
 
-    public SmtpEmailServiceImpl(JavaMailSender mailSender, RestClient.Builder restClientBuilder) {
+    public SmtpEmailServiceImpl(JavaMailSender mailSender, RestClient.Builder restClientBuilder, GmailApiClient gmailApiClient) {
         this.mailSender = mailSender;
+        this.gmailApiClient = gmailApiClient;
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(5_000);
         requestFactory.setReadTimeout(10_000);
@@ -100,6 +102,7 @@ public class SmtpEmailServiceImpl implements EmailService {
     private boolean isConfigured() {
         return switch (provider) {
             case "brevo" -> !brevoApiKey.isBlank() && !brevoSenderEmail.isBlank();
+            case "gmail-api" -> gmailApiClient.isConfigured();
             case "smtp" -> !mailUsername.isBlank() && !mailPassword.isBlank();
             default -> false;
         };
@@ -127,11 +130,16 @@ public class SmtpEmailServiceImpl implements EmailService {
 
         MimeMessage mimeMessage = mailSender.createMimeMessage();
         MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, StandardCharsets.UTF_8.name());
-        helper.setFrom(mailUsername, "SmartRental");
+        boolean useGmailApi = "gmail-api".equals(provider);
+        helper.setFrom(useGmailApi ? gmailApiClient.senderEmail() : mailUsername, "SmartRental");
         helper.setTo(toEmail);
         helper.setSubject(subject);
         helper.setText(htmlBody, true);
-        mailSender.send(mimeMessage);
+        if (useGmailApi) {
+            gmailApiClient.send(mimeMessage);
+        } else {
+            mailSender.send(mimeMessage);
+        }
     }
 
     private void logDeliveryFailure(String type, Exception ex) {
