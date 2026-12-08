@@ -4,7 +4,7 @@ import { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/src/auth/AuthContext';
-import { api, resolveMediaUrl } from '@/src/lib/api';
+import { api } from '@/src/lib/api';
 import { formatCompactPrice } from '@/src/lib/format';
 import { theme } from '@/src/theme';
 import type { Contract, PageResponse } from '@/src/types';

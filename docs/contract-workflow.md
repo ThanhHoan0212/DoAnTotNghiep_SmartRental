@@ -5,7 +5,7 @@
 1. Người thuê gửi yêu cầu `PENDING`, mã `YC-...`.
 2. Chủ phòng chấp nhận: `AWAITING_DEPOSIT`, phòng `RESERVED`, hạn cọc 24 giờ.
 3. Thanh toán cọc qua VNPAY: lưu thời điểm và mã giao dịch, tạo văn bản cố định cùng mã SHA-256, chuyển `AWAITING_SIGNATURES`. Cọc phải là số nguyên từ 5.000 đến 9.999.999.999 đồng. Endpoint thanh toán giả lập cũ đã tắt.
-4. Hai bên đọc và ký SmartCA bằng tài khoản riêng. Mã giao dịch ký gắn với đúng bên ký và mã SHA-256 của cùng văn bản. Đủ hai chữ ký: `ACTIVE`, phòng `RENTED`. Thông tin chữ ký lưu riêng, không chèn vào văn bản đã chốt. Bản PDF dùng nội dung đã lưu, không dựng lại từ hồ sơ/phòng có thể đã thay đổi.
+4. Hai bên đọc và ký SmartCA bằng tài khoản riêng. Mã giao dịch ký gắn với đúng bên ký và mã SHA-256 của cùng văn bản. PDF được tạo từ văn bản đã chốt; chữ ký được xác minh rồi ghép vào từng revision PDF, giữ nguyên chữ ký của bên đã ký trước. Đủ hai chữ ký hợp lệ: `ACTIVE`, phòng `RENTED`. Tải PDF gốc trên server để giữ chữ ký số. Chi tiết cấu hình, lưu trữ và kiểm thử ở [smartca-signing.md](smartca-signing.md).
 5. Chế độ ký thử nghiệm chỉ do server bật trong profile dev/test/local; client không thể ép bật, không tự giả lập khi API thật thiếu chữ ký. Endpoint ký giả lập cũ đã tắt. Kết quả thử nghiệm được ghi rõ trên giao diện và thông tin xác nhận chữ ký.
 
 ## Hạn ký và kỳ thanh toán

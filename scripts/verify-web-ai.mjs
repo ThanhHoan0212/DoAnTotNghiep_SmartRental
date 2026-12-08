@@ -70,6 +70,24 @@ const history = await request(`/ai/chatbot/history/${sessionId}`);
 assert.ok(Array.isArray(history) && history.length >= 4);
 console.log('PASS: Go Vap chatbot search, follow-up budget, real UUIDs and session history');
 
+const switchSession = `topic-switch-${randomUUID()}`;
+const switchTopic = message => request('/ai/chatbot/message', { sessionId: switchSession, message });
+assert.equal((await switchTopic('Giá điện tại Quận 7 thế nào?')).intent, 'ask_electricity');
+const rentalAnswer = await switchTopic('trọ rẻ nhất ở bình thạnh');
+assert.equal(rentalAnswer.intent, 'search_new_room');
+assert.equal(rentalAnswer.entities.district, 'Bình Thạnh');
+assert.deepEqual(rentalAnswer.sources, []);
+const binhThanhRooms = catalog.content.filter(room => room.status === 'APPROVED' && /Bình Thạnh/i.test(room.district));
+if (binhThanhRooms.length > 0) {
+  assert.ok(rentalAnswer.suggested_rooms.length > 0);
+  const lowest = Math.min(...binhThanhRooms.map(room => room.price));
+  for (const room of rentalAnswer.suggested_rooms) {
+    assert.equal(room.price, lowest);
+    assert.match(room.district, /Bình Thạnh/i);
+  }
+}
+console.log('PASS: electricity conversation switches to cheapest Binh Thanh rental search');
+
 const prediction = await request('/ai/price-prediction?district=' + encodeURIComponent('Quận 7'));
 assert.ok(Number.isFinite(prediction.current_avg_price) && prediction.current_avg_price > 0);
 assert.ok(Number.isFinite(prediction.predicted_next_month) && prediction.predicted_next_month > 0);

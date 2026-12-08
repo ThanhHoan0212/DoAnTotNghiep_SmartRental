@@ -160,7 +160,6 @@ class AuthServiceTest {
         LoginRequest request = LoginRequest.builder()
                 .email("test@phongtro.vn")
                 .password("Password@123")
-                .otpCode("123456")
                 .build();
 
         when(userRepository.findByEmail("test@phongtro.vn")).thenReturn(Optional.of(sampleUser));
@@ -175,7 +174,7 @@ class AuthServiceTest {
         assertNotNull(response);
         assertEquals("mock-access-token", response.getAccessToken());
         assertEquals("mock-refresh-token-uuid", response.getRefreshToken());
-        verify(authOtpService, times(1)).verifyAndConsumeOtp("test@phongtro.vn", OtpPurpose.LOGIN, "123456");
+        verifyNoInteractions(authOtpService, emailService);
         verify(authenticationManager, times(1)).authenticate(any(UsernamePasswordAuthenticationToken.class));
     }
 
@@ -192,6 +191,7 @@ class AuthServiceTest {
 
         AppException exception = assertThrows(AppException.class, () -> authService.login(request));
         assertEquals(ErrorCode.BAD_CREDENTIALS, exception.getErrorCode());
+        verifyNoInteractions(authOtpService, emailService, jwtTokenProvider, refreshTokenService);
     }
 
     @Test
@@ -202,13 +202,23 @@ class AuthServiceTest {
         LoginRequest request = LoginRequest.builder()
                 .email("test@phongtro.vn")
                 .password("Password@123")
-                .otpCode("123456")
                 .build();
 
         when(userRepository.findByEmail("test@phongtro.vn")).thenReturn(Optional.of(sampleUser));
 
         AppException exception = assertThrows(AppException.class, () -> authService.login(request));
         assertEquals(ErrorCode.USER_BANNED, exception.getErrorCode());
+        verifyNoInteractions(authOtpService, emailService, jwtTokenProvider, refreshTokenService);
+    }
+
+    @Test
+    void login_InactiveAccountDoesNotReceiveTokens() {
+        sampleUser.setStatus(UserStatus.INACTIVE);
+        when(userRepository.findByEmail("test@phongtro.vn")).thenReturn(Optional.of(sampleUser));
+        var request = LoginRequest.builder().email("test@phongtro.vn").password("Password@123").build();
+        var error = assertThrows(AppException.class, () -> authService.login(request));
+        assertEquals(ErrorCode.USER_INACTIVE, error.getErrorCode());
+        verifyNoInteractions(authOtpService, emailService, jwtTokenProvider, refreshTokenService);
     }
 
     @Test

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Bell,
@@ -14,9 +14,6 @@ import {
   Radio,
   ExternalLink,
   Eye,
-  Mail,
-  Smartphone,
-  Monitor,
 } from 'lucide-react';
 import { notificationService } from '../services/notificationService';
 import { useAuth } from '../hooks/useAuth';
@@ -32,6 +29,8 @@ export const NotificationsPage: React.FC = () => {
 
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [actionError, setActionError] = useState('');
+  const [loadError, setLoadError] = useState('');
   const [selectedType, setSelectedType] = useState<NotificationType | ''>('');
   const [unreadOnly, setUnreadOnly] = useState<boolean>(false);
   const [unreadCount, setUnreadCount] = useState<number>(0);
@@ -44,10 +43,10 @@ export const NotificationsPage: React.FC = () => {
 
   const isAdmin = user?.role === 'ADMIN';
 
-  const fetchNotifications = async () => {
-    try {
-      setLoading(true);
-      const [listRes, countRes] = await Promise.all([
+  const requestGeneration = useRef(0);
+  const fetchNotifications = useCallback(() => {
+    const generation = ++requestGeneration.current;
+    return Promise.all([
         notificationService.getMyNotifications(
           0,
           50,
@@ -55,63 +54,80 @@ export const NotificationsPage: React.FC = () => {
           unreadOnly ? true : undefined
         ),
         notificationService.getUnreadCount(),
-      ]);
-
-      setNotifications(listRes.content || []);
-      setTotalElements(listRes.totalElements || 0);
-      setUnreadCount(countRes);
-    } catch (err) {
-      console.error('Error fetching notifications:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
+      ]).then(([listRes, countRes]) => {
+        if (generation !== requestGeneration.current) return;
+        setNotifications(listRes.content || []);
+        setTotalElements(listRes.totalElements || 0);
+        setUnreadCount(countRes);
+        setLoadError('');
+        setActionError('');
+      }).catch(() => {
+        if (generation === requestGeneration.current) setLoadError('Chưa tải được thông báo. Vui lòng thử lại.');
+      }).finally(() => {
+        if (generation === requestGeneration.current) setLoading(false);
+      });
+  }, [selectedType, unreadOnly]);
 
   useEffect(() => {
+    const pendingRequests = requestGeneration;
     fetchNotifications();
-  }, [selectedType, unreadOnly]);
+    return () => { pendingRequests.current++; };
+  }, [fetchNotifications]);
+
+  const changeType = (type: NotificationType | '') => {
+    if (type !== selectedType) setLoading(true);
+    setSelectedType(type);
+  };
 
   const handleMarkAsRead = async (notif: NotificationItem) => {
     if (notif.isRead) return;
     try {
+      setActionError('');
       await notificationService.markAsRead(notif.id);
+      window.dispatchEvent(new Event('smartrental:notifications-updated'));
       setNotifications((prev) =>
         prev.map((n) => (n.id === notif.id ? { ...n, isRead: true } : n))
       );
       setUnreadCount((c) => Math.max(0, c - 1));
-    } catch (err: any) {
-      alert(err.message || 'Không thể đánh dấu đã đọc.');
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Không thể đánh dấu đã đọc.');
     }
   };
 
   const handleMarkAllRead = async () => {
     try {
+      setActionError('');
       await notificationService.markAllAsRead();
+      window.dispatchEvent(new Event('smartrental:notifications-updated'));
       setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
       setUnreadCount(0);
-    } catch (err: any) {
-      alert(err.message || 'Không thể đánh dấu tất cả đã đọc.');
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Không thể đánh dấu tất cả đã đọc.');
     }
   };
 
   const handleDelete = async (id: string) => {
     if (!window.confirm('Bạn có chắc chắn muốn xóa thông báo này?')) return;
     try {
+      setActionError('');
       await notificationService.deleteNotification(id);
+      window.dispatchEvent(new Event('smartrental:notifications-updated'));
       setNotifications((prev) => prev.filter((n) => n.id !== id));
       setTotalElements((t) => Math.max(0, t - 1));
-    } catch (err: any) {
-      alert(err.message || 'Không thể xóa thông báo.');
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Không thể xóa thông báo.');
     }
   };
 
   const handleDeleteAllRead = async () => {
     if (!window.confirm('Bạn có chắc chắn muốn xóa tất cả các thông báo đã đọc?')) return;
     try {
+      setActionError('');
       await notificationService.deleteAllRead();
+      window.dispatchEvent(new Event('smartrental:notifications-updated'));
       await fetchNotifications();
-    } catch (err: any) {
-      alert(err.message || 'Không thể xóa thông báo đã đọc.');
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Không thể xóa thông báo đã đọc.');
     }
   };
 
@@ -138,9 +154,9 @@ export const NotificationsPage: React.FC = () => {
       {/* Header Banner */}
       <div className="notifications-header-banner">
         <div>
-          <h1 className="notifications-page-title">Trung tâm Thông báo Đa kênh</h1>
+          <h1 className="notifications-page-title">Thông báo</h1>
           <p className="notifications-page-desc">
-            Quản trị và nhận tin đa kênh tức thời qua Hệ thống Web In-App, Email và Tin nhắn SMS/Zalo
+            Cập nhật về tin đăng, hợp đồng và thanh toán của bạn.
           </p>
         </div>
 
@@ -188,91 +204,50 @@ export const NotificationsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Stats Cards */}
-      <div className="notifications-stats-grid">
-        <div className="notifications-stat-card">
-          <div className="notifications-stat-icon total">
-            <Bell size={22} />
-          </div>
-          <div>
-            <div className="notifications-stat-val">{totalElements}</div>
-            <div className="notifications-stat-label">Tổng thông báo lưu vết</div>
-          </div>
-        </div>
-
-        <div className="notifications-stat-card">
-          <div className="notifications-stat-icon unread">
-            <AlertCircle size={22} />
-          </div>
-          <div>
-            <div className="notifications-stat-val">{unreadCount}</div>
-            <div className="notifications-stat-label">Thông báo chưa đọc</div>
-          </div>
-        </div>
-
-        <div className="notifications-stat-card">
-          <div className="notifications-stat-icon email">
-            <Mail size={22} />
-          </div>
-          <div>
-            <div className="notifications-stat-val">Email</div>
-            <div className="notifications-stat-label">Đồng bộ hòm thư tự động</div>
-          </div>
-        </div>
-
-        <div className="notifications-stat-card">
-          <div className="notifications-stat-icon sms">
-            <Smartphone size={22} />
-          </div>
-          <div>
-            <div className="notifications-stat-val">SMS / Zalo</div>
-            <div className="notifications-stat-label">Cảnh báo khẩn cấp tới SĐT</div>
-          </div>
-        </div>
-      </div>
-
+      {actionError && <p role="alert" className="inline-action-error">{actionError}</p>}
+      <p className="notification-count-label">{totalElements} thông báo{unreadCount > 0 ? ` · ${unreadCount} chưa đọc` : ''}</p>
       {/* Filter Bar */}
       <div className="notifications-filter-card">
         <div className="notifications-filter-tabs">
           <button
             type="button"
             className={`notifications-filter-tab ${selectedType === '' ? 'active' : ''}`}
-            onClick={() => setSelectedType('')}
+            onClick={() => changeType('')}
           >
             Tất cả
           </button>
           <button
             type="button"
             className={`notifications-filter-tab ${selectedType === 'INVOICE' ? 'active' : ''}`}
-            onClick={() => setSelectedType('INVOICE')}
+            onClick={() => changeType('INVOICE')}
           >
             Hóa đơn & Tiền trọ
           </button>
           <button
             type="button"
             className={`notifications-filter-tab ${selectedType === 'CONTRACT' ? 'active' : ''}`}
-            onClick={() => setSelectedType('CONTRACT')}
+            onClick={() => changeType('CONTRACT')}
           >
             Hợp đồng & Ký số
           </button>
           <button
             type="button"
             className={`notifications-filter-tab ${selectedType === 'PAYMENT' ? 'active' : ''}`}
-            onClick={() => setSelectedType('PAYMENT')}
+            onClick={() => changeType('PAYMENT')}
           >
             Thanh toán & Cọc
           </button>
           <button
             type="button"
             className={`notifications-filter-tab ${selectedType === 'DISPUTE' ? 'active' : ''}`}
-            onClick={() => setSelectedType('DISPUTE')}
+            onClick={() => changeType('DISPUTE')}
           >
             Tranh chấp
           </button>
           <button
             type="button"
             className={`notifications-filter-tab ${selectedType === 'SYSTEM' ? 'active' : ''}`}
-            onClick={() => setSelectedType('SYSTEM')}
+            onClick={() => changeType('SYSTEM')}
           >
             Hệ thống & Cảnh báo
           </button>
@@ -282,7 +257,7 @@ export const NotificationsPage: React.FC = () => {
           <input
             type="checkbox"
             checked={unreadOnly}
-            onChange={(e) => setUnreadOnly(e.target.checked)}
+            onChange={(e) => { setLoading(true); setUnreadOnly(e.target.checked); }}
             style={{ accentColor: '#167c5a', width: 16, height: 16 }}
           />
           <span>Chỉ xem chưa đọc</span>
@@ -295,6 +270,8 @@ export const NotificationsPage: React.FC = () => {
           <div style={{ textAlign: 'center', padding: '60px 20px', color: '#64748b' }}>
             Đang tải thông báo...
           </div>
+        ) : loadError ? (
+          <div className="inline-action-error" role="alert">{loadError} <button type="button" className="btn btn-outline" onClick={() => { setLoading(true); void fetchNotifications(); }}>Thử lại</button></div>
         ) : notifications.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '80px 20px', background: '#ffffff', borderRadius: 16, border: '1px solid #e2e8f0' }}>
             <div style={{ width: 56, height: 56, borderRadius: '50%', background: '#f1f5f9', color: '#94a3b8', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px' }}>
@@ -333,24 +310,7 @@ export const NotificationsPage: React.FC = () => {
                 <p className="notification-card-text">{notif.content}</p>
 
                 <div className="notification-card-bottom">
-                  <div className="notification-card-badges">
-                    <span style={{ fontSize: '0.8rem', color: '#64748b', marginRight: 4 }}>
-                      Kênh phát:
-                    </span>
-                    <span className="channel-tag in-app">
-                      <Monitor size={12} /> Web
-                    </span>
-                    {notif.channelsSentList?.includes('EMAIL') && (
-                      <span className="channel-tag email">
-                        <Mail size={12} /> Email
-                      </span>
-                    )}
-                    {notif.channelsSentList?.includes('SMS') && (
-                      <span className="channel-tag sms">
-                        <Smartphone size={12} /> SMS/Zalo
-                      </span>
-                    )}
-                  </div>
+
 
                   <div className="notification-card-actions">
                     <button
@@ -359,7 +319,7 @@ export const NotificationsPage: React.FC = () => {
                       onClick={() => setActiveLogNotification(notif)}
                       title="Xem nhật ký gửi đa kênh của thông báo này"
                     >
-                      <Eye size={14} /> Kiểm toán kênh
+                      <Eye size={14} /> Chi tiết gửi
                     </button>
 
                     {notif.actionUrl && (

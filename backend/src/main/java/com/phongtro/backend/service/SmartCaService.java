@@ -14,4 +14,11 @@ public interface SmartCaService {
     SmartCaStatusResponse getSigningStatus(UUID contractId, String userEmail, String transactionId);
 
     List<SmartCaCertificateInfo> getCertificates(String userEmail);
+    SmartCaStatusResponse cancelSigning(UUID contractId, String email, String transactionId);
+    SmartCaInitiateResponse currentSigning(UUID contractId, String email);
+    byte[] document(UUID contractId, String email);
+    java.util.Map<String,Object> documentInfo(UUID contractId, String email);
+    java.util.Map<String,Object> capabilities();
+    // Internal scheduled reconciliation; never initiates or confirms a remote signing request.
+    void refreshPendingSigning(String transactionId);
 }

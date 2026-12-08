@@ -27,6 +27,9 @@ import type {
 import { contractDisputeService } from '../services/contractDisputeService';
 import { useAuth } from '../context/AuthContext';
 import './ContractDisputeModal.css';
+import ImageUploader from './ImageUploader';
+import UploadedImage from './UploadedImage';
+import { isPrivateImage } from '../services/imageService';
 
 interface ContractDisputeModalProps {
   contract: Contract;
@@ -89,6 +92,9 @@ export default function ContractDisputeModal({
   const [proposedAmount, setProposedAmount] = useState('');
   const [responseFile, setResponseFile] = useState<File | null>(null);
   const [responseExternalUrl, setResponseExternalUrl] = useState('');
+
+  const [uploadingNewImage, setUploadingNewImage] = useState(false);
+  const [uploadingResponseImage, setUploadingResponseImage] = useState(false);
 
   // Dialog yêu cầu hòa giải
   const [showMediationReq, setShowMediationReq] = useState(false);
@@ -156,7 +162,7 @@ export default function ContractDisputeModal({
 
   const handleCreateSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!newTitle.trim() || !newDesc.trim()) return;
+    if (submitting || uploadingNewImage || !newTitle.trim() || !newDesc.trim()) return;
 
     setSubmitting(true);
     setError(null);
@@ -198,7 +204,7 @@ export default function ContractDisputeModal({
 
   const handleSendMessage = async (e: FormEvent) => {
     e.preventDefault();
-    if (!activeDispute || !responseContent.trim()) return;
+    if (submitting || uploadingResponseImage || !activeDispute || !responseContent.trim()) return;
 
     setSubmitting(true);
     setError(null);
@@ -390,7 +396,7 @@ export default function ContractDisputeModal({
                   <select
                     value={newType}
                     onChange={(e) => setNewType(e.target.value as DisputeType)}
-                    disabled={submitting}
+                    disabled={submitting || uploadingNewImage || uploadingResponseImage}
                   >
                     {Object.entries(disputeTypeLabels).map(([k, v]) => (
                       <option key={k} value={k}>
@@ -409,7 +415,7 @@ export default function ContractDisputeModal({
                     value={newTitle}
                     onChange={(e) => setNewTitle(e.target.value)}
                     placeholder="Ví dụ: Tranh chấp tiền đặt cọc khi bàn giao phòng"
-                    disabled={submitting}
+                    disabled={submitting || uploadingNewImage || uploadingResponseImage}
                   />
                 </div>
 
@@ -423,7 +429,7 @@ export default function ContractDisputeModal({
                       value={newClaimAmount}
                       onChange={(e) => setNewClaimAmount(e.target.value)}
                       placeholder="Ví dụ: 2000000"
-                      disabled={submitting}
+                      disabled={submitting || uploadingNewImage || uploadingResponseImage}
                     />
                   </div>
 
@@ -434,7 +440,7 @@ export default function ContractDisputeModal({
                       value={newResolution}
                       onChange={(e) => setNewResolution(e.target.value)}
                       placeholder="Ví dụ: Hoàn trả 100% cọc sau khi cấn trừ điện nước"
-                      disabled={submitting}
+                      disabled={submitting || uploadingNewImage || uploadingResponseImage}
                     />
                   </div>
                 </div>
@@ -446,7 +452,7 @@ export default function ContractDisputeModal({
                         type="checkbox"
                         checked={linkToClosure}
                         onChange={(e) => setLinkToClosure(e.target.checked)}
-                        disabled={submitting}
+                        disabled={submitting || uploadingNewImage || uploadingResponseImage}
                       />
                       Liên kết với Yêu cầu chấm dứt hợp đồng đang mở (Lý do: {openClosure.reason})
                     </label>
@@ -464,31 +470,24 @@ export default function ContractDisputeModal({
                     value={newDesc}
                     onChange={(e) => setNewDesc(e.target.value)}
                     placeholder="Mô tả cụ thể thời gian, diễn biến sự việc, tổn thất phát sinh, căn cứ vi phạm…"
-                    disabled={submitting}
+                    disabled={submitting || uploadingNewImage || uploadingResponseImage}
                   />
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
                   <div className="dispute-form-group">
-                    <label>Đính kèm tập tin (ảnh, video, biên lai, biên bản nghiệm thu)</label>
+                    <label>Đính kèm tài liệu hoặc video</label>
                     <input
                       type="file"
-                      accept="image/*,video/*,.pdf,.doc,.docx"
+                      accept="video/*,.pdf,.doc,.docx"
                       onChange={(e) => setNewFile(e.target.files?.[0] || null)}
-                      disabled={submitting}
+                      disabled={submitting || uploadingNewImage || uploadingResponseImage}
                     />
                   </div>
 
-                  <div className="dispute-form-group">
-                    <label>Hoặc đường dẫn tài liệu / hình ảnh (URL)</label>
-                    <input
-                      type="url"
-                      value={newExternalUrl}
-                      onChange={(e) => setNewExternalUrl(e.target.value)}
-                      placeholder="https://drive.google.com/..."
-                      disabled={submitting}
-                    />
-                  </div>
+                  <ImageUploader label="Ảnh minh chứng" purpose="EVIDENCE" contractId={c.id}
+                        value={newExternalUrl ? [newExternalUrl] : []} onChange={urls => setNewExternalUrl(urls[0] || '')}
+                        disabled={submitting} onBusyChange={setUploadingNewImage} />
                 </div>
 
                 <div className="dispute-action-btns-row">
@@ -497,12 +496,12 @@ export default function ContractDisputeModal({
                       type="button"
                       className="dispute-btn-secondary"
                       onClick={() => setIsCreating(false)}
-                      disabled={submitting}
+                      disabled={submitting || uploadingNewImage || uploadingResponseImage}
                     >
                       Quay lại danh sách
                     </button>
                   )}
-                  <button type="submit" className="dispute-btn-primary" disabled={submitting}>
+                  <button type="submit" className="dispute-btn-primary" disabled={submitting || uploadingNewImage || uploadingResponseImage}>
                     {submitting ? <Loader2 size={15} className="spin-animation" /> : <Send size={15} />}
                     Gửi hồ sơ tranh chấp
                   </button>
@@ -641,7 +640,9 @@ export default function ContractDisputeModal({
                     {/* Attachments of this message */}
                     {m.attachments && m.attachments.length > 0 && (
                       <div className="dispute-attachments-grid">
-                        {m.attachments.map((att) => (
+                        {m.attachments.map((att) => isPrivateImage(att.externalUrl || '') ? (
+                          <UploadedImage key={att.id} src={att.externalUrl!} alt="Ảnh minh chứng" style={{ maxWidth: '100%', width: 240, maxHeight: 240, objectFit: 'contain' }} />
+                        ) : (
                           <a
                             key={att.id}
                             href={att.downloadUrl || att.externalUrl}
@@ -701,7 +702,7 @@ export default function ContractDisputeModal({
                           value={proposedAmount}
                           onChange={(e) => setProposedAmount(e.target.value)}
                           placeholder="Nhập số tiền đề xuất (nếu có)"
-                          disabled={submitting}
+                          disabled={submitting || uploadingNewImage || uploadingResponseImage}
                         />
                       </div>
                     )}
@@ -714,34 +715,27 @@ export default function ContractDisputeModal({
                         value={responseContent}
                         onChange={(e) => setResponseContent(e.target.value)}
                         placeholder="Nhập lập luận, đối chất, hoặc hướng giải quyết cụ thể…"
-                        disabled={submitting}
+                        disabled={submitting || uploadingNewImage || uploadingResponseImage}
                       />
                     </div>
 
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
                       <div className="dispute-form-group">
-                        <label>Đính kèm tài liệu / hình ảnh mới</label>
+                        <label>Đính kèm tài liệu hoặc video mới</label>
                         <input
                           type="file"
-                          accept="image/*,video/*,.pdf,.doc,.docx"
+                          accept="video/*,.pdf,.doc,.docx"
                           onChange={(e) => setResponseFile(e.target.files?.[0] || null)}
-                          disabled={submitting}
+                          disabled={submitting || uploadingNewImage || uploadingResponseImage}
                         />
                       </div>
-                      <div className="dispute-form-group">
-                        <label>Hoặc liên kết tài liệu (URL)</label>
-                        <input
-                          type="url"
-                          value={responseExternalUrl}
-                          onChange={(e) => setResponseExternalUrl(e.target.value)}
-                          placeholder="https://..."
-                          disabled={submitting}
-                        />
-                      </div>
+                      <ImageUploader label="Ảnh minh chứng" purpose="EVIDENCE" contractId={c.id}
+                        value={responseExternalUrl ? [responseExternalUrl] : []} onChange={urls => setResponseExternalUrl(urls[0] || '')}
+                        disabled={submitting} onBusyChange={setUploadingResponseImage} />
                     </div>
 
                     <div className="dispute-action-btns-row">
-                      <button type="submit" className="dispute-btn-primary" disabled={submitting}>
+                      <button type="submit" className="dispute-btn-primary" disabled={submitting || uploadingNewImage || uploadingResponseImage}>
                         {submitting ? <Loader2 size={15} className="spin-animation" /> : <Send size={15} />}
                         Gửi nội dung đối chất
                       </button>
@@ -751,7 +745,7 @@ export default function ContractDisputeModal({
                           type="button"
                           className="dispute-btn-warning"
                           onClick={() => setShowMediationReq(true)}
-                          disabled={submitting}
+                          disabled={submitting || uploadingNewImage || uploadingResponseImage}
                         >
                           <HelpCircle size={15} style={{ verticalAlign: 'middle', marginRight: '4px' }} />
                           Yêu cầu BQT hỗ trợ hòa giải
@@ -764,7 +758,7 @@ export default function ContractDisputeModal({
                           className="dispute-btn-primary"
                           style={{ background: '#7e22ce', borderColor: '#7e22ce' }}
                           onClick={() => setShowAdminMediate(true)}
-                          disabled={submitting}
+                          disabled={submitting || uploadingNewImage || uploadingResponseImage}
                         >
                           <ShieldAlert size={15} style={{ verticalAlign: 'middle', marginRight: '4px' }} />
                           Quản trị viên hòa giải
@@ -777,7 +771,7 @@ export default function ContractDisputeModal({
                           className="dispute-btn-secondary"
                           style={{ color: '#dc2626' }}
                           onClick={() => setShowCancelReq(true)}
-                          disabled={submitting}
+                          disabled={submitting || uploadingNewImage || uploadingResponseImage}
                         >
                           Rút đơn khiếu nại
                         </button>
@@ -817,7 +811,7 @@ export default function ContractDisputeModal({
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '14px' }}>
                   <button className="dispute-btn-secondary" onClick={() => setShowMediationReq(false)}>Hủy</button>
-                  <button className="dispute-btn-warning" onClick={handleRequestMediation} disabled={submitting}>
+                  <button className="dispute-btn-warning" onClick={handleRequestMediation} disabled={submitting || uploadingNewImage || uploadingResponseImage}>
                     {submitting ? 'Đang gửi…' : 'Xác nhận yêu cầu'}
                   </button>
                 </div>
@@ -849,7 +843,7 @@ export default function ContractDisputeModal({
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '14px' }}>
                   <button className="dispute-btn-secondary" onClick={() => setShowCancelReq(false)}>Hủy</button>
-                  <button className="dispute-btn-danger" onClick={handleCancelDispute} disabled={submitting}>
+                  <button className="dispute-btn-danger" onClick={handleCancelDispute} disabled={submitting || uploadingNewImage || uploadingResponseImage}>
                     {submitting ? 'Đang xử lý…' : 'Xác nhận rút đơn'}
                   </button>
                 </div>

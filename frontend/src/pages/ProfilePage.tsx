@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { userService } from '../services/userService';
 import { ApiError } from '../services/api';
+import ImageUploader from '../components/ImageUploader';
 
 export default function ProfilePage() {
   const { user, updateUser } = useAuth();
@@ -16,6 +17,8 @@ export default function ProfilePage() {
   const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl || '');
   const [profileMsg, setProfileMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
+
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
   // Password Form state (2 bước với OTP Gmail)
   const [oldPassword, setOldPassword] = useState('');
@@ -45,6 +48,7 @@ export default function ProfilePage() {
 
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (uploadingAvatar || isSavingProfile) return;
     setProfileMsg(null);
 
     if (!fullName.trim()) {
@@ -57,7 +61,7 @@ export default function ProfilePage() {
       await updateUser({
         fullName: fullName.trim(),
         phone: phone.trim() || undefined,
-        avatarUrl: avatarUrl.trim() || undefined,
+        avatarUrl: avatarUrl.trim(),
       });
       setProfileMsg({ type: 'success', text: 'Cập nhật thông tin cá nhân thành công!' });
     } catch (err: any) {
@@ -436,28 +440,13 @@ export default function ProfilePage() {
                 />
               </div>
 
-              <div style={{ marginBottom: '24px' }}>
-                <label style={{ display: 'block', fontWeight: 600, marginBottom: '6px', fontSize: '14px' }}>
-                  Đường dẫn ảnh đại diện (Avatar URL)
-                </label>
-                <input
-                  type="url"
-                  value={avatarUrl}
-                  onChange={(e) => setAvatarUrl(e.target.value)}
-                  placeholder="https://example.com/avatar.jpg"
-                  style={{
-                    width: '100%',
-                    padding: '12px',
-                    borderRadius: '8px',
-                    border: '1px solid #d5dfd3'
-                  }}
-                />
-              </div>
+              <ImageUploader label="Ảnh đại diện" purpose="AVATAR" value={avatarUrl ? [avatarUrl] : []}
+                onChange={urls => setAvatarUrl(urls[0] || '')} disabled={isSavingProfile} onBusyChange={setUploadingAvatar} />
 
               <button
                 type="submit"
                 className="btn btn-primary"
-                disabled={isSavingProfile}
+                disabled={isSavingProfile || uploadingAvatar}
                 style={{ minWidth: '160px' }}
               >
                 {isSavingProfile ? 'Đang lưu...' : 'Lưu thay đổi'}

@@ -1,430 +1,185 @@
-import { useState, useEffect, useRef } from 'react';
-import {
-  ShieldCheck,
-  Smartphone,
-  KeyRound,
-  FileCheck2,
-  Copy,
-  Check,
-  AlertCircle,
-  Loader2,
-  X,
-  Sparkles
-} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { AlertCircle, Check, FileCheck2, Loader2, ShieldCheck, Smartphone, X } from 'lucide-react';
 import type { Contract } from '../types/contract';
-import type { SmartCaInitiateResponse, SmartCaStatusResponse } from '../types/smartca';
+import type { SmartCaCapabilities, SmartCaCertificateInfo, SmartCaInitiateResponse, SmartCaStatusResponse } from '../types/smartca';
 import { smartcaService } from '../services/smartcaService';
 import './SmartCaSignModal.css';
 
-interface SmartCaSignModalProps {
-  contract: Contract;
-  userCccd?: string;
-  userName?: string;
-  userRole: 'TENANT' | 'LANDLORD';
-  onSuccess: (updatedContract: Contract) => void;
-  onClose: () => void;
+interface Props {
+  contract: Contract; userCccd?: string; userName?: string; userRole: 'TENANT' | 'LANDLORD';
+  onSuccess: (updated: Contract) => void; onClose: () => void;
 }
-
-export default function SmartCaSignModal({
-  contract,
-  userCccd = '',
-  userName = '',
-  userRole,
-  onSuccess,
-  onClose,
-}: SmartCaSignModalProps) {
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+const ended = new Set(['FAILED', 'REJECTED', 'EXPIRED', 'CANCELLED']);
+export default function SmartCaSignModal({ contract, userName, userRole, onSuccess, onClose }: Props) {
+  const [setup, setSetup] = useState<SmartCaCapabilities>();
+  const [certificates, setCertificates] = useState<SmartCaCertificateInfo[]>([]);
+  const [serial, setSerial] = useState('');
+  const [accepted, setAccepted] = useState(false);
+  const [initializing, setInitializing] = useState(true);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [acceptedDocument, setAcceptedDocument] = useState(false);
-
-  const [initData, setInitData] = useState<SmartCaInitiateResponse | null>(null);
-  const [statusData, setStatusData] = useState<SmartCaStatusResponse | null>(null);
-
-  const [activeTab, setActiveTab] = useState<'app' | 'pin'>('app');
-  const [pin, setPin] = useState('');
-  const [copiedHash, setCopiedHash] = useState(false);
-
-  const pollIntervalRef = useRef<number | null>(null);
-
-  // Clear polling interval on unmount
+  const [error, setError] = useState('');
+  const [transaction, setTransaction] = useState<SmartCaInitiateResponse | null>(null);
+  const [result, setResult] = useState<SmartCaStatusResponse | null>(null);
+  const [terminal, setTerminal] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [reload, setReload] = useState(0);
+  const [certificatesLoaded, setCertificatesLoaded] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [now, setNow] = useState(Date.now);
+  const inFlight = useRef<{id: string; promise: Promise<SmartCaStatusResponse>} | null>(null);
+  const locked = useRef(false);
+  const dialog = useRef<HTMLDivElement>(null);
+  const successRef = useRef(onSuccess);
+  useEffect(() => { successRef.current = onSuccess; }, [onSuccess]);
   useEffect(() => {
-    return () => {
-      if (pollIntervalRef.current) {
-        window.clearInterval(pollIntervalRef.current);
+    const before = document.activeElement;
+    dialog.current?.focus();
+    return () => { if (before instanceof HTMLElement) before.focus(); };
+  }, [contract.id]);
+  useEffect(() => {
+    let active = true;
+    Promise.all([smartcaService.capabilities(), smartcaService.current(contract.id)]).then(async ([capability, current]) => {
+      if (!active) return;
+      setSetup(capability); setTransaction(current);
+      if (!capability.sandbox && !current && capability.ready) {
+        const list = await smartcaService.getCertificates();
+        if (!active) return;
+        setCertificates(list); setSerial(list[0]?.serialNumber || ''); setCertificatesLoaded(true);
       }
-    };
-  }, []);
-
-  // Initiate signing request
-  const handleInitiate = async () => {
-    if (!acceptedDocument) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await smartcaService.initiate(contract.id, {
-        idCardNumber: undefined,
-      });
-      setInitData(res);
-      setStep(2);
-      startPolling(res.transactionId);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Không thể kết nối dịch vụ VNPT SmartCA. Vui lòng thử lại.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Start polling SmartCA status
-  const startPolling = (transactionId: string) => {
-    if (pollIntervalRef.current) {
-      window.clearInterval(pollIntervalRef.current);
-    }
-
-    pollIntervalRef.current = window.setInterval(async () => {
+    }).catch(err => { if (active) setError(err instanceof Error ? err.message : 'Chưa tải được thông tin ký số.'); })
+      .finally(() => { if (active) setInitializing(false); });
+    return () => { active = false; };
+  }, [contract.id, reload]);
+  useEffect(() => {
+    if (!transaction || terminal || result?.status === 'SIGNED') return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [transaction, terminal, result?.status]);
+  useEffect(() => {
+    if (!transaction || terminal || result?.status === 'SIGNED') return;
+    let active = true;
+    let timer: number | undefined;
+    let failures = 0;
+    async function poll() {
+      setChecking(true);
       try {
-        const res = await smartcaService.getStatus(contract.id, transactionId);
-        if (res.status === 'SIGNED') {
-          if (pollIntervalRef.current) {
-            window.clearInterval(pollIntervalRef.current);
-          }
-          setStatusData(res);
-          setStep(3);
-          if (res.contract) {
-            onSuccess(res.contract);
-          }
-        } else if (res.status === 'FAILED') {
-          if (pollIntervalRef.current) {
-            window.clearInterval(pollIntervalRef.current);
-          }
-          setError(res.message || 'Yêu cầu ký số bị từ chối hoặc đã hết hạn trên ứng dụng VNPT SmartCA.');
+        const id = transaction!.transactionId;
+        if (!inFlight.current || inFlight.current.id !== id) {
+          inFlight.current = { id, promise: smartcaService.getStatus(contract.id, id) };
         }
-      } catch {
-        // Polling error silently tolerated
-      }
-    }, 3500);
-  };
-
-  // Confirm via PIN
-  const handleConfirmPin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!initData) return;
-    setLoading(true);
-    setError(null);
-
-    try {
-      const res = await smartcaService.confirm(contract.id, {
-        transactionId: initData.transactionId,
-        pin: pin.trim(),
-        sandboxConfirm: false,
-      });
-
-      if (res.status === 'SIGNED') {
-        if (pollIntervalRef.current) window.clearInterval(pollIntervalRef.current);
-        setStatusData(res);
-        setStep(3);
-        if (res.contract) onSuccess(res.contract);
-      } else {
-        setError(res.message || 'Mã PIN hoặc mật khẩu SmartCA không chính xác.');
-      }
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Xác nhận ký số không thành công. Vui lòng kiểm tra lại PIN.');
-    } finally {
-      setLoading(false);
+        const flight = inFlight.current;
+        let next: SmartCaStatusResponse;
+        try { next = await flight.promise; }
+        finally { if (inFlight.current === flight) inFlight.current = null; }
+        if (!active) return;
+        failures = 0; setError('');
+        if (next.status === 'SIGNED') {
+          setResult(next);
+          if (next.contract) successRef.current(next.contract);
+          return;
+        }
+        if (ended.has(next.status)) { setTerminal(true); setError(next.message || 'Yêu cầu ký đã kết thúc.'); return; }
+        timer = window.setTimeout(() => void poll(), 4000);
+      } catch (err) {
+        if (!active) return;
+        failures++;
+        setError(err instanceof Error ? err.message : 'Chưa kiểm tra được trạng thái ký.');
+        if (failures < 3) timer = window.setTimeout(() => void poll(), failures * 5000);
+      } finally { if (active) setChecking(false); }
     }
-  };
-
-  // Sandbox / Demo confirm (for examiners & testers without physical VNPT SIM)
-  const handleSandboxConfirm = async () => {
-    if (!initData) return;
-    setLoading(true);
-    setError(null);
-
+    if (!transaction.sandbox || transaction.status === 'SIGNED') void poll();
+    return () => { active = false; if (timer !== undefined) window.clearTimeout(timer); };
+  }, [contract.id, transaction, terminal, result?.status, retry]);
+  function reloadSetup() {
+    setInitializing(true); setError(''); setTransaction(null); setTerminal(false); setResult(null);
+    setAccepted(false); setCertificates([]); setSerial(''); setCertificatesLoaded(false); setChecking(false);
+    setNow(Date.now()); setReload(n => n + 1);
+  }
+  async function initiate() {
+    if (locked.current || !accepted) return;
+    locked.current = true; setLoading(true); setError('');
     try {
-      const res = await smartcaService.confirm(contract.id, {
-        transactionId: initData.transactionId,
-        sandboxConfirm: true,
-      });
-
-      if (res.status === 'SIGNED') {
-        if (pollIntervalRef.current) window.clearInterval(pollIntervalRef.current);
-        setStatusData(res);
-        setStep(3);
-        if (res.contract) onSuccess(res.contract);
-      } else {
-        setError(res.message || 'Lỗi xác thực Sandbox.');
-      }
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Không thể hoàn tất ký Sandbox.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const copyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedHash(true);
-    setTimeout(() => setCopiedHash(false), 2000);
-  };
-
-  return (
-    <div className="smartca-backdrop" onClick={onClose}>
-      <div className="smartca-modal" onClick={e => e.stopPropagation()}>
-        {/* Header */}
-        <div className="smartca-header">
-          <div className="smartca-brand">
-            <div className="smartca-logo-badge">
-              <ShieldCheck size={26} color="#ffffff" />
-            </div>
-            <div className="smartca-title-group">
-              <h3>Ký số từ xa VNPT SmartCA</h3>
-              <span>Đọc hợp đồng và xác nhận bằng tài khoản của bạn</span>
-            </div>
-          </div>
-          <button className="smartca-close-btn" onClick={onClose} disabled={loading}>
-            <X size={18} />
-          </button>
-        </div>
-
-        {/* Steps */}
-        <div className="smartca-body">
-          <div className="smartca-steps">
-            <div className={`smartca-step-item ${step === 1 ? 'active' : ''} ${step > 1 ? 'completed' : ''}`}>
-              <div className="smartca-step-num">{step > 1 ? <Check size={16} /> : 1}</div>
-              <span className="smartca-step-label">Khởi tạo</span>
-            </div>
-            <div className={`smartca-step-item ${step === 2 ? 'active' : ''} ${step > 2 ? 'completed' : ''}`}>
-              <div className="smartca-step-num">{step > 2 ? <Check size={16} /> : 2}</div>
-              <span className="smartca-step-label">Xác nhận ký</span>
-            </div>
-            <div className={`smartca-step-item ${step === 3 ? 'completed' : ''}`}>
-              <div className="smartca-step-num">{step === 3 ? <Check size={16} /> : 3}</div>
-              <span className="smartca-step-label">Hoàn tất</span>
-            </div>
-          </div>
-
-          {error && (
-            <div style={{
-              background: '#fef2f2',
-              border: '1px solid #fecaca',
-              color: '#b91c1c',
-              padding: '12px 14px',
-              borderRadius: '8px',
-              fontSize: '13px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px'
-            }}>
-              <AlertCircle size={18} />
-              <span>{error}</span>
-            </div>
-          )}
-
-          {/* STEP 1: Verify identity & initiate */}
-          {step === 1 && (
-            <>
-              <div className="smartca-info-card">
-                <div className="smartca-info-row">
-                  <span className="smartca-info-label">Mã hợp đồng:</span>
-                  <span className="smartca-info-value">{contract.contractCode || contract.id.slice(0, 8)}</span>
-                </div>
-                <div className="smartca-info-row">
-                  <span className="smartca-info-label">Người ký:</span>
-                  <span className="smartca-info-value">{userName || 'Chưa cập nhật'}</span>
-                </div>
-                <div className="smartca-info-row">
-                  <span className="smartca-info-label">Vai trò:</span>
-                  <span className="smartca-info-value">
-                    {userRole === 'TENANT' ? 'Bên thuê (Tenant)' : 'Bên cho thuê (Landlord)'}
-                  </span>
-                </div>
-                <div className="smartca-info-row">
-                  <span className="smartca-info-label">Đơn vị chứng thực:</span>
-                  <span className="smartca-info-value">VNPT-CA Remote Signing Service</span>
-                </div>
-              </div>
-
-              <p>Thông tin định danh được lấy từ hồ sơ tài khoản của bạn: {userCccd || 'Chưa có thông tin CCCD trong hồ sơ'}.</p>
-              <details><summary>Đọc nội dung hợp đồng trước khi ký</summary><pre style={{ whiteSpace: 'pre-wrap', maxHeight: 280, overflowY: 'auto' }}>{contract.documentContent || 'Chưa có văn bản hợp đồng.'}</pre></details>
-              <label style={{ display: 'flex', gap: 8, marginTop: 16 }}><input type="checkbox" checked={acceptedDocument} onChange={e => setAcceptedDocument(e.target.checked)} />Tôi đã đọc và đồng ý với nội dung hợp đồng này.</label>
-            </>
-          )}
-
-          {/* STEP 2: Authorization / Polling / PIN */}
-          {step === 2 && initData && (
-            <>
-              {initData.sandbox && <p role="status">Đây là chế độ thử nghiệm do máy chủ bật, không tạo chữ ký số thật.</p>}
-              <div className="smartca-info-card">
-                <div className="smartca-info-row">
-                  <span className="smartca-info-label">Mã giao dịch SmartCA:</span>
-                  <strong style={{ color: '#0066cc', fontFamily: 'monospace' }}>{initData.transactionId}</strong>
-                </div>
-                <div className="smartca-info-row">
-                  <span className="smartca-info-label">Mã băm SHA-256 tài liệu:</span>
-                  <button
-                    type="button"
-                    onClick={() => copyToClipboard(initData.dataHash)}
-                    style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', color: '#0066cc', fontSize: '12px' }}
-                  >
-                    {copiedHash ? <Check size={14} color="#16a34a" /> : <Copy size={14} />}
-                    {copiedHash ? 'Đã sao chép' : 'Sao chép'}
-                  </button>
-                </div>
-                <div className="smartca-hash-box">
-                  {initData.dataHash}
-                </div>
-              </div>
-
-              {/* Tabs: Mobile App vs Direct PIN */}
-              <div className="smartca-tabs">
-                <button
-                  type="button"
-                  className={`smartca-tab-btn ${activeTab === 'app' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('app')}
-                >
-                  <Smartphone size={15} style={{ verticalAlign: 'middle', marginRight: '6px' }} />
-                  Xác nhận qua App VNPT SmartCA
-                </button>
-                <button
-                  type="button"
-                  className={`smartca-tab-btn ${activeTab === 'pin' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('pin')}
-                >
-                  <KeyRound size={15} style={{ verticalAlign: 'middle', marginRight: '6px' }} />
-                  Xác nhận bằng mã PIN / Mật khẩu
-                </button>
-              </div>
-
-              {activeTab === 'app' && (
-                <div className="smartca-radar-container">
-                  <div className="smartca-radar">
-                    <Smartphone size={32} />
-                  </div>
-                  <div className="smartca-radar-text">
-                    <h4>Đang chờ bạn phê duyệt trên ứng dụng VNPT SmartCA</h4>
-                    <p>
-                      Vui lòng mở ứng dụng <strong>VNPT SmartCA</strong> trên điện thoại, kiểm tra thông báo yêu cầu ký số cho giao dịch <code>{initData.transactionId}</code> và bấm <strong>Đồng ý ký</strong>.
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {activeTab === 'pin' && (
-                <form onSubmit={handleConfirmPin} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                  <div className="smartca-input-group">
-                    <label>Nhập mã PIN / Mật khẩu ký số SmartCA:</label>
-                    <input
-                      type="password"
-                      className="smartca-input"
-                      value={pin}
-                      onChange={e => setPin(e.target.value)}
-                      placeholder="Nhập 4-8 ký tự PIN"
-                      autoFocus
-                      required
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="btn btn-primary"
-                    disabled={loading || !pin.trim()}
-                    style={{ padding: '10px 16px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
-                  >
-                    {loading ? <Loader2 size={16} className="animate-spin" /> : <KeyRound size={16} />}
-                    Xác nhận ký số với PIN
-                  </button>
-                </form>
-              )}
-            </>
-          )}
-
-          {/* STEP 3: Complete / Success */}
-          {step === 3 && statusData && (
-            <div className="smartca-success-card">
-              <div className="smartca-success-icon">
-                <FileCheck2 size={32} />
-              </div>
-              <h3 className="smartca-success-title">{initData?.sandbox ? 'Đã xác nhận ký thử nghiệm' : 'Đã hoàn tất bước ký SmartCA'}</h3>
-              <p style={{ margin: 0, fontSize: '13px', color: '#15803d' }}>
-                Chữ ký số hợp lệ đã được đính kèm và niêm phong toàn vẹn vào hợp đồng.
-              </p>
-
-              <div className="smartca-stamp-preview">
-                <div><strong>Chứng thư số (Serial):</strong> {statusData.certSerial || 'VNPT-CA-AUTO'}</div>
-                <div><strong>Chủ thể:</strong> {statusData.certSubject || userName}</div>
-                <div><strong>Tổ chức chứng thực:</strong> VNPT-CA Remote Signing Sub-CA</div>
-                <div><strong>Thời gian ký:</strong> {new Date().toLocaleString('vi-VN')}</div>
-                <div style={{ wordBreak: 'break-all', marginTop: '4px' }}>
-                  <strong>Mã xác thực chữ ký:</strong> <code style={{ fontSize: '11px', color: '#0066cc' }}>{statusData.signatureValue}</code>
-                </div>
-                {statusData.contractCompleted && (
-                  <div style={{ marginTop: '8px', padding: '6px 10px', background: '#dcfce7', borderRadius: '6px', color: '#166534', fontWeight: 600 }}>
-                    {initData?.sandbox ? 'Hai bên đã hoàn tất ký thử nghiệm. Đây không phải chữ ký số thật.' : 'Hai bên đã hoàn tất ký hợp đồng.'}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Footer */}
-        <div className="smartca-footer">
-          <div>
-            {step === 2 && initData?.sandbox && (
-              <button
-                type="button"
-                className="btn btn-outline"
-                style={{
-                  borderColor: '#f59e0b',
-                  color: '#b45309',
-                  background: '#fffbeb',
-                  fontSize: '12px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px'
-                }}
-                onClick={handleSandboxConfirm}
-                disabled={loading}
-                title="Sử dụng khi thử nghiệm chấm điểm đồ án mà không có SIM/app VNPT SmartCA thật"
-              >
-                <Sparkles size={14} color="#d97706" />
-                Xác nhận ký thử nghiệm
-              </button>
-            )}
-          </div>
-
-          <div className="smartca-btn-group">
-            {step === 1 && (
-              <>
-                <button type="button" className="btn btn-outline" onClick={onClose} disabled={loading}>
-                  Hủy
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={handleInitiate}
-                  disabled={loading || !acceptedDocument || !contract.documentContent}
-                  style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
-                >
-                  {loading ? <Loader2 size={16} className="animate-spin" /> : <ShieldCheck size={16} />}
-                  Tạo yêu cầu ký số
-                </button>
-              </>
-            )}
-
-            {step === 2 && (
-              <button type="button" className="btn btn-outline" onClick={onClose} disabled={loading}>
-                Đóng
-              </button>
-            )}
-
-            {step === 3 && (
-              <button type="button" className="btn btn-primary" onClick={onClose}>
-                Đóng & Xem hợp đồng
-              </button>
-            )}
-          </div>
-        </div>
+      const next = await smartcaService.initiate(contract.id, serial ? { serialNumber: serial } : {});
+      setNow(Date.now()); setTransaction(next); setTerminal(ended.has(next.status));
+      if (ended.has(next.status)) setError(next.message || 'Chưa gửi được yêu cầu ký.');
+    } catch (err) { setError(err instanceof Error ? err.message : 'Chưa tạo được yêu cầu ký.'); }
+    finally { locked.current = false; setLoading(false); }
+  }
+  async function cancel() {
+    if (locked.current || !transaction) return;
+    locked.current = true; setLoading(true);
+    try { const next = await smartcaService.cancel(contract.id, transaction.transactionId); setTerminal(true); setError(next.message || 'Đã hủy yêu cầu.'); }
+    catch (err) { setError(err instanceof Error ? err.message : 'Chưa hủy được yêu cầu.'); }
+    finally { locked.current = false; setLoading(false); }
+  }
+  async function simulate() {
+    if (locked.current || !transaction?.sandbox) return;
+    locked.current = true; setLoading(true); setError('');
+    try {
+      const next = await smartcaService.confirm(contract.id, { transactionId: transaction.transactionId, sandboxConfirm: true });
+      if (next.status === 'SIGNED') { setResult(next); if (next.contract) onSuccess(next.contract); }
+      else if (ended.has(next.status)) { setTerminal(true); setError(next.message || 'Yêu cầu đã kết thúc.'); }
+      else setError(next.message || 'Chưa hoàn tất mô phỏng. Vui lòng kiểm tra lại.');
+    } catch (err) { setError(err instanceof Error ? err.message : 'Chưa hoàn tất mô phỏng.'); }
+    finally { locked.current = false; setLoading(false); }
+  }
+  async function download() {
+    try {
+      const blob = await smartcaService.downloadDocument(contract.id); const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = `Hop_dong_${contract.contractCode || contract.id}.pdf`; a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Chưa tải được PDF.'); }
+  }
+  function keyboard(e: React.KeyboardEvent<HTMLDivElement>) {
+    if (e.key === 'Escape' && !loading) onClose();
+    if (e.key !== 'Tab') return;
+    const items = dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),summary,[tabindex="0"]');
+    if (!items?.length) return;
+    const first = items[0], last = items[items.length - 1];
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === dialog.current)) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+  const secondsLeft = transaction ? Math.max(0, Math.ceil((Date.parse(transaction.expiresAt) - now) / 1000)) : 0;
+  const expired = !!transaction && secondsLeft === 0;
+  return <div className="smartca-backdrop" onClick={() => { if (!loading) onClose(); }}>
+    <div className="smartca-modal" ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="smartca-title" onKeyDown={keyboard} onClick={e => e.stopPropagation()}>
+      <div className="smartca-header"><div className="smartca-brand"><ShieldCheck size={26} aria-hidden="true" /><div><h3 id="smartca-title">Ký hợp đồng qua SmartCA</h3>
+        <span>{setup?.sandbox ? 'Chế độ mô phỏng' : setup?.environment === 'UAT' ? 'Môi trường SmartCA Demo' : 'VNPT SmartCA'}</span></div></div>
+        <button type="button" className="smartca-close-btn" aria-label="Đóng" disabled={loading} onClick={onClose}><X size={18} /></button></div>
+      <div className="smartca-body">
+        {error && <div role="alert" className="smartca-error"><AlertCircle size={18} /><span>{error}</span></div>}
+        {initializing ? <p role="status"><Loader2 size={18} /> Đang tải thông tin ký…</p> : result?.status === 'SIGNED' ? <div className="smartca-success-card">
+          <FileCheck2 size={32} /><h3>{result.verified ? 'Đã xác minh chữ ký và lưu PDF' : 'Đã hoàn tất mô phỏng'}</h3>
+          <p>{result.message}</p>{result.certSerial && <p>Chứng thư: {result.certSerial}</p>}
+          {result.signedAt && <p>Ghi nhận lúc {new Date(result.signedAt).toLocaleString('vi-VN')}</p>}
+          <p>{result.contractCompleted ? 'Hai bên đã hoàn tất bước ký.' : 'Đang chờ bên còn lại ký hợp đồng.'}</p>
+          <button type="button" className="btn btn-primary" onClick={() => void download()}>Tải PDF hợp đồng</button>
+        </div> : transaction ? <>
+          <div className="smartca-info-card"><p><strong>Mã yêu cầu:</strong> {transaction.transactionId}</p><p><strong>Tài liệu:</strong> {transaction.docId}</p>
+            <p>Hết hạn lúc {new Date(transaction.expiresAt).toLocaleString('vi-VN')}</p>
+            {!terminal && <p className="smartca-countdown">{expired ? 'Đã hết thời gian xác nhận. Kiểm tra lại để nhận kết quả cuối cùng.' : `Thời gian còn lại: ${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}`}</p>}</div>
+          {!terminal && (transaction.sandbox ? <p>Đây là mô phỏng nghiệp vụ, không tạo chữ ký số thật.</p> : <div className="smartca-radar-text"><Smartphone size={28} aria-hidden="true" />
+            <h4>Mở ứng dụng {setup?.environment === 'UAT' ? 'SmartCA Demo' : 'VNPT SmartCA'} để xác nhận</h4>
+            <p>Kiểm tra đúng tài liệu và người ký trên ứng dụng trước khi đồng ý. Bạn có thể đóng cửa sổ này; hệ thống vẫn tiếp tục cập nhật kết quả.</p></div>)}
+          {!terminal && transaction.sandbox && !expired && <button type="button" className="btn btn-outline" disabled={loading} onClick={() => void simulate()}>Xác nhận mô phỏng</button>}
+          {!terminal && !transaction.sandbox && <button type="button" className="btn btn-outline" disabled={checking || loading} onClick={() => setRetry(n => n + 1)}>{checking ? 'Đang kiểm tra…' : 'Kiểm tra lại trạng thái'}</button>}
+          {!terminal && <button type="button" className="btn btn-outline" disabled={loading} onClick={() => void cancel()}>Hủy yêu cầu trên SmartRental</button>}
+          {(terminal || expired && transaction.sandbox) && <button type="button" className="btn btn-primary" disabled={loading} onClick={reloadSetup}>Chuẩn bị yêu cầu mới</button>}
+        </> : <>
+          <div className="smartca-info-card"><p>Hợp đồng: <strong>{contract.contractCode}</strong></p><p>Người ký: {userName}</p><p>{userRole === 'TENANT' ? 'Bên thuê' : 'Bên cho thuê'}</p></div>
+          {setup?.sandbox && <p role="status">Chế độ mô phỏng đang bật. PDF tải xuống sẽ ghi rõ đây là bản mô phỏng.</p>}
+          {setup && !setup.ready && <p role="alert">{setup.message || 'Dịch vụ ký số chưa sẵn sàng. Vui lòng liên hệ quản trị viên.'}</p>}
+          {!setup?.sandbox && certificates.length > 0 && <label>Chứng thư dùng để ký<select value={serial} onChange={e => setSerial(e.target.value)}>{certificates.map(cert => <option key={cert.serialNumber} value={cert.serialNumber}>{cert.subject} · {cert.serialNumber}</option>)}</select></label>}
+          {setup?.ready && !setup.sandbox && certificatesLoaded && !certificates.length && <p>Chưa tìm thấy chứng thư của bạn. Kiểm tra chứng thư đang hoạt động trên SmartCA và thông tin định danh đã xác thực trong hồ sơ SmartRental.</p>}
+          {(error || !setup?.ready || certificatesLoaded && !certificates.length) && <button type="button" className="btn btn-outline" onClick={reloadSetup}>Tải lại thông tin ký số</button>}
+          <details><summary>Đọc nội dung hợp đồng</summary><pre className="smartca-document">{contract.documentContent}</pre></details>
+          <button type="button" className="btn btn-outline" onClick={() => void download()}>Tải PDF để đọc trước khi ký</button>
+          <label className="smartca-consent"><input type="checkbox" checked={accepted} onChange={e => setAccepted(e.target.checked)} />Tôi đã đọc và đồng ý với nội dung hợp đồng.</label>
+          <button type="button" className="btn btn-primary" onClick={() => void initiate()} disabled={loading || !accepted || !setup?.ready || !contract.documentContent || (!setup.sandbox && !serial)}>
+            {loading ? <Loader2 size={16} /> : <Check size={16} />} Tạo yêu cầu ký</button>
+        </>}
       </div>
+      <div className="smartca-footer"><button type="button" className="btn btn-outline" onClick={onClose} disabled={loading}>Đóng</button></div>
     </div>
-  );
+  </div>;
 }

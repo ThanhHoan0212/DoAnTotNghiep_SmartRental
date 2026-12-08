@@ -5,7 +5,6 @@ import com.phongtro.backend.dto.request.LoginRequest;
 import com.phongtro.backend.dto.request.RefreshTokenRequest;
 import com.phongtro.backend.dto.request.RegisterRequest;
 import com.phongtro.backend.dto.request.ResetPasswordRequest;
-import com.phongtro.backend.dto.request.SendLoginOtpRequest;
 import com.phongtro.backend.dto.request.SendRegisterOtpRequest;
 import com.phongtro.backend.dto.response.AuthResponse;
 import com.phongtro.backend.dto.response.TokenRefreshResponse;
@@ -113,35 +112,6 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     @Transactional
-    public void sendLoginOtp(SendLoginOtpRequest request) {
-        String normalizedEmail = request.getEmail().trim().toLowerCase();
-
-        // 1. Xác thực email & mật khẩu trước khi gửi OTP
-        try {
-            authenticationManager.authenticate(
-                    new UsernamePasswordAuthenticationToken(normalizedEmail, request.getPassword())
-            );
-        } catch (BadCredentialsException e) {
-            throw new AppException(ErrorCode.BAD_CREDENTIALS);
-        }
-
-        // 2. Kiểm tra trạng thái tài khoản
-        User user = userRepository.findByEmail(normalizedEmail)
-                .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
-
-        if (user.getStatus() == UserStatus.BANNED) {
-            throw new AppException(ErrorCode.USER_BANNED);
-        }
-        if (user.getStatus() == UserStatus.INACTIVE) {
-            throw new AppException(ErrorCode.USER_INACTIVE);
-        }
-
-        // 3. Gửi mã OTP đăng nhập về Gmail
-        authOtpService.sendOtp(normalizedEmail, OtpPurpose.LOGIN);
-    }
-
-    @Override
-    @Transactional
     public AuthResponse login(LoginRequest request) {
         String normalizedEmail = request.getEmail().trim().toLowerCase();
 
@@ -166,10 +136,7 @@ public class AuthServiceImpl implements AuthService {
             throw new AppException(ErrorCode.USER_INACTIVE);
         }
 
-        // 4. Bắt buộc xác thực mã OTP đã gửi về Gmail
-        authOtpService.verifyAndConsumeOtp(normalizedEmail, OtpPurpose.LOGIN, request.getOtpCode());
-
-        // 5. Sinh JWT Access Token & Refresh Token
+        // 4. Sinh JWT Access Token & Refresh Token sau khi xác thực mật khẩu
         String accessToken = jwtTokenProvider.generateAccessToken(
                 user.getId(), user.getEmail(), user.getRole().name()
         );

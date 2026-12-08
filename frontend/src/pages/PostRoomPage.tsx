@@ -8,6 +8,7 @@ import type { FraudCheckResponse } from '../types/ai';
 import { ApiError } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
 import FraudEvidenceReport from '../components/FraudEvidenceReport';
+import ImageUploader from '../components/ImageUploader';
 
 export default function PostRoomPage() {
   const navigate = useNavigate();
@@ -33,10 +34,8 @@ export default function PostRoomPage() {
   const [selectedAmenityIds, setSelectedAmenityIds] = useState<number[]>([]);
 
   // Hình ảnh
-  const [imageUrlInput, setImageUrlInput] = useState('');
-  const [images, setImages] = useState<RoomImageRequest[]>([
-    { imageUrl: 'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&w=800&q=80', isPrimary: true }
-  ]);
+  const [images, setImages] = useState<RoomImageRequest[]>([]);
+  const [uploadingImages, setUploadingImages] = useState(false);
   const currentSnapshot = JSON.stringify([title, description, price, area, district, address, images.map(image => image.imageUrl)]);
   const aiEvaluation = aiSnapshot === currentSnapshot ? aiResult : null;
 
@@ -78,28 +77,6 @@ export default function PostRoomPage() {
     );
   };
 
-  const addImage = () => {
-    if (!imageUrlInput.trim()) return;
-    setImages((prev) => [
-      ...prev,
-      { imageUrl: imageUrlInput.trim(), isPrimary: prev.length === 0 }
-    ]);
-    setImageUrlInput('');
-  };
-
-  const removeImage = (index: number) => {
-    setImages((prev) => prev.filter((_, idx) => idx !== index));
-  };
-
-  const setPrimaryImage = (index: number) => {
-    setImages((prev) =>
-      prev.map((img, idx) => ({
-        ...img,
-        isPrimary: idx === index
-      }))
-    );
-  };
-
   const handleRunAiEvaluation = async () => {
     if (!title.trim() || !price || !area || !district) {
       alert('Vui lòng nhập tối thiểu Tiêu đề, Giá thuê, Diện tích và Quận để AI đánh giá!');
@@ -136,6 +113,7 @@ export default function PostRoomPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (uploadingImages || isSubmitting) return;
 
     if (!isVerified) {
       setError('Bạn cần hoàn tất xác thực danh tính eKYC trước khi đăng tin phòng trọ.');
@@ -190,7 +168,7 @@ export default function PostRoomPage() {
         <div style={{ marginBottom: '28px' }}>
           <span className="section-label">Dành cho chủ nhà</span>
           <h1 style={{ fontSize: '28px', fontWeight: 700, margin: '8px 0' }}>Đăng tin cho thuê phòng trọ</h1>
-          <p style={{ color: '#738174' }}>Điền đầy đủ thông tin để phòng của bạn tiếp cận hàng ngàn người thuê nhanh chóng.</p>
+          <p style={{ color: '#738174' }}>Thêm thông tin, hình ảnh và địa chỉ để người thuê dễ tìm hiểu phòng của bạn.</p>
         </div>
 
         {!isVerified && (
@@ -208,10 +186,10 @@ export default function PostRoomPage() {
               <span style={{ fontSize: '24px' }}>🛡️</span>
               <div>
                 <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#92400e' }}>
-                  Yêu cầu xác thực danh tính điện tử eKYC
+                  Xác minh danh tính để đăng tin
                 </h3>
                 <p style={{ margin: '4px 0 0', fontSize: '14px', color: '#b45309' }}>
-                  Theo quy định an toàn của SmartRental, người dùng cần hoàn tất xác thực CCCD và khuôn mặt qua VNPT eKYC (độ tin cậy &gt; 85%) trước khi đăng tin cho thuê phòng để phòng chống tin ảo và lừa đảo.
+                  Vui lòng xác minh căn cước và ảnh chân dung trước khi đăng tin cho thuê.
                 </p>
               </div>
             </div>
@@ -231,7 +209,7 @@ export default function PostRoomPage() {
                   textDecoration: 'none',
                 }}
               >
-                <span>Xác thực eKYC ngay</span>
+                <span>Xác minh ngay</span>
                 <span>→</span>
               </Link>
               <span style={{ fontSize: '13px', color: '#78350f' }}>
@@ -403,72 +381,10 @@ export default function PostRoomPage() {
             4. Hình ảnh phòng trọ
           </h2>
 
-          <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
-            <input
-              type="url"
-              value={imageUrlInput}
-              onChange={(e) => setImageUrlInput(e.target.value)}
-              placeholder="Nhập đường dẫn hình ảnh (URL)"
-              style={{ flex: 1, padding: '10px', borderRadius: '8px', border: '1px solid #d5dfd3' }}
-            />
-            <button
-              type="button"
-              onClick={addImage}
-              className="btn btn-outline"
-            >
-              + Thêm ảnh
-            </button>
-          </div>
-
-          {images.length > 0 && (
-            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginBottom: '28px' }}>
-              {images.map((img, idx) => (
-                <div
-                  key={idx}
-                  style={{
-                    width: '130px',
-                    borderRadius: '8px',
-                    overflow: 'hidden',
-                    border: img.isPrimary ? '2px solid #167c5a' : '1px solid #dde5dc',
-                    position: 'relative'
-                  }}
-                >
-                  <img src={img.imageUrl} alt="" style={{ width: '100%', height: '90px', objectFit: 'cover' }} />
-                  <div style={{ padding: '6px', textAlign: 'center', background: '#f5f7f4' }}>
-                    <button
-                      type="button"
-                      onClick={() => setPrimaryImage(idx)}
-                      style={{
-                        background: 'none',
-                        border: 'none',
-                        fontSize: '11px',
-                        color: img.isPrimary ? '#167c5a' : '#738174',
-                        fontWeight: img.isPrimary ? 700 : 400,
-                        cursor: 'pointer'
-                      }}
-                    >
-                      {img.isPrimary ? '★ Ảnh chính' : 'Đặt làm chính'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => removeImage(idx)}
-                      style={{
-                        background: 'none',
-                        border: 'none',
-                        fontSize: '11px',
-                        color: '#dc2626',
-                        cursor: 'pointer',
-                        display: 'block',
-                        margin: '2px auto 0'
-                      }}
-                    >
-                      Xóa
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+          <ImageUploader label="Ảnh phòng trọ" purpose="ROOM" max={10}
+            value={images.map(image => image.imageUrl)}
+            onChange={urls => setImages(urls.map((imageUrl, i) => ({ imageUrl, isPrimary: i === 0 })))}
+            disabled={uploadingImages || isSubmitting} onBusyChange={setUploadingImages} />
 
           {/* AI Tiền kiểm duyệt & Đánh giá an toàn tin đăng */}
           <div
@@ -518,7 +434,7 @@ export default function PostRoomPage() {
           <button
             type="submit"
             className="btn btn-primary btn-full"
-            disabled={isSubmitting || !isVerified}
+            disabled={uploadingImages || isSubmitting || !isVerified}
             style={{
               minHeight: '48px',
               fontSize: '16px',

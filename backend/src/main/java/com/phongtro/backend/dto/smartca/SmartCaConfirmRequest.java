@@ -18,12 +18,6 @@ public class SmartCaConfirmRequest {
     @Schema(description = "Mã giao dịch SmartCA", example = "SP_CA_12345678")
     private String transactionId;
 
-    @Schema(description = "Mã PIN/Mật khẩu SmartCA (tùy chọn nếu xác nhận trực tiếp bằng PIN)")
-    private String pin;
-
-    @Schema(description = "Mã OTP (nếu SmartCA yêu cầu OTP)")
-    private String otp;
-
     @Schema(description = "Xác nhận ở chế độ Sandbox / Ký mô phỏng nếu người dùng chưa kích hoạt SmartCA thực tế")
     private boolean sandboxConfirm;
 }

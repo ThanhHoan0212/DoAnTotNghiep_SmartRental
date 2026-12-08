@@ -18,6 +18,19 @@ import java.util.Map;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiResponse<Object>> handleUploadTooLarge(Exception ex) {
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).body(ApiResponse.builder().success(false)
+                .message("Tập tin vượt quá dung lượng cho phép. Vui lòng chọn tập tin nhỏ hơn.").build());
+    }
+
+    @ExceptionHandler({org.springframework.web.multipart.support.MissingServletRequestPartException.class,
+            org.springframework.web.bind.MissingServletRequestParameterException.class})
+    public ResponseEntity<ApiResponse<Object>> handleMissingUploadParameter(Exception ex) {
+        return ResponseEntity.badRequest().body(ApiResponse.builder().success(false)
+                .message("Vui lòng chọn tập tin và điền đủ thông tin yêu cầu.").build());
+    }
+
     @ExceptionHandler({org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
             org.springframework.http.converter.HttpMessageNotReadableException.class})
     public ResponseEntity<ApiResponse<Object>> handleInvalidParameter(Exception ex) {

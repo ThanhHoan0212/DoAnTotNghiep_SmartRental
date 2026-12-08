@@ -9,7 +9,13 @@
     "userInterfaceStyle": "light",
     "ios": {
       "bundleIdentifier": "vn.smartrental.mobile",
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "SmartRental kết nối máy chủ phát triển trên cùng mạng Wi-Fi.",
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
+      }
     },
     "android": {
       "package": "vn.smartrental.mobile",
@@ -36,7 +42,15 @@
           "backgroundColor": "#ffffff"
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Cho phép SmartRental chọn ảnh phòng từ thư viện của bạn.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

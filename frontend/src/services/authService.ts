@@ -6,7 +6,6 @@ import type {
   RefreshTokenRequest,
   RegisterRequest,
   ResetPasswordRequest,
-  SendLoginOtpRequest,
   SendRegisterOtpRequest,
   TokenRefreshResponse,
 } from '../types/auth';
@@ -33,14 +32,7 @@ export const authService = {
   },
 
   /**
-   * Xác thực mật khẩu và gửi mã OTP đăng nhập về Gmail
-   */
-  async sendLoginOtp(data: SendLoginOtpRequest): Promise<void> {
-    await api.post('/auth/login/send-otp', data);
-  },
-
-  /**
-   * Đăng nhập hệ thống (bắt buộc OTP)
+   * Đăng nhập bằng email và mật khẩu
    */
   async login(data: LoginRequest): Promise<AuthResponse> {
     const res = await api.post<AuthResponse>('/auth/login', data);

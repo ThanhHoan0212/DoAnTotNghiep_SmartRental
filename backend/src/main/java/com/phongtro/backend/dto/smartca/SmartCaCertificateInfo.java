@@ -30,4 +30,8 @@ public class SmartCaCertificateInfo {
 
     @Schema(description = "Trạng thái chứng thư (OPERATIONAL, REVOKED, EXPIRED)")
     private String status;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String certificatePem;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String chainPem;
 }

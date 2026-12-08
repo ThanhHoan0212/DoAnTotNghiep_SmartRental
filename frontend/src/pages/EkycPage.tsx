@@ -328,7 +328,7 @@ export default function EkycPage() {
       const msg =
         err.response?.data?.message ||
         err.message ||
-        'Xác thực eKYC không thành công. Độ tương đồng khuôn mặt chưa đạt ngưỡng tin cậy (> 85%). Vui lòng chụp lại.';
+        'Xác thực eKYC không thành công. Đối chiếu khuôn mặt chưa đạt ngưỡng tin cậy (> 85%). Vui lòng chụp lại.';
       setErrorMessage(msg);
       setCurrentStep(4);
     } finally {
@@ -358,11 +358,6 @@ export default function EkycPage() {
     Boolean(user?.isIdentityVerified || ekycStatus?.isIdentityVerified) &&
     !isReverifying &&
     !result;
-
-  const verifiedConfidenceScore =
-    ekycStatus?.confidenceScore ??
-    user?.ekycConfidenceScore ??
-    (result?.confidenceScore ?? 92.5);
 
   const verifiedName =
     ekycStatus?.idCardName ||
@@ -527,7 +522,7 @@ export default function EkycPage() {
               </div>
 
               <h1 style={{ fontSize: '26px', fontWeight: 800, color: '#233c2e', margin: '4px 0 8px 0' }}>
-                Tài Khoản Đã Được Xác Thực Danh Tính Thật
+                Danh tính đã được xác minh
               </h1>
               <p style={{ color: '#738174', fontSize: '15px', maxWidth: '600px', margin: '0 auto' }}>
                 Hồ sơ Căn cước công dân và sinh trắc học khuôn mặt của bạn đã được đối soát qua công nghệ{' '}
@@ -551,13 +546,13 @@ export default function EkycPage() {
             >
               <div>
                 <div style={{ fontSize: '13px', color: '#166534', fontWeight: 600, marginBottom: '4px' }}>
-                  Độ tương đồng khuôn mặt
+                  Đối chiếu khuôn mặt
                 </div>
                 <div style={{ fontSize: '36px', fontWeight: 800, color: '#15803d', lineHeight: 1.1 }}>
-                  {verifiedConfidenceScore.toFixed(1)}%
+                  Đã đối chiếu
                 </div>
                 <div style={{ fontSize: '12px', color: '#15803d', fontWeight: 700, marginTop: '4px' }}>
-                  ✓ Đạt chuẩn an toàn (&gt; 85.0%)
+                  Ảnh chân dung đã được đối chiếu
                 </div>
               </div>
 
@@ -638,7 +633,7 @@ export default function EkycPage() {
                 >
                   <strong style={{ color: '#475569' }}>Phương thức bảo mật:</strong>
                   <span style={{ color: '#233c2e' }}>
-                    Trí tuệ nhân tạo VNPT AI (Bóc tách OCR & So khớp khuôn mặt trực tiếp)
+                    VNPT eKYC
                   </span>
                 </div>
                 <div className="sr-details-grid" style={{ display: 'grid', gridTemplateColumns: '200px 1fr',
@@ -812,15 +807,13 @@ export default function EkycPage() {
                 }}
               >
                 <Sparkles size={16} />
-                <span>HỆ THỐNG XÁC THỰC NGƯỜI DÙNG THẬT eKYC CHUẨN VNPT AI</span>
+                <span>XÁC MINH TÀI KHOẢN</span>
               </div>
               <h1 style={{ fontSize: '28px', fontWeight: 800, color: '#233c2e', margin: '4px 0 8px 0' }}>
-                Định Danh Điện Tử An Toàn (eKYC)
+                Xác minh danh tính
               </h1>
               <p style={{ color: '#738174', fontSize: '15px', maxWidth: '640px', margin: '0 auto' }}>
-                Quy trình gồm 3 bước bắt buộc: <strong>Khai báo thông tin</strong> $\rightarrow${' '}
-                <strong>Chụp CCCD trực tiếp</strong> $\rightarrow$ <strong>Selfie khuôn mặt trực tiếp</strong>. Điểm tin cậy
-                yêu cầu <strong>&gt; 85%</strong>.
+                Chuẩn bị căn cước và chụp ảnh chân dung để xác minh tài khoản.
               </p>
             </div>
 
@@ -1567,7 +1560,7 @@ export default function EkycPage() {
             </div>
             <p style={{ color: '#738174', fontSize: '14px', marginBottom: '20px' }}>
               Vui lòng nhìn thẳng vào ống kính camera phía trước. Không đeo khẩu trang hoặc kính râm. Hệ thống VNPT AI sẽ
-              đối chiếu khuôn mặt selfie này với ảnh chân dung trên thẻ CCCD vừa chụp (ngưỡng an toàn &gt; 85%).
+              đối chiếu ảnh chân dung này với ảnh trên căn cước của bạn.
             </p>
 
             {cameraError && (
@@ -1771,7 +1764,7 @@ export default function EkycPage() {
                   </div>
                 </div>
 
-                {/* Cổng xác thực VNPT eKYC Trực Tiếp (Live Production) */}
+                {/* Xác minh qua VNPT eKYC */}
                 <div
                   style={{
                     background: '#f5f7f4',
@@ -1790,10 +1783,10 @@ export default function EkycPage() {
                   <ShieldCheck size={26} color="#167c5a" style={{ flexShrink: 0 }} />
                   <div>
                     <div style={{ fontWeight: 700, color: '#233c2e', marginBottom: '2px' }}>
-                      Cổng xác thực VNPT eKYC Trực Tiếp (Live Production)
+                      Xác minh qua VNPT eKYC
                     </div>
                     <div style={{ fontSize: '12px', color: '#738174' }}>
-                      Hình ảnh chụp trực tiếp sẽ được gửi tới VNPT eKYC OCR và Face Compare. Yêu cầu độ tương đồng khuôn mặt đạt trên 85.0% và thông tin CCCD trùng khớp 100% để cấp chứng nhận.
+                      Ảnh căn cước và ảnh chân dung được gửi đến VNPT eKYC để đối chiếu danh tính của bạn.
                     </div>
                   </div>
                 </div>
@@ -1811,7 +1804,7 @@ export default function EkycPage() {
                       boxShadow: '0 4px 16px rgba(22, 124, 90, 0.4)',
                     }}
                   >
-                    🚀 GỬI DỮ LIỆU XÁC THỰC VỚI VNPT eKYC (&gt; 85%)
+                    Xác minh danh tính
                   </button>
                 </div>
               </div>
@@ -1847,7 +1840,7 @@ export default function EkycPage() {
               <RefreshCw size={32} color="#167c5a" style={{ animation: 'spin 1.5s linear infinite' }} />
             </div>
             <h3 style={{ fontSize: '20px', fontWeight: 700, color: '#233c2e', marginBottom: '8px' }}>
-              Đang phân tích trí tuệ nhân tạo (VNPT AI OCR & Face Compare)...
+              Đang kiểm tra thông tin và ảnh chụp…
             </h3>
             <p style={{ color: '#738174', fontSize: '14px', maxWidth: '500px', margin: '0 auto 24px auto' }}>
               {processingStage}
@@ -1887,7 +1880,7 @@ export default function EkycPage() {
                     <CheckCircle2 size={42} />
                   </div>
                   <h2 style={{ fontSize: '24px', fontWeight: 800, color: '#166534', margin: '0 0 6px 0' }}>
-                    Xác Thực Danh Tính eKYC Thành Công!
+                    Xác minh thành công
                   </h2>
                   <p style={{ color: '#475569', fontSize: '15px' }}>
                     Tài khoản của bạn đã được chứng nhận là <strong>Người dùng thật</strong> với độ tin cậy đạt chuẩn an toàn.
@@ -1910,11 +1903,11 @@ export default function EkycPage() {
                   }}
                 >
                   <div style={{ textAlign: 'center' }}>
-                    <div style={{ fontSize: '13px', color: '#166534', fontWeight: 600 }}>Độ tương đồng khuôn mặt</div>
+                    <div style={{ fontSize: '13px', color: '#166534', fontWeight: 600 }}>Đối chiếu khuôn mặt</div>
                     <div style={{ fontSize: '36px', fontWeight: 800, color: '#15803d' }}>
-                      {result.confidenceScore.toFixed(1)}%
+                      Đã đối chiếu
                     </div>
-                    <div style={{ fontSize: '12px', color: '#15803d', fontWeight: 700 }}>✓ Vượt ngưỡng yêu cầu (&gt; 85.0%)</div>
+                    <div style={{ fontSize: '12px', color: '#15803d', fontWeight: 700 }}>Ảnh chân dung đã được đối chiếu</div>
                   </div>
 
                   <div style={{ height: '60px', width: '1px', background: '#bbf7d0' }} />
@@ -1931,7 +1924,7 @@ export default function EkycPage() {
                 {/* Bảng đối chiếu thông tin đã bóc tách OCR */}
                 <div style={{ marginBottom: '28px' }}>
                   <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#233c2e', marginBottom: '12px' }}>
-                    Kết quả bóc tách dữ liệu CCCD từ VNPT AI (OCR):
+                    Thông tin trên căn cước
                   </h3>
                   <div
                     style={{
@@ -1963,7 +1956,7 @@ export default function EkycPage() {
                 {/* Quyền lợi đã mở khóa */}
                 <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '10px', padding: '16px', marginBottom: '28px' }}>
                   <div style={{ fontWeight: 700, color: '#065f46', fontSize: '14px', marginBottom: '6px' }}>
-                    Quyền hạn đã kích hoạt thành công:
+                    Bạn có thể tiếp tục
                   </div>
                   <ul style={{ margin: 0, paddingLeft: '20px', color: '#047857', fontSize: '13px', lineHeight: 1.6 }}>
                     <li>Được phép đăng tin cho thuê phòng trọ (dành cho Chủ nhà).</li>
@@ -2004,10 +1997,10 @@ export default function EkycPage() {
                     <AlertCircle size={42} />
                   </div>
                   <h2 style={{ fontSize: '24px', fontWeight: 800, color: '#991b1b', margin: '0 0 6px 0' }}>
-                    Xác Thực eKYC Chưa Đạt Yêu Cầu
+                    Chưa xác minh được danh tính
                   </h2>
                   <p style={{ color: '#738174', fontSize: '14px' }}>
-                    Hệ thống không thể cấp chứng nhận do không vượt qua bài kiểm tra đối chiếu an toàn.
+                    Thông tin hoặc ảnh chụp chưa khớp. Vui lòng kiểm tra và thử lại.
                   </p>
                 </div>
 
@@ -2044,7 +2037,7 @@ export default function EkycPage() {
                     className="btn btn-primary"
                     style={{ padding: '12px 28px', fontSize: '15px', fontWeight: 700 }}
                   >
-                    🔄 Thực hiện lại quy trình từ đầu
+                    Xác minh lại
                   </button>
                 </div>
               </div>

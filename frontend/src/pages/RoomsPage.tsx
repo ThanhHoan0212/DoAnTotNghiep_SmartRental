@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
+import { SlidersHorizontal, ChevronDown } from 'lucide-react';
 import RoomCard from "../components/RoomCard";
 import { roomService } from "../services/roomService";
 import { searchHistoryService } from "../services/searchHistoryService";
@@ -222,10 +223,9 @@ function RoomsSearch({ urlDistrict, urlKeyword }: { urlDistrict: string; urlKeyw
         {/* Header Title */}
         <div className="rooms-header" style={{ marginBottom: 20 }}>
           <div>
-            <span className="section-label">Hệ thống tìm kiếm thông minh</span>
-            <h1 style={{ margin: "8px 0" }}>Tìm kiếm & Lọc phòng trọ</h1>
+            <h1 style={{ margin: "8px 0" }}>Tìm phòng trọ</h1>
             <p style={{ color: "#738174", margin: 0 }}>
-              Khám phá phòng trọ với trợ lý AI NLP bóc tách yêu cầu tự nhiên hoặc lọc theo đa tiêu chí.
+              Chọn khu vực, mức giá và tiện ích phù hợp với bạn.
             </p>
           </div>
         </div>
@@ -233,12 +233,9 @@ function RoomsSearch({ urlDistrict, urlKeyword }: { urlDistrict: string; urlKeyw
         {/* 1. AI SMART SEARCH BAR */}
         <div className="ai-search-card">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span className="ai-badge">
-              ✨ Trợ lý AI NLP Tiếng Việt
-            </span>
-            <span style={{ fontSize: 12, color: "#059669", fontWeight: 600 }}>
-              Hỗ trợ ngôn ngữ tự nhiên
-            </span>
+            <label className="ai-badge" htmlFor="room-ai-query">
+              Tìm theo nhu cầu
+            </label>
           </div>
 
           <form
@@ -249,9 +246,10 @@ function RoomsSearch({ urlDistrict, urlKeyword }: { urlDistrict: string; urlKeyw
             className="ai-input-group"
           >
             <input
+              id="room-ai-query"
               type="text"
-              aria-label="Yêu cầu tìm kiếm AI"
-              placeholder="Nhập câu tự nhiên: vd 'tìm phòng trọ khép kín ở Bình Thạnh dưới 4 triệu có điều hòa'..."
+              aria-label="Nhu cầu tìm phòng"
+              placeholder="Ví dụ: Phòng Bình Thạnh dưới 4 triệu, có máy lạnh"
               value={nlpQuery}
               onChange={(e) => setNlpQuery(e.target.value)}
             />
@@ -261,7 +259,7 @@ function RoomsSearch({ urlDistrict, urlKeyword }: { urlDistrict: string; urlKeyw
               disabled={isNlpLoading || !nlpQuery.trim()}
               style={{ minWidth: 140 }}
             >
-              {isNlpLoading ? "Đang phân tích..." : "⚡ Tìm kiếm AI"}
+              {isNlpLoading ? "Đang tìm…" : "Tìm phòng"}
             </button>
           </form>
 
@@ -275,7 +273,7 @@ function RoomsSearch({ urlDistrict, urlKeyword }: { urlDistrict: string; urlKeyw
                 className="prompt-chip"
                 onClick={() => handleNlpSearch(prompt)}
               >
-                💡 {prompt}
+                {prompt}
               </button>
             ))}
           </div>
@@ -304,7 +302,7 @@ function RoomsSearch({ urlDistrict, urlKeyword }: { urlDistrict: string; urlKeyw
                   gap: "4px",
                 }}
               >
-                🕒 Gần đây:
+                Gần đây
               </span>
 
               {recentSearches.map((item) => {
@@ -319,7 +317,6 @@ function RoomsSearch({ urlDistrict, urlKeyword }: { urlDistrict: string; urlKeyw
                 return (
                   <span
                     key={item.id}
-                    onClick={() => handleApplyHistory(item)}
                     style={{
                       display: "inline-flex",
                       alignItems: "center",
@@ -341,7 +338,7 @@ function RoomsSearch({ urlDistrict, urlKeyword }: { urlDistrict: string; urlKeyw
                     }}
                     title="Bấm để tìm kiếm lại theo nội dung này"
                   >
-                    <span>{displayText}</span>
+                    <button type="button" className="recent-search-query" onClick={() => handleApplyHistory(item)}>{displayText}</button>
                     <button
                       type="button"
                       onClick={(e) => handleDeleteHistoryItem(item.id, e)}
@@ -390,31 +387,18 @@ function RoomsSearch({ urlDistrict, urlKeyword }: { urlDistrict: string; urlKeyw
           <div className="ai-insights-banner">
             <div className="ai-insights-header">
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span style={{ fontSize: 16 }}>🤖</span>
                 <span>
-                  AI đã trích xuất các tiêu chí từ câu: <em>"{parsedQuery.originalQuery}"</em>
+                  Kết quả cho <strong>“{parsedQuery.originalQuery}”</strong>
                 </span>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span
-                  style={{
-                    fontSize: 11,
-                    padding: "2px 8px",
-                    borderRadius: 4,
-                    background: parsedQuery.source === "AI_SERVICE" ? "#dbeafe" : "#fef3c7",
-                    color: parsedQuery.source === "AI_SERVICE" ? "#1e40af" : "#92400e",
-                    fontWeight: 600,
-                  }}
-                >
-                  {parsedQuery.source === "AI_SERVICE" ? "FastAPI AI Model" : "Vietnamese Regex Engine"}
-                </span>
                 <button
                   type="button"
                   onClick={handleClearAiSearch}
                   className="clear-filters-btn"
-                  title="Xóa tìm kiếm AI và quay lại bộ lọc thông thường"
+                  title="Xóa yêu cầu tìm kiếm"
                 >
-                  ✕ Đóng phân tích
+                  Xóa tìm kiếm
                 </button>
               </div>
             </div>
@@ -422,32 +406,32 @@ function RoomsSearch({ urlDistrict, urlKeyword }: { urlDistrict: string; urlKeyw
             <div className="ai-entities-list">
               {parsedQuery.district && (
                 <span className="ai-entity-tag highlight">
-                  📍 Quận: <strong>{parsedQuery.district}</strong>
+                  <strong>{parsedQuery.district}</strong>
                 </span>
               )}
               {parsedQuery.maxPrice && (
                 <span className="ai-entity-tag highlight">
-                  💰 Giá tối đa: <strong>{(parsedQuery.maxPrice / 1000000).toFixed(1)} triệu</strong>
+                  Đến <strong>{(parsedQuery.maxPrice / 1000000).toFixed(1)} triệu</strong>
                 </span>
               )}
               {parsedQuery.minPrice && (
                 <span className="ai-entity-tag highlight">
-                  💰 Giá tối thiểu: <strong>{(parsedQuery.minPrice / 1000000).toFixed(1)} triệu</strong>
+                  Từ <strong>{(parsedQuery.minPrice / 1000000).toFixed(1)} triệu</strong>
                 </span>
               )}
               {parsedQuery.minArea && (
                 <span className="ai-entity-tag highlight">
-                  📐 Diện tích: <strong>&gt; {parsedQuery.minArea} m²</strong>
+                  Diện tích từ <strong>{parsedQuery.minArea} m²</strong>
                 </span>
               )}
               {parsedQuery.detectedAmenities && parsedQuery.detectedAmenities.length > 0 && (
                 <span className="ai-entity-tag highlight">
-                  🛋️ Tiện ích: <strong>{parsedQuery.detectedAmenities.join(", ")}</strong>
+                  <strong>{parsedQuery.detectedAmenities.join(", ")}</strong>
                 </span>
               )}
               {parsedQuery.keyword && (
                 <span className="ai-entity-tag highlight">
-                  🏷️ Từ khóa: <strong>{parsedQuery.keyword}</strong>
+                  <strong>{parsedQuery.keyword}</strong>
                 </span>
               )}
             </div>
@@ -456,46 +440,17 @@ function RoomsSearch({ urlDistrict, urlKeyword }: { urlDistrict: string; urlKeyw
 
         {/* 3. ADVANCED FILTER TOGGLE & PANEL */}
         <div className="filter-panel">
-          <div
-            className="filter-panel-header"
-            onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <span style={{ fontWeight: 700, fontSize: 15, color: "#1e293b" }}>
-                🔍 Bộ lọc nâng cao đa tiêu chí
+          <div className="filter-panel-header">
+            <button type="button" className="filter-toggle" aria-expanded={showAdvancedFilters}
+              aria-controls="room-filter-fields" onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}>
+              <span className="filter-toggle-label"><SlidersHorizontal size={20} aria-hidden="true" />Bộ lọc
+                {activeFilterCount > 0 && <span className="filter-toggle-count" aria-label={`${activeFilterCount} bộ lọc đang áp dụng`}>{activeFilterCount}</span>}
               </span>
-              {activeFilterCount > 0 && (
-                <span
-                  style={{
-                    background: "#167c5a",
-                    color: "white",
-                    borderRadius: 9999,
-                    fontSize: 11,
-                    padding: "2px 8px",
-                    fontWeight: 700,
-                  }}
-                >
-                  {activeFilterCount}
-                </span>
-              )}
-            </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              {activeFilterCount > 0 && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleResetFilters();
-                  }}
-                  className="clear-filters-btn"
-                >
-                  Xóa tất cả
-                </button>
-              )}
-              <span style={{ color: "#738174", fontSize: 14 }}>
-                {showAdvancedFilters ? "▲ Thu gọn" : "▼ Mở rộng bộ lọc"}
+              <span className="filter-toggle-state">{showAdvancedFilters ? 'Thu gọn' : 'Mở bộ lọc'}
+                <ChevronDown size={18} aria-hidden="true" style={{ transform: showAdvancedFilters ? 'rotate(180deg)' : undefined }} />
               </span>
-            </div>
+            </button>
+            {activeFilterCount > 0 && <button type="button" onClick={handleResetFilters} className="clear-filters-btn">Xóa bộ lọc</button>}
           </div>
 
           {catalogFailed && <div className="rooms-catalog-notice" role="alert">
@@ -505,7 +460,7 @@ function RoomsSearch({ urlDistrict, urlKeyword }: { urlDistrict: string; urlKeyw
 
           {/* Collapsible Filter Body */}
           {showAdvancedFilters && (
-            <div style={{ marginTop: 16, paddingTop: 16, borderTop: "1px solid #dde5dc" }}>
+            <div id="room-filter-fields" role="group" aria-label="Bộ lọc tìm phòng" style={{ marginTop: 16, paddingTop: 16, borderTop: "1px solid #dde5dc" }}>
               {catalogLoading && <p className="rooms-mode-hint" role="status">Đang tải danh mục quận và tiện ích...</p>}
               {activeNlpQuery && <p className="rooms-mode-hint">Thay đổi bộ lọc bên dưới sẽ chuyển sang tìm kiếm theo bộ lọc.</p>}
               <div className="filter-grid">
@@ -657,8 +612,9 @@ function RoomsSearch({ urlDistrict, urlKeyword }: { urlDistrict: string; urlKeyw
               {/* Lọc Tiện ích (AND logic) */}
               <div style={{ marginTop: 20 }}>
                 <label style={{ fontSize: 12, fontWeight: 700, color: "#475569", textTransform: "uppercase" }}>
-                  Tiện ích bắt buộc (Chọn nhiều - AND logic):
+                  Tiện ích cần có
                 </label>
+                <p className="rooms-mode-hint">Chỉ hiển thị phòng có đủ các tiện ích đã chọn.</p>
                 <div className="amenities-checkbox-grid">
                   {amenities.map((amenity) => {
                     const isChecked = selectedAmenityIds.includes(amenity.id);

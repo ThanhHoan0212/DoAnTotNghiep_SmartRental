@@ -11,19 +11,24 @@
 - Gửi yêu cầu thuê, xem trạng thái hợp đồng; chủ nhà có thể chấp nhận hoặc từ chối yêu cầu.
 - Chủ nhà tạo tin đăng và theo dõi trạng thái kiểm duyệt.
 
-Ảnh tin đăng hiện nhận URL ảnh. Chức năng chọn/tải ảnh trực tiếp từ điện thoại chưa được nối vì API đăng phòng hiện nhận URL ảnh.
+Chọn tối đa 10 ảnh từ thư viện, tự chuyển sang JPG và thu nhỏ cạnh dài về tối đa 1920 px, sau đó tải qua backend lên Cloudinary. Không lưu khóa Cloudinary trong ứng dụng.
 
 ## Cấu hình API
 
-Sao chép `.env.example` thành `.env` và đặt địa chỉ máy chạy backend:
+Sao chép `.env.example` thành `.env`. Khi chạy Expo Go bằng LAN, để trống:
 
 ```env
-EXPO_PUBLIC_API_URL=http://10.0.2.2:8080/api/v1
+EXPO_PUBLIC_API_URL=
 ```
 
-- Android emulator: `10.0.2.2` trỏ về máy tính đang chạy emulator.
-- iOS simulator: dùng `http://localhost:8080/api/v1`.
-- Điện thoại thật: dùng IPv4 LAN của máy tính, ví dụ `http://192.168.1.20:8080/api/v1`; hai thiết bị cần cùng mạng và firewall cho phép kết nối cổng 8080.
+Ứng dụng dùng IP máy đang chạy Expo và cổng backend 8080. Không dùng IP WSL/Hyper-V cho điện thoại thật. Backend ở máy khác hoặc bản phát hành phải đặt URL đầy đủ, ví dụ `https://api.example.com/api/v1`.
+
+- Chạy từ PowerShell: `powershell -File .\start.ps1`. Script chọn card mạng có gateway, kiểm tra backend và mở Expo LAN.
+- Chỉ kiểm tra địa chỉ và backend: `powershell -File .\start.ps1 -CheckOnly`.
+- Android emulator có thể đặt `http://10.0.2.2:8080/api/v1`; iOS simulator có thể đặt `http://localhost:8080/api/v1`.
+- Điện thoại và máy tính cần cùng Wi-Fi. Cho phép Expo Go truy cập mạng nội bộ trong cài đặt điện thoại. Backend cần được Windows Firewall cho phép trên mạng riêng.
+- Expo tunnel không chuyển tiếp cổng backend. Chạy khác mạng cần URL HTTPS riêng cho backend, đặt trong `.env` rồi khởi động lại Expo với `--clear`.
+- Không đưa khóa Cloudinary vào biến EXPO_PUBLIC_.
 
 ## Khởi chạy
 

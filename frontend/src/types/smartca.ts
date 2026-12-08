@@ -1,5 +1,13 @@
 import type { Contract } from './contract';
 
+export interface SmartCaCapabilities {
+  sandbox: boolean;
+  environment: string;
+  ready: boolean;
+  message?: string;
+  issues?: string[];
+}
+
 export interface SmartCaInitiateRequest {
   idCardNumber?: string;
   serialNumber?: string;
@@ -16,12 +24,11 @@ export interface SmartCaInitiateResponse {
   status: string;
   message: string;
   sandbox: boolean;
+  expiresAt: string;
 }
 
 export interface SmartCaConfirmRequest {
   transactionId: string;
-  pin?: string;
-  otp?: string;
   sandboxConfirm?: boolean;
 }
 
@@ -34,6 +41,9 @@ export interface SmartCaStatusResponse {
   signedAt?: string;
   signatureValue?: string;
   contractCompleted: boolean;
+  verified: boolean;
+  sandbox: boolean;
+  expiresAt: string;
   message?: string;
   contract?: Contract;
 }

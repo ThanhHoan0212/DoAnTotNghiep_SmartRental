@@ -12,6 +12,8 @@ public enum ErrorCode {
     VALIDATION_FAILED("VAL_001", "Dữ liệu đầu vào không hợp lệ", HttpStatus.BAD_REQUEST),
     RESOURCE_NOT_FOUND("RES_001", "Không tìm thấy tài nguyên yêu cầu", HttpStatus.NOT_FOUND),
     AI_UNAVAILABLE("AI_001", "Dịch vụ AI tạm thời không khả dụng. Vui lòng thử lại sau.", HttpStatus.SERVICE_UNAVAILABLE),
+    SMARTCA_UNAVAILABLE("SIGN_001", "Chưa kết nối được dịch vụ ký số SmartCA.", HttpStatus.SERVICE_UNAVAILABLE),
+    SMARTCA_REVOCATION_UNAVAILABLE("SIGN_002", "Chưa xác minh được trạng thái thu hồi của chứng thư qua VNPT SmartCA. Vui lòng thử lại sau hoặc liên hệ hỗ trợ.", HttpStatus.SERVICE_UNAVAILABLE),
 
     // Authentication & Authorization errors
     UNAUTHENTICATED("AUTH_001", "Yêu cầu đăng nhập để thực hiện thao tác này", HttpStatus.UNAUTHORIZED),

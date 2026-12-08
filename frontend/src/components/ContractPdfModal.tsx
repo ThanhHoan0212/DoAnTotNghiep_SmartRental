@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { smartcaService } from '../services/smartcaService';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import {
@@ -24,6 +25,14 @@ interface ContractPdfModalProps {
 export default function ContractPdfModal({ contract: c, onClose }: ContractPdfModalProps) {
   const [isDownloading, setIsDownloading] = useState(false);
   const [showRawText, setShowRawText] = useState(false);
+  const [pdfError, setPdfError] = useState('');
+  const [pdfInfo, setPdfInfo] = useState<{mode: string; signatureCount: number; integrityVerified: boolean}>();
+  useEffect(() => {
+    let active = true;
+    smartcaService.documentInfo(c.id).then(info => { if (active) setPdfInfo(info); })
+      .catch(err => { if (active) setPdfError(err instanceof Error ? err.message : 'Chưa kiểm tra được PDF.'); });
+    return () => { active = false; };
+  }, [c.id, c.tenantSignedAt, c.landlordSignedAt]);
 
   const formatDate = (dateStr?: string) => {
     if (!dateStr) return '…';
@@ -53,6 +62,18 @@ export default function ContractPdfModal({ contract: c, onClose }: ContractPdfMo
   };
 
   const handleDownloadPdf = async () => {
+    if (c.documentContent) {
+      setIsDownloading(true); setPdfError('');
+      try {
+        const blob = await smartcaService.downloadDocument(c.id);
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href = url; a.download = `Hop_dong_${c.contractCode || c.id}.pdf`; a.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+      } catch (err) { setPdfError(err instanceof Error ? err.message : 'Chưa tải được PDF. Vui lòng thử lại.'); }
+      finally { setIsDownloading(false); }
+      return;
+    }
+
     const pageElements = document.querySelectorAll<HTMLElement>('#contract-pdf-render-area .contract-a4-page');
     if (!pageElements || pageElements.length === 0) return;
 
@@ -181,6 +202,11 @@ export default function ContractPdfModal({ contract: c, onClose }: ContractPdfMo
           </div>
         </div>
 
+        {pdfError && <p role="alert" style={{padding:'12px 20px',color:'#b42318'}}>{pdfError}</p>}
+        {pdfInfo && <p role="status" style={{padding:'12px 20px',margin:0}}>
+          {pdfInfo.mode === 'SANDBOX' ? 'Bản mô phỏng, không chứa chữ ký số thật.' : pdfInfo.mode === 'LEGACY' ? 'Hợp đồng cũ chỉ có lịch sử ký; chưa có PDF chứa chữ ký số để kiểm tra.' : pdfInfo.integrityVerified ? `PDF có ${pdfInfo.signatureCount} chữ ký số vượt qua kiểm tra tính toàn vẹn.` : 'PDF hiện chưa có chữ ký số.'}
+          {' '}Nút Tải file PDF giữ nguyên bản PDF trên máy chủ. Bản in từ trình duyệt dùng để đọc và không giữ chữ ký số.
+        </p>}
         {/* Khung cuộn tài liệu */}
         <div className="contract-pdf-scroll-container">
           {showRawText ? (

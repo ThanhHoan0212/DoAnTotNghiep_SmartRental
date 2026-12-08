@@ -23,6 +23,33 @@ import java.util.UUID;
 public class SmartCaController {
 
     private final SmartCaService smartCaService;
+    @GetMapping("/api/v1/smartca/capabilities")
+    @PreAuthorize("isAuthenticated()")
+    public ApiResponse<java.util.Map<String,Object>> capabilities() { return ApiResponse.success(smartCaService.capabilities()); }
+
+    @GetMapping("/api/v1/contracts/{id}/smartca/current")
+    @PreAuthorize("isAuthenticated()")
+    public ApiResponse<SmartCaInitiateResponse> current(@PathVariable UUID id, Authentication auth) {
+        return ApiResponse.success(smartCaService.currentSigning(id,auth.getName()));
+    }
+    @PostMapping("/api/v1/contracts/{id}/smartca/cancel/{transactionId}")
+    @PreAuthorize("isAuthenticated()")
+    public ApiResponse<SmartCaStatusResponse> cancel(@PathVariable UUID id,@PathVariable String transactionId,Authentication auth) {
+        return ApiResponse.success(smartCaService.cancelSigning(id,auth.getName(),transactionId));
+    }
+    @GetMapping("/api/v1/contracts/{id}/smartca/document/info")
+    @PreAuthorize("isAuthenticated()")
+    public ApiResponse<java.util.Map<String,Object>> documentInfo(@PathVariable UUID id,Authentication auth) {
+        return ApiResponse.success(smartCaService.documentInfo(id,auth.getName()));
+    }
+    @GetMapping("/api/v1/contracts/{id}/smartca/document")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<byte[]> document(@PathVariable UUID id,Authentication auth) {
+        return ResponseEntity.ok().contentType(org.springframework.http.MediaType.APPLICATION_PDF)
+                .cacheControl(org.springframework.http.CacheControl.noStore())
+                .header("Content-Disposition","attachment; filename=contract-"+id+".pdf")
+                .header("X-Content-Type-Options","nosniff").body(smartCaService.document(id,auth.getName()));
+    }
 
     @Operation(summary = "Khởi tạo giao dịch ký số hợp đồng qua VNPT SmartCA")
     @PostMapping("/api/v1/contracts/{id}/smartca/initiate")
@@ -32,7 +59,7 @@ public class SmartCaController {
             @RequestBody(required = false) SmartCaInitiateRequest request,
             Authentication authentication) {
 
-        log.info("API initiate SmartCA sign for contract [{}] by user [{}]", id, authentication.getName());
+        log.info("API initiate SmartCA sign for contract [{}]", id);
         SmartCaInitiateResponse response = smartCaService.initiateSigning(
                 id,
                 authentication.getName(),
@@ -41,7 +68,7 @@ public class SmartCaController {
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 
-    @Operation(summary = "Xác nhận ký số qua VNPT SmartCA (bằng PIN hoặc Sandbox xác nhận)")
+    @Operation(summary = "Xác nhận mô phỏng khi máy chủ bật chế độ mô phỏng; ký thật xác nhận qua ứng dụng SmartCA")
     @PostMapping("/api/v1/contracts/{id}/smartca/confirm")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<SmartCaStatusResponse>> confirmSigning(
@@ -49,8 +76,7 @@ public class SmartCaController {
             @Valid @RequestBody SmartCaConfirmRequest request,
             Authentication authentication) {
 
-        log.info("API confirm SmartCA sign for contract [{}] txn [{}] by user [{}]",
-                id, request.getTransactionId(), authentication.getName());
+        log.info("API confirm SmartCA sign for contract [{}] txn [{}]", id, request.getTransactionId());
         SmartCaStatusResponse response = smartCaService.confirmSigning(
                 id,
                 authentication.getName(),
@@ -80,7 +106,7 @@ public class SmartCaController {
     @GetMapping("/api/v1/smartca/certificates")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<List<SmartCaCertificateInfo>>> getCertificates(Authentication authentication) {
-        log.info("API get SmartCA certificates for user [{}]", authentication.getName());
+        log.debug("API get SmartCA certificates for authenticated user");
         List<SmartCaCertificateInfo> certs = smartCaService.getCertificates(authentication.getName());
         return ResponseEntity.ok(ApiResponse.success(certs));
     }

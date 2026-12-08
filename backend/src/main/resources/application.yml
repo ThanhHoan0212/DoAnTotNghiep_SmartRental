@@ -109,8 +109,13 @@ app:
     base-url: ${VNPT_SMARTCA_BASE_URL:https://rmgateway.vnptit.vn/sca/sp769}
     auth-url: ${VNPT_SMARTCA_AUTH_URL:https://rmgateway-mobile.vnptit.vn/auth/token}
     partner-init-url: ${VNPT_SMARTCA_PARTNER_INIT_URL:https://rmgateway.vnptit.vn/vi/thirdpartyapi/sdk/partner_init}
-    client-id: ${VNPT_SMARTCA_CLIENT_ID:44a6-639267272520259699.apps.smartcaapi.com}
-    client-secret: ${VNPT_SMARTCA_CLIENT_SECRET:M2FkN2Q5NGQ-NjQ5Ni00NGE2}
-    sp-id: ${VNPT_SMARTCA_SP_ID:44a6-639267272520259699.apps.smartcaapi.com}
-    sp-password: ${VNPT_SMARTCA_SP_PASSWORD:M2FkN2Q5NGQ-NjQ5Ni00NGE2}
+    client-id: ${VNPT_SMARTCA_CLIENT_ID:}
+    client-secret: ${VNPT_SMARTCA_CLIENT_SECRET:}
+    sp-id: ${VNPT_SMARTCA_SP_ID:}
+    sp-password: ${VNPT_SMARTCA_SP_PASSWORD:}
     sandbox-mode: ${VNPT_SMARTCA_SANDBOX_MODE:true}
+    trusted-certificates-pem: ${VNPT_SMARTCA_TRUSTED_CERTIFICATES_PEM:}
+    trusted-ca-sha256: ${VNPT_SMARTCA_TRUSTED_CA_SHA256:}
+    trusted-ca-uat-only: ${VNPT_SMARTCA_TRUSTED_CA_UAT_ONLY:false}
+    revocation-enabled: ${VNPT_SMARTCA_REVOCATION_ENABLED:true}
+    transaction-minutes: ${VNPT_SMARTCA_TRANSACTION_MINUTES:10}
