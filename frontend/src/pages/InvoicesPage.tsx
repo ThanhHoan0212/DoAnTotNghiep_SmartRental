@@ -1,3 +1,4 @@
+import { useAppDialog } from '../context/appDialogContext';
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -19,6 +20,7 @@ import { notificationService } from '../services/notificationService';
 import './InvoicesPage.css';
 
 export const InvoicesPage: React.FC = () => {
+  const { showNotice } = useAppDialog();
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialContractId = searchParams.get('contractId') || '';
@@ -95,8 +97,8 @@ export const InvoicesPage: React.FC = () => {
     try {
       const detail = await invoiceService.getInvoiceDetail(id);
       setActiveInvoiceDetail(detail);
-    } catch (err: any) {
-      alert(err.message || 'Không thể tải chi tiết hóa đơn.');
+    } catch (err: unknown) {
+      void showNotice({ title: 'Chưa tải được hóa đơn', message: err instanceof Error ? err.message : 'Vui lòng thử lại.', tone: 'error' });
     }
   };
 

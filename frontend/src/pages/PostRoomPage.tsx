@@ -1,3 +1,4 @@
+import { useAppDialog } from '../context/appDialogContext';
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { Sparkles } from 'lucide-react';
@@ -11,6 +12,7 @@ import FraudEvidenceReport from '../components/FraudEvidenceReport';
 import ImageUploader from '../components/ImageUploader';
 
 export default function PostRoomPage() {
+  const { showNotice } = useAppDialog();
   const navigate = useNavigate();
   const { user } = useAuth();
   const isVerified = Boolean(user?.isIdentityVerified || user?.role === 'ADMIN');
@@ -79,13 +81,13 @@ export default function PostRoomPage() {
 
   const handleRunAiEvaluation = async () => {
     if (!title.trim() || !price || !area || !district) {
-      alert('Vui lòng nhập tối thiểu Tiêu đề, Giá thuê, Diện tích và Quận để AI đánh giá!');
+      void showNotice({ title: 'Thiếu thông tin tin đăng', message: 'Nhập tiêu đề, giá thuê, diện tích và quận để kiểm tra tin.' });
       return;
     }
     const priceNum = parseFloat(price);
     const areaNum = parseFloat(area);
     if (isNaN(priceNum) || isNaN(areaNum)) {
-      alert('Giá và diện tích phải là số hợp lệ.');
+      void showNotice({ title: 'Giá thuê hoặc diện tích chưa hợp lệ', message: 'Vui lòng nhập giá thuê và diện tích bằng số.' });
       return;
     }
 
@@ -104,7 +106,7 @@ export default function PostRoomPage() {
       setAiSnapshot(currentSnapshot);
     } catch (err) {
       console.warn('Lỗi kiểm tra AI:', err);
-      alert('Dịch vụ AI kiểm duyệt tạm thời không phản hồi.');
+      void showNotice({ title: 'Chưa kiểm tra được tin đăng', message: 'Dịch vụ AI kiểm duyệt tạm thời chưa phản hồi. Vui lòng thử lại.', tone: 'error' });
     } finally {
       setIsAiChecking(false);
     }

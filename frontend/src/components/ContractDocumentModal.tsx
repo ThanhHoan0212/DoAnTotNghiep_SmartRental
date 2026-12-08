@@ -1,3 +1,4 @@
+import { useAppDialog } from '../context/appDialogContext';
 import { useState } from 'react';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
@@ -27,6 +28,7 @@ export default function ContractDocumentModal({
   disputeData,
   onClose
 }: ContractDocumentModalProps) {
+  const { showNotice } = useAppDialog();
   const [isDownloading, setIsDownloading] = useState(false);
 
   const formatDate = (dateStr?: string) => {
@@ -109,7 +111,7 @@ export default function ContractDocumentModal({
       pdf.save(`${docType}_${code}.pdf`);
     } catch (err) {
       console.error('Lỗi xuất file PDF:', err);
-      alert('Không thể tạo file PDF tự động. Bạn có thể sử dụng nút "In / Lưu PDF" qua trình duyệt.');
+      void showNotice({ title: 'Chưa tạo được PDF', message: 'Bạn có thể chọn “In / Lưu PDF” để lưu văn bản qua trình duyệt.', tone: 'error' });
     } finally {
       setIsDownloading(false);
       if (scrollContainer) scrollContainer.scrollTop = prevScrollTop;

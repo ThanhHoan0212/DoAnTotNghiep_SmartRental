@@ -1,3 +1,4 @@
+import { useAppDialog } from '../context/appDialogContext';
 import React, { useState, useEffect } from 'react';
 import { X, Save, Monitor, Mail, Smartphone, Bell, Check } from 'lucide-react';
 import { notificationService } from '../services/notificationService';
@@ -9,6 +10,7 @@ interface Props {
 }
 
 export const NotificationPreferencesModal: React.FC<Props> = ({ onClose, onSuccess }) => {
+  const { showNotice } = useAppDialog();
   const [prefs, setPrefs] = useState<NotificationPreferences>({
     inAppEnabled: true,
     emailEnabled: true,
@@ -53,8 +55,8 @@ export const NotificationPreferencesModal: React.FC<Props> = ({ onClose, onSucce
       setTimeout(() => {
         onClose();
       }, 800);
-    } catch (err: any) {
-      alert(err.message || 'Không thể lưu cài đặt thông báo.');
+    } catch (err: unknown) {
+      await showNotice({ title: 'Chưa lưu được cài đặt', message: err instanceof Error ? err.message : 'Vui lòng thử lại.', tone: 'error' });
     } finally {
       setSaving(false);
     }
