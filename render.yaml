@@ -1,0 +1,50 @@
+services:
+  - type: web
+    name: smartrental-api
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    region: singapore
+    healthCheckPath: /api/v1/amenities
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod
+      - key: SERVER_PORT
+        value: '10000'
+      - key: DB_HOST
+        fromDatabase:
+          name: smartrental-demo-db
+          property: host
+      - key: DB_PORT
+        fromDatabase:
+          name: smartrental-demo-db
+          property: port
+      - key: DB_NAME
+        fromDatabase:
+          name: smartrental-demo-db
+          property: database
+      - key: DB_USERNAME
+        fromDatabase:
+          name: smartrental-demo-db
+          property: user
+      - key: DB_PASSWORD
+        fromDatabase:
+          name: smartrental-demo-db
+          property: password
+      - key: JWT_SECRET
+        generateValue: true
+      - key: BOOTSTRAP_ADMIN_EMAIL
+        sync: false
+      - key: BOOTSTRAP_ADMIN_PASSWORD
+        sync: false
+      - key: VNPT_SMARTCA_REVOCATION_ENABLED
+        value: 'true'
+
+databases:
+  - name: smartrental-demo-db
+    plan: free
+    region: singapore
+    postgresMajorVersion: '18'
+    ipAllowList: []

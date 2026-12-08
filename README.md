@@ -57,7 +57,15 @@ npm run dev
 
 ---
 
-## 4. Tài Khoản Demo
+## Triển khai bản demo web
+
+1. Tạo một Blueprint trên Render từ nhánh triển khai và chọn `render.yaml`. Nhập `BOOTSTRAP_ADMIN_EMAIL` và `BOOTSTRAP_ADMIN_PASSWORD` trực tiếp trên Render. Dùng email riêng và mật khẩu từ 16 ký tự, tối đa 72 byte UTF-8. Blueprint tạo một PostgreSQL trống và tự sinh `JWT_SECRET`.
+2. Kiểm tra `GET /api/v1/amenities` trên URL HTTPS của Render. Trên Vercel, nhập cùng nhánh Git, chọn thư mục gốc `frontend` và Node.js `24.x`. Đặt `BACKEND_ORIGIN` bằng URL gốc HTTPS của Render và giữ API frontend ở đường dẫn `/api/v1` mặc định.
+3. Đặt `CORS_ALLOWED_ORIGINS` trên Render bằng URL HTTPS của Vercel. Kiểm tra trang danh sách phòng, tải lại một đường dẫn như `/contracts`, và đăng nhập bằng tài khoản quản trị đã tạo.
+
+Thêm `CLOUDINARY_URL` và nhóm biến `MAIL_*` trên Render để bật tải ảnh và gửi OTP. Bản demo dùng [PostgreSQL miễn phí của Render](https://render.com/docs/free#free-postgres), hết hạn sau 30 ngày.
+
+## 4. Tài Khoản Demo Khi Chạy Local
 
 | Vai trò | Email | Mật khẩu | Ghi chú |
 |---|---|---|---|
