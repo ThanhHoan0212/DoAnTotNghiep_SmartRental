@@ -67,6 +67,14 @@ Thêm `CLOUDINARY_URL` trên Render để bật tải ảnh. Bản demo dùng [P
 
 Để bật OTP trên Render, xác minh địa chỉ gửi trong Brevo và tạo API key. Thêm `BREVO_API_KEY` và `BREVO_SENDER_EMAIL` trong **Environment** của dịch vụ Render rồi triển khai lại. Profile `prod` dùng Brevo qua HTTPS. Bản chạy local dùng Gmail SMTP với `MAIL_USERNAME` và `MAIL_PASSWORD`.
 
+Để dùng Gmail API trên Render:
+
+1. Bật [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com) trong Google Cloud. Tạo OAuth client loại **Web application** và thêm redirect URI `https://developers.google.com/oauthplayground`. Nếu ứng dụng OAuth ở chế độ **Testing**, thêm tài khoản Gmail gửi thư vào danh sách test users.
+2. Mở [Google OAuth 2.0 Playground](https://developers.google.com/oauthplayground/), bật **Use your own OAuth credentials** trong phần cài đặt, rồi nhập Client ID và Client Secret của bạn. Xin quyền `https://www.googleapis.com/auth/gmail.send` bằng tài khoản Gmail gửi thư và đổi authorization code lấy refresh token.
+3. Trong phần **Environment** của Render, đặt `MAIL_PROVIDER=gmail-api`, `GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET`, `GMAIL_OAUTH_REFRESH_TOKEN` và `GMAIL_SENDER_EMAIL`. `GMAIL_SENDER_EMAIL` là tài khoản Gmail đã cấp quyền. Triển khai lại và thử yêu cầu OTP.
+
+Google cấp refresh token 7 ngày cho ứng dụng OAuth bên ngoài ở chế độ **Testing** khi dùng quyền Gmail. Giữ Client Secret và refresh token trong biến môi trường của Render. [Quy định về thời hạn token](https://developers.google.com/identity/protocols/oauth2#expiration)
+
 ## 4. Tài Khoản Demo Khi Chạy Local
 
 | Vai trò | Email | Mật khẩu | Ghi chú |
