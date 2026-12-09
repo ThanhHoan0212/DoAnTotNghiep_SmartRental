@@ -94,16 +94,6 @@ export const invoiceService = {
     return res.data;
   },
 
-  async confirmVnpayPaymentSandbox(id: string, paymentReference?: string): Promise<InvoiceDetail> {
-    const res = await api.post<InvoiceDetail>(`/invoices/${id}/vnpay/sandbox-confirm`, { paymentReference });
-    return res.data;
-  },
-
-  async confirmVnpayPaymentSandboxByReference(reference: string): Promise<InvoiceDetail> {
-    const res = await api.post<InvoiceDetail>(`/invoices/vnpay/sandbox-confirm-ref/${reference}`);
-    return res.data;
-  },
-
   async processVnpayReturn(fields: Record<string, string>): Promise<InvoiceDetail> {
     const res = await api.post<InvoiceDetail>('/invoices/vnpay/return', fields);
     return res.data;
