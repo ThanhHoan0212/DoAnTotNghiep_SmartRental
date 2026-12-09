@@ -20,8 +20,11 @@ import org.springframework.web.reactive.function.BodyInserters;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 
+import java.io.IOException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,15 +47,12 @@ public class VnptEkycClientImpl implements VnptEkycClient {
             return simulateVnptOcr(frontImage, backImage);
         }
 
-        boolean hasCreds = vnptEkycProperties.hasCredentials() || (customToken != null && !customToken.trim().isEmpty());
-        if (!hasCreds) {
-            throw new AppException(ErrorCode.EKYC_VERIFICATION_FAILED, "Hệ thống chưa tìm thấy Token ID / Token Key / Access Token của VNPT eKYC trong cấu hình (.env hoặc application.yml).");
-        }
+        String accessToken = requireAccessToken(customToken);
 
         try {
             // Bước 1: Upload file ảnh mặt trước (và mặt sau nếu có) lên VNPT File Service để lấy file hash
-            String frontHash = uploadImageToFileService(frontImage, customToken);
-            String backHash = (backImage != null && !backImage.isEmpty()) ? uploadImageToFileService(backImage, customToken) : null;
+            String frontHash = uploadImageToFileService(frontImage, accessToken);
+            String backHash = (backImage != null && !backImage.isEmpty()) ? uploadImageToFileService(backImage, accessToken) : null;
 
             // Bước 2: Xác định Endpoint bóc tách OCR
             String targetOcrUrl = vnptEkycProperties.getOcrUrl();
@@ -74,7 +74,7 @@ public class VnptEkycClientImpl implements VnptEkycClient {
             reqBody.put("token", "token_" + UUID.randomUUID().toString());
 
             String responseBody = client.post()
-                    .headers(headers -> applyVnptHeaders(headers, customToken))
+                    .headers(headers -> applyVnptHeaders(headers, accessToken))
                     .contentType(MediaType.APPLICATION_JSON)
                     .bodyValue(reqBody)
                     .retrieve()
@@ -82,9 +82,9 @@ public class VnptEkycClientImpl implements VnptEkycClient {
                     .timeout(Duration.ofSeconds(25))
                     .block();
 
-            log.info("VNPT eKYC OCR Response: {}", responseBody);
             return parseOcrResponse(responseBody);
         } catch (WebClientResponseException e) {
+            checkProviderAuthorization(e, "OCR");
             String responseErr = e.getResponseBodyAsString();
             log.error("VNPT eKYC OCR HTTP Error [{}]: {}", e.getStatusCode(), responseErr);
             String detailedMsg = parseErrorMessage(responseErr, e.getMessage());
@@ -104,15 +104,12 @@ public class VnptEkycClientImpl implements VnptEkycClient {
             return simulateVnptFaceMatch(cardImage, selfieImage, forceMismatch);
         }
 
-        boolean hasCreds = vnptEkycProperties.hasCredentials() || (customToken != null && !customToken.trim().isEmpty());
-        if (!hasCreds) {
-            throw new AppException(ErrorCode.EKYC_VERIFICATION_FAILED, "Hệ thống chưa tìm thấy Token ID / Token Key / Access Token của VNPT eKYC trong cấu hình (.env hoặc application.yml).");
-        }
+        String accessToken = requireAccessToken(customToken);
 
         try {
             // Bước 1: Upload ảnh thẻ CCCD và ảnh chân dung selfie lên VNPT File Service
-            String cardHash = uploadImageToFileService(cardImage, customToken);
-            String faceHash = uploadImageToFileService(selfieImage, customToken);
+            String cardHash = uploadImageToFileService(cardImage, accessToken);
+            String faceHash = uploadImageToFileService(selfieImage, accessToken);
 
             log.info("Gửi yêu cầu so khớp khuôn mặt tới VNPT eKYC Face Compare: {}", vnptEkycProperties.getFacematchUrl());
             WebClient client = WebClient.builder()
@@ -126,7 +123,7 @@ public class VnptEkycClientImpl implements VnptEkycClient {
             reqBody.put("token", "token_" + UUID.randomUUID().toString());
 
             String responseBody = client.post()
-                    .headers(headers -> applyVnptHeaders(headers, customToken))
+                    .headers(headers -> applyVnptHeaders(headers, accessToken))
                     .contentType(MediaType.APPLICATION_JSON)
                     .bodyValue(reqBody)
                     .retrieve()
@@ -134,9 +131,9 @@ public class VnptEkycClientImpl implements VnptEkycClient {
                     .timeout(Duration.ofSeconds(25))
                     .block();
 
-            log.info("VNPT eKYC Face Compare Response: {}", responseBody);
             return parseFaceMatchResponse(responseBody);
         } catch (WebClientResponseException e) {
+            checkProviderAuthorization(e, "Face Compare");
             String responseErr = e.getResponseBodyAsString();
             log.error("VNPT eKYC Face Compare HTTP Error [{}]: {}", e.getStatusCode(), responseErr);
             String detailedMsg = parseErrorMessage(responseErr, e.getMessage());
@@ -152,7 +149,7 @@ public class VnptEkycClientImpl implements VnptEkycClient {
     /**
      * Tải file ảnh lên VNPT IDG File Service để lấy mã hash phục vụ các API AI
      */
-    private String uploadImageToFileService(MultipartFile file, String customToken) {
+    private String uploadImageToFileService(MultipartFile file, String accessToken) {
         String uploadUrl = vnptEkycProperties.getAddFileUrl();
         if (uploadUrl == null || uploadUrl.trim().isEmpty()) {
             uploadUrl = "https://api.idg.vnpt.vn/file-service/v1/addFile";
@@ -181,7 +178,7 @@ public class VnptEkycClientImpl implements VnptEkycClient {
             bodyBuilder.part("description", "Uploaded for VNPT eKYC verification");
 
             String responseBody = client.post()
-                    .headers(headers -> applyVnptHeaders(headers, customToken))
+                    .headers(headers -> applyVnptHeaders(headers, accessToken))
                     .contentType(MediaType.MULTIPART_FORM_DATA)
                     .body(BodyInserters.fromMultipartData(bodyBuilder.build()))
                     .retrieve()
@@ -189,7 +186,6 @@ public class VnptEkycClientImpl implements VnptEkycClient {
                     .timeout(Duration.ofSeconds(25))
                     .block();
 
-            log.info("VNPT addFile response: {}", responseBody);
             JsonNode root = objectMapper.readTree(responseBody);
             if (root.has("object") && root.get("object").has("hash")) {
                 return root.get("object").get("hash").asText();
@@ -199,6 +195,7 @@ public class VnptEkycClientImpl implements VnptEkycClient {
             }
             throw new AppException(ErrorCode.EKYC_VERIFICATION_FAILED, "VNPT File Service không trả về mã hash ảnh.");
         } catch (WebClientResponseException e) {
+            checkProviderAuthorization(e, "File Service");
             String err = e.getResponseBodyAsString();
             log.error("VNPT File Service upload error [{}]: {}", e.getStatusCode(), err);
             throw new AppException(ErrorCode.EKYC_VERIFICATION_FAILED, "Lỗi tải ảnh lên VNPT (" + e.getStatusCode().value() + "): " + parseErrorMessage(err, e.getMessage()));
@@ -210,22 +207,47 @@ public class VnptEkycClientImpl implements VnptEkycClient {
         }
     }
 
-    /**
-     * Gắn các tiêu chuẩn Authentication Header của VNPT eKYC
-     */
-    private void applyVnptHeaders(HttpHeaders headers, String customToken) {
-        String effectiveToken = (customToken != null && !customToken.trim().isEmpty())
-                ? customToken.trim()
-                : vnptEkycProperties.getAccessToken();
-
-        if (effectiveToken != null && !effectiveToken.trim().isEmpty()) {
-            if (effectiveToken.toLowerCase().startsWith("bearer ")) {
-                headers.set(HttpHeaders.AUTHORIZATION, effectiveToken);
-            } else {
-                headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + effectiveToken);
-            }
-            headers.set("api-key", effectiveToken);
+    private String requireAccessToken(String customToken) {
+        String configured = customToken != null && !customToken.isBlank()
+                ? customToken : vnptEkycProperties.getAccessToken();
+        String token = configured == null ? "" : configured.strip().replaceFirst("(?i)^Bearer(?:\\s+|$)", "").strip();
+        if (token.isEmpty()) {
+            log.warn("VNPT eKYC access token is missing");
+            throw new AppException(ErrorCode.EKYC_PROVIDER_UNAVAILABLE);
         }
+        if (isExpiredJwt(token)) {
+            log.warn("VNPT eKYC access token has expired");
+            throw new AppException(ErrorCode.EKYC_PROVIDER_UNAVAILABLE);
+        }
+        return token;
+    }
+
+    private boolean isExpiredJwt(String token) {
+        String[] parts = token.split("\\.", -1);
+        if (parts.length != 3) {
+            return false;
+        }
+        try {
+            JsonNode claims = objectMapper.readTree(Base64.getUrlDecoder().decode(parts[1]));
+            JsonNode expiry = claims == null ? null : claims.get("exp");
+            return expiry != null && expiry.isIntegralNumber() && expiry.canConvertToLong()
+                    && expiry.asLong() <= Instant.now().getEpochSecond();
+        } catch (IOException | IllegalArgumentException ignored) {
+            return false;
+        }
+    }
+
+    private void checkProviderAuthorization(WebClientResponseException error, String operation) {
+        int status = error.getStatusCode().value();
+        if (status == 401 || status == 403) {
+            log.warn("VNPT eKYC rejected the credentials for {} (HTTP {})", operation, status);
+            throw new AppException(ErrorCode.EKYC_PROVIDER_UNAVAILABLE);
+        }
+    }
+
+    private void applyVnptHeaders(HttpHeaders headers, String accessToken) {
+        headers.setBearerAuth(accessToken);
+        headers.set("api-key", accessToken);
 
         if (vnptEkycProperties.getTokenId() != null && !vnptEkycProperties.getTokenId().trim().isEmpty()) {
             headers.set("Token-id", vnptEkycProperties.getTokenId().trim());

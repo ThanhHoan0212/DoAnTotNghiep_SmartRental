@@ -19,6 +19,7 @@ import {
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { ekycService } from '../services/ekycService';
+import { ApiError } from '../services/api';
 import type { EkycVerificationResponse, EkycPersonalInfo, EkycStatusResponse } from '../types/ekyc';
 
 export default function EkycPage() {
@@ -68,6 +69,7 @@ export default function EkycPage() {
   const [processingStage, setProcessingStage] = useState<string>('');
   const [result, setResult] = useState<EkycVerificationResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [providerUnavailable, setProviderUnavailable] = useState(false);
 
   // Tải trạng thái eKYC hiện tại của tài khoản khi vào trang
   useEffect(() => {
@@ -290,6 +292,7 @@ export default function EkycPage() {
   // Xử lý gửi toàn bộ dữ liệu đi xác thực AI (VNPT eKYC)
   const handleFinalVerify = async () => {
     setErrorMessage(null);
+    setProviderUnavailable(false);
 
     if (!frontFile || !backFile || !selfieFile) {
       setErrorMessage('Vui lòng hoàn tất chụp ảnh trực tiếp cả 3 ảnh: CCCD mặt trước, CCCD mặt sau và ảnh Selfie.');
@@ -325,13 +328,11 @@ export default function EkycPage() {
         setEkycStatus(freshStatus);
       }
       setCurrentStep(4);
-    } catch (err: any) {
-      console.error('Lỗi khi gọi API eKYC:', err);
-      const msg =
-        err.response?.data?.message ||
-        err.message ||
-        'Xác thực eKYC không thành công. Đối chiếu khuôn mặt chưa đạt ngưỡng tin cậy (> 85%). Vui lòng chụp lại.';
-      setErrorMessage(msg);
+    } catch (err: unknown) {
+      setProviderUnavailable(err instanceof ApiError && err.status === 503);
+      setErrorMessage(err instanceof Error && err.message
+        ? err.message
+        : 'Chưa thể hoàn tất xác thực eKYC. Vui lòng thử lại.');
       setCurrentStep(4);
     } finally {
       setIsProcessing(false);
@@ -342,6 +343,7 @@ export default function EkycPage() {
   const handleResetFlow = () => {
     setResult(null);
     setErrorMessage(null);
+    setProviderUnavailable(false);
     setFrontFile(null);
     setBackFile(null);
     setSelfieFile(null);
@@ -1999,11 +2001,11 @@ export default function EkycPage() {
                     <AlertCircle size={42} />
                   </div>
                   <h2 style={{ fontSize: '24px', fontWeight: 800, color: '#991b1b', margin: '0 0 6px 0' }}>
-                    Chưa xác minh được danh tính
+                    {providerUnavailable ? 'Dịch vụ xác thực tạm gián đoạn' : 'Chưa xác minh được danh tính'}
                   </h2>
-                  <p style={{ color: '#738174', fontSize: '14px' }}>
-                    Thông tin hoặc ảnh chụp chưa khớp. Vui lòng kiểm tra và thử lại.
-                  </p>
+                  {providerUnavailable && (
+                    <p style={{ color: '#738174', fontSize: '14px' }}>Bạn có thể thử lại với ảnh đã chụp.</p>
+                  )}
                 </div>
 
                 <div
@@ -2018,10 +2020,10 @@ export default function EkycPage() {
                     lineHeight: 1.6,
                   }}
                 >
-                  <strong>Lý do từ chối:</strong> {errorMessage}
+                  <strong>{providerUnavailable ? 'Trạng thái dịch vụ' : 'Chi tiết'}</strong><br />{errorMessage}
                 </div>
 
-                <div style={{ background: '#f5f7f4', border: '1px solid #dde5dc', borderRadius: '10px', padding: '16px', marginBottom: '28px' }}>
+                {!providerUnavailable && <div style={{ background: '#f5f7f4', border: '1px solid #dde5dc', borderRadius: '10px', padding: '16px', marginBottom: '28px' }}>
                   <div style={{ fontWeight: 700, color: '#334155', fontSize: '14px', marginBottom: '6px' }}>
                     Gợi ý khắc phục khi chụp lại:
                   </div>
@@ -2030,12 +2032,12 @@ export default function EkycPage() {
                     <li>Căn chỉnh toàn bộ 4 góc của thẻ CCCD nằm gọn bên trong khung hướng dẫn.</li>
                     <li>Khi chụp selfie, nhìn thẳng trực diện vào ống kính, không đeo kính râm hay khẩu trang.</li>
                   </ul>
-                </div>
+                </div>}
 
                 <div style={{ textAlign: 'center' }}>
                   <button
                     type="button"
-                    onClick={handleResetFlow}
+                    onClick={providerUnavailable ? handleFinalVerify : handleResetFlow}
                     className="btn btn-primary"
                     style={{ padding: '12px 28px', fontSize: '15px', fontWeight: 700 }}
                   >

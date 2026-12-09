@@ -75,6 +75,8 @@ Thêm `CLOUDINARY_URL` trên Render để bật tải ảnh. Bản demo dùng [P
 
 Google cấp refresh token 7 ngày cho ứng dụng OAuth bên ngoài ở chế độ **Testing** khi dùng quyền Gmail. Giữ Client Secret và refresh token trong biến môi trường của Render. [Quy định về thời hạn token](https://developers.google.com/identity/protocols/oauth2#expiration)
 
+Để bật xác thực VNPT eKYC trên Render, đặt `VNPT_EKYC_ACCESS_TOKEN`, `VNPT_EKYC_TOKEN_ID` và `VNPT_EKYC_TOKEN_KEY` trong **Environment**. Dùng bộ thông tin do VNPT cấp cho cùng môi trường và thay access token khi hết hạn. Khi phát triển local, cấu hình các biến tương ứng trong `backend/.env`.
+
 ## 4. Tài Khoản Demo Khi Chạy Local
 
 | Vai trò | Email | Mật khẩu | Ghi chú |

@@ -19,8 +19,4 @@ public class VnptEkycProperties {
     private Double confidenceThreshold = 85.0;
     private boolean mockEnabled = false;
 
-    public boolean hasCredentials() {
-        return (accessToken != null && !accessToken.trim().isEmpty())
-                || (tokenKey != null && !tokenKey.trim().isEmpty());
-    }
 }
