@@ -129,11 +129,6 @@ function PriceForecastForm({ room }: { room: Room }) {
             <strong>{money.format(result.lowPrice)} – {money.format(result.highPrice)}</strong>
           </div>}
         </div>
-        <p>Dựa trên {result.sampleCount} tin đã duyệt, không tính tin đang xem.</p>
-        {ward.trim() && <p>{result.sameWardCount} tin cùng phường hoặc xã.</p>}
-        {furnishing !== 'UNKNOWN' && <p>{result.knownFurnishingCount} tin có mô tả mức nội thất rõ ràng.</p>}
-        {amenityIds.length > 0 && <p>{result.amenityMatchCount} tin trùng ít nhất một tiện ích đã chọn.</p>}
-        {result.sampleCount < 3 && <p className="rent-forecast__source">Ít tin tương đồng, mức giá chỉ nên dùng để tham khảo sơ bộ.</p>}
       </>}
     </div>}
   </section>;

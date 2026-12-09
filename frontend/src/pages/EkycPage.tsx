@@ -1,5 +1,5 @@
 import { useAppDialog } from '../context/appDialogContext';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useCallback, useState, useEffect, useRef } from 'react';
 import {
   Camera,
   CheckCircle2,
@@ -61,6 +61,7 @@ export default function EkycPage() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const cameraRequest = useRef(0);
   const [isCameraActive, setIsCameraActive] = useState<boolean>(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
 
@@ -112,35 +113,27 @@ export default function EkycPage() {
     }
   }, [user, ekycStatus]);
 
-  // Dọn dẹp object URLs khi component unmount
-  useEffect(() => {
-    return () => {
-      stopCamera();
-      if (frontPreview) URL.revokeObjectURL(frontPreview);
-      if (backPreview) URL.revokeObjectURL(backPreview);
-      if (selfiePreview) URL.revokeObjectURL(selfiePreview);
-    };
+  useEffect(() => () => { if (frontPreview) URL.revokeObjectURL(frontPreview); }, [frontPreview]);
+  useEffect(() => () => { if (backPreview) URL.revokeObjectURL(backPreview); }, [backPreview]);
+  useEffect(() => () => { if (selfiePreview) URL.revokeObjectURL(selfiePreview); }, [selfiePreview]);
+
+  const stopCamera = useCallback(() => {
+    cameraRequest.current += 1;
+    streamRef.current?.getTracks().forEach(track => track.stop());
+    streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
+    setIsCameraActive(false);
   }, []);
 
-  // Tự động khởi động camera khi chuyển sang Bước 2 hoặc Bước 3
-  useEffect(() => {
-    if (currentStep === 2) {
-      startCamera('environment');
-    } else if (currentStep === 3) {
-      startCamera('user');
-    } else {
-      stopCamera();
-    }
-  }, [currentStep, cccdSubStep]);
-
-  // Khởi động Camera thiết bị
-  const startCamera = async (facingMode: 'user' | 'environment') => {
+  const startCamera = useCallback(async (facingMode: 'user' | 'environment') => {
     stopCamera();
+    const request = cameraRequest.current;
     setCameraError(null);
 
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        throw new Error('Trình duyệt không hỗ trợ truy cập Camera trực tiếp.');
+        setCameraError('Trình duyệt không hỗ trợ truy cập camera trực tiếp.');
+        return;
       }
 
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -152,34 +145,44 @@ export default function EkycPage() {
         audio: false,
       });
 
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
+      const video = videoRef.current;
+      if (request !== cameraRequest.current || !video) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
       }
+      streamRef.current = stream;
+      video.srcObject = stream;
+      await video.play();
+      if (request !== cameraRequest.current) return;
       setIsCameraActive(true);
-    } catch (err: any) {
+      stream.getVideoTracks().forEach(track => track.addEventListener('ended', () => {
+        if (request !== cameraRequest.current) return;
+        stopCamera();
+        setCameraError('Kết nối camera đã bị ngắt. Vui lòng thử kết nối lại.');
+      }, { once: true }));
+    } catch (err: unknown) {
+      if (request !== cameraRequest.current) return;
+      stopCamera();
       console.warn('Không thể truy cập camera:', err);
-      setIsCameraActive(false);
+      const name = err instanceof Error ? err.name : '';
       setCameraError(
-        err.name === 'NotAllowedError'
+        name === 'NotAllowedError' || name === 'SecurityError'
           ? 'Quyền truy cập Camera bị từ chối. Vui lòng cấp quyền Camera trên trình duyệt để chụp ảnh.'
-          : 'Không tìm thấy thiết bị Camera khả dụng hoặc Camera đang được ứng dụng khác sử dụng.'
+          : name === 'NotFoundError'
+            ? 'Thiết bị chưa có camera khả dụng.'
+            : name === 'NotReadableError' || name === 'AbortError'
+              ? 'Chưa mở được camera. Kiểm tra xem ứng dụng khác có đang sử dụng camera không.'
+              : 'Chưa phát được hình ảnh từ camera. Vui lòng thử kết nối lại.'
       );
     }
-  };
+  }, [stopCamera]);
 
-  // Tắt Camera
-  const stopCamera = () => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
-    }
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
-    }
-    setIsCameraActive(false);
-  };
+  const cameraMode = currentStep === 2 ? 'environment' : currentStep === 3 ? 'user' : null;
+  useEffect(() => {
+    if (!cameraMode) return;
+    void startCamera(cameraMode);
+    return stopCamera;
+  }, [cameraMode, startCamera, stopCamera]);
 
   // Hàm chụp ảnh từ video stream chuyển sang File
   const capturePhoto = (filename: string): Promise<{ file: File; preview: string }> => {
@@ -191,8 +194,12 @@ export default function EkycPage() {
 
       const video = videoRef.current;
       const canvas = canvasRef.current;
-      canvas.width = video.videoWidth || 1280;
-      canvas.height = video.videoHeight || 720;
+      if (!video.videoWidth || !video.videoHeight || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+        reject(new Error('Camera đang chuẩn bị hình ảnh. Vui lòng thử lại.'));
+        return;
+      }
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
 
       const ctx = canvas.getContext('2d');
       if (!ctx) {
@@ -347,9 +354,6 @@ export default function EkycPage() {
     setFrontFile(null);
     setBackFile(null);
     setSelfieFile(null);
-    if (frontPreview) URL.revokeObjectURL(frontPreview);
-    if (backPreview) URL.revokeObjectURL(backPreview);
-    if (selfiePreview) URL.revokeObjectURL(selfiePreview);
     setFrontPreview(null);
     setBackPreview(null);
     setSelfiePreview(null);
@@ -1217,6 +1221,7 @@ export default function EkycPage() {
 
             {cameraError && (
               <div
+                role="alert"
                 style={{
                   background: '#fef2f2',
                   border: '1px solid #fecaca',
@@ -1255,6 +1260,8 @@ export default function EkycPage() {
               </div>
             )}
 
+            {!isCameraActive && !cameraError && !(cccdSubStep === 'front' ? frontPreview : backPreview) &&
+              <p role="status">Đang mở camera…</p>}
             {/* Khung Camera Viewport trực tiếp */}
             <div
               style={{
@@ -1364,6 +1371,7 @@ export default function EkycPage() {
                 <button
                   type="button"
                   onClick={handleCaptureFront}
+                  disabled={!isCameraActive}
                   className="btn btn-primary"
                   style={{
                     padding: '14px 28px',
@@ -1388,7 +1396,7 @@ export default function EkycPage() {
                     onClick={() => {
                       setFrontPreview(null);
                       setFrontFile(null);
-                      startCamera('environment');
+                      if (!isCameraActive && !cameraError) void startCamera('environment');
                     }}
                     className="btn btn-outline"
                     style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
@@ -1399,10 +1407,7 @@ export default function EkycPage() {
 
                   <button
                     type="button"
-                    onClick={() => {
-                      setCccdSubStep('back');
-                      startCamera('environment');
-                    }}
+                    onClick={() => setCccdSubStep('back')}
                     className="btn btn-primary"
                     style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
                   >
@@ -1427,6 +1432,7 @@ export default function EkycPage() {
                   <button
                     type="button"
                     onClick={handleCaptureBack}
+                    disabled={!isCameraActive}
                     className="btn btn-primary"
                     style={{
                       padding: '14px 28px',
@@ -1452,7 +1458,7 @@ export default function EkycPage() {
                     onClick={() => {
                       setBackPreview(null);
                       setBackFile(null);
-                      startCamera('environment');
+                      if (!isCameraActive && !cameraError) void startCamera('environment');
                     }}
                     className="btn btn-outline"
                     style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
@@ -1569,6 +1575,7 @@ export default function EkycPage() {
 
             {cameraError && (
               <div
+                role="alert"
                 style={{
                   background: '#fef2f2',
                   border: '1px solid #fecaca',
@@ -1607,6 +1614,7 @@ export default function EkycPage() {
               </div>
             )}
 
+            {!isCameraActive && !cameraError && !selfiePreview && <p role="status">Đang mở camera…</p>}
             {/* Khung Camera Selfie */}
             <div
               style={{
@@ -1696,6 +1704,7 @@ export default function EkycPage() {
                 <button
                   type="button"
                   onClick={handleCaptureSelfie}
+                  disabled={!isCameraActive}
                   className="btn btn-primary"
                   style={{
                     padding: '14px 28px',
@@ -1717,7 +1726,7 @@ export default function EkycPage() {
                   onClick={() => {
                     setSelfiePreview(null);
                     setSelfieFile(null);
-                    startCamera('user');
+                    if (!isCameraActive && !cameraError) void startCamera('user');
                   }}
                   className="btn btn-outline"
                   style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
