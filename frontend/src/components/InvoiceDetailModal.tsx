@@ -38,7 +38,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
   onRefresh,
   onEdit,
 }) => {
-  const { confirmAction, requestText } = useAppDialog();
+  const { requestText } = useAppDialog();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showConfirmCashModal, setShowConfirmCashModal] = useState(false);
@@ -126,27 +126,6 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
       }
     } catch (err: any) {
       setError(err.message || 'Không thể tạo liên kết VNPAY.');
-      setLoading(false);
-    }
-  };
-
-  // Demo Sandbox Confirm (Giả lập thanh toán thành công trong dev)
-  const handleSandboxConfirm = async () => {
-    if (!await confirmAction({
-      title: 'Xác nhận thanh toán thử',
-      message: 'Thao tác này ghi nhận hóa đơn đã thanh toán trong môi trường VNPAY Sandbox.',
-      detail: { label: 'Số tiền mô phỏng', value: `${invoice.totalAmount.toLocaleString('vi-VN')} ₫` },
-      tone: 'payment',
-      confirmLabel: 'Xác nhận mô phỏng',
-    })) return;
-    try {
-      setLoading(true);
-      setError(null);
-      await invoiceService.confirmVnpayPaymentSandbox(invoice.id);
-      onRefresh();
-    } catch (err: any) {
-      setError(err.message || 'Lỗi xác nhận Sandbox.');
-    } finally {
       setLoading(false);
     }
   };
@@ -469,26 +448,14 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
 
             {/* If Tenant and ISSUED: Pay via VNPAY */}
             {isTenant && (invoice.status === 'ISSUED' || invoice.status === 'OVERDUE') && (
-              <>
-                <button
-                  className="btn btn-primary"
-                  onClick={handlePayVnpay}
-                  disabled={loading}
-                  style={{ background: '#0284c7', display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                >
-                  <CreditCard size={16} /> Thanh toán qua VNPAY
-                </button>
-
-                <button
-                  className="btn btn-outline"
-                  onClick={handleSandboxConfirm}
-                  disabled={loading}
-                  title="Mô phỏng thanh toán trực tiếp qua môi trường thử nghiệm"
-                  style={{ fontSize: '0.82rem', borderColor: '#93c5fd', color: '#1d4ed8' }}
-                >
-                  Thử nghiệm (Sandbox)
-                </button>
-              </>
+              <button
+                className="btn btn-primary"
+                onClick={handlePayVnpay}
+                disabled={loading}
+                style={{ background: '#0284c7', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              >
+                <CreditCard size={16} /> Thanh toán qua VNPAY
+              </button>
             )}
 
             <button className="btn btn-secondary" onClick={onClose}>

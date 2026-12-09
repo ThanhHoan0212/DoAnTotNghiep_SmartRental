@@ -101,18 +101,12 @@ export default function VnpayReturnPage() {
   }, [reference, refresh, params, isInvoicePayment, isContractDeposit]);
 
   const handleSandboxConfirm = async () => {
-    if (!reference) return;
+    if (!reference || isInvoicePayment) return;
     setIsConfirmingSandbox(true);
     try {
-      if (isInvoicePayment) {
-        const confirmed = await invoiceService.confirmVnpayPaymentSandboxByReference(reference);
-        setInvoice(confirmed);
-        setError('');
-      } else {
-        const confirmed = await paymentService.confirmSandbox(reference);
-        setPayment(confirmed);
-        setError('');
-      }
+      const confirmed = await paymentService.confirmSandbox(reference);
+      setPayment(confirmed);
+      setError('');
     } catch (err: any) {
       setError(err instanceof Error ? err.message : 'Không thể xác nhận giao dịch sandbox.');
     } finally {
@@ -371,25 +365,23 @@ export default function VnpayReturnPage() {
                 <RefreshCw size={16} /> Kiểm tra lại
               </button>
 
-              <button
-                className="btn"
-                style={{
-                  width: '100%',
-                  padding: '12px 20px',
-                  borderRadius: 8,
-                  backgroundColor: '#f59e0b',
-                  color: '#ffffff',
-                  fontWeight: 600
-                }}
-                disabled={isConfirmingSandbox}
-                onClick={handleSandboxConfirm}
-              >
-                {isConfirmingSandbox
-                  ? 'Đang xác nhận…'
-                  : isInvoicePayment
-                  ? 'Xác nhận thanh toán hóa đơn thử nghiệm'
-                  : 'Xác nhận thanh toán cọc thử nghiệm'}
-              </button>
+              {!isInvoicePayment && (
+                <button
+                  className="btn"
+                  style={{
+                    width: '100%',
+                    padding: '12px 20px',
+                    borderRadius: 8,
+                    backgroundColor: '#f59e0b',
+                    color: '#ffffff',
+                    fontWeight: 600
+                  }}
+                  disabled={isConfirmingSandbox}
+                  onClick={handleSandboxConfirm}
+                >
+                  {isConfirmingSandbox ? 'Đang xác nhận…' : 'Xác nhận thanh toán cọc thử nghiệm'}
+                </button>
+              )}
             </div>
           )}
 
