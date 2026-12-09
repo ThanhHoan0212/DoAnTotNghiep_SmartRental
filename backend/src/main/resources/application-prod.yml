@@ -9,6 +9,8 @@ spring:
       ddl-auto: validate
 
 app:
+  ai-service:
+    enabled: ${AI_SERVICE_ENABLED:false}
   email:
     provider: ${MAIL_PROVIDER:brevo}
   jwt:

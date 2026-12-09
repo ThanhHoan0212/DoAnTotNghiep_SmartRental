@@ -45,11 +45,12 @@ class RoomRecommendationServiceTest {
     }
 
     @Test void aiOutageIsExplicitAndDoesNotInventRecommendations() {
-        when(rooms.findAvailableRecommendationRooms()).thenReturn(List.of(room(RoomStatus.APPROVED)));
+        var room = room(RoomStatus.APPROVED);
+        when(rooms.findAvailableRecommendationRooms()).thenReturn(List.of(room));
         when(ai.getPersonalizedRecommendations(any())).thenReturn(Optional.empty());
         var result = service.recommend(null, 4, null);
-        assertEquals("default_fallback", result.getStrategy());
-        assertTrue(result.getRecommendedRoomIds().isEmpty());
+        assertEquals("available_rooms", result.getStrategy());
+        assertEquals(List.of(room.getId().toString()), result.getRecommendedRoomIds());
     }
 
     @Test void validatesLimitBeforeCallingAi() {

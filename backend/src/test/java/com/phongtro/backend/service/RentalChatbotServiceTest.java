@@ -16,7 +16,8 @@ class RentalChatbotServiceTest {
     final AiServiceClient ai = mock(AiServiceClient.class);
     final RoomRepository rooms = mock(RoomRepository.class);
     final UserRepository users = mock(UserRepository.class);
-    final RentalChatbotService service = new RentalChatbotService(ai,rooms,users);
+    final com.phongtro.backend.client.OpenAiChatClient openAi = mock(com.phongtro.backend.client.OpenAiChatClient.class);
+    final RentalChatbotService service = new RentalChatbotService(ai, rooms, users, openAi);
     Room room(RoomStatus status) {
         return Room.builder().id(UUID.randomUUID()).landlord(User.builder().id(UUID.randomUUID()).build()).status(status)
                 .title("Actual title").district("Quận 7").address("Actual address").price(4200000.).area(25.).build();

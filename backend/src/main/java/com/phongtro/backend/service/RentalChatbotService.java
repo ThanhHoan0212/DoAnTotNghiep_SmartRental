@@ -1,6 +1,7 @@
 package com.phongtro.backend.service;
 
 import com.phongtro.backend.client.AiServiceClient;
+import com.phongtro.backend.client.OpenAiChatClient;
 import com.phongtro.backend.dto.ai.*;
 import com.phongtro.backend.entity.*;
 import com.phongtro.backend.exception.*;
@@ -17,6 +18,7 @@ public class RentalChatbotService {
     private final AiServiceClient ai;
     private final RoomRepository rooms;
     private final UserRepository users;
+    private final OpenAiChatClient openAi;
 
     @Transactional(readOnly = true)
     public ChatbotResponseDto respond(ChatbotRequestDto input, String email) {
@@ -28,18 +30,35 @@ public class RentalChatbotService {
                 .room(target == null ? null : feature(target))
                 .district(target == null ? supplied == null ? null : supplied.getDistrict() : target.getDistrict())
                 .currentPage(supplied == null ? null : supplied.getCurrentPage()).build();
+        boolean useOpenAi = openAi.isConfigured();
+        var candidates = rooms.findAvailableRecommendationRooms().stream()
+                .filter(r -> r.getStatus() == RoomStatus.APPROVED && r.getPrice() != null && r.getPrice() > 0
+                        && r.getArea() != null && r.getArea() > 0);
+        if (useOpenAi) {
+            String query = normalize(input.getMessage());
+            String contextDistrict = normalize(context.getDistrict());
+            candidates = candidates.sorted(Comparator.comparingInt((Room room) -> {
+                if (target != null && room.getId().equals(target.getId())) return 0;
+                String district = normalize(room.getDistrict());
+                return !district.isEmpty() && (query.contains(district) || district.equals(contextDistrict)) ? 1 : 2;
+            })).limit(20);
+        }
         var request = ChatbotRequestDto.builder()
                 .sessionId(scopedSession(input.getSessionId(), email))
                 .userId(user == null ? null : user.getId().toString()).message(input.getMessage().trim()).context(context)
-                .candidateRooms(rooms.findAvailableRecommendationRooms().stream()
-                        .filter(r -> r.getStatus() == RoomStatus.APPROVED && r.getPrice() != null && r.getPrice() > 0
-                                && r.getArea() != null && r.getArea() > 0)
-                        .map(this::feature).toList()).build();
-        return ai.sendChatMessage(request).orElseThrow(() -> new AppException(ErrorCode.AI_UNAVAILABLE));
+                .candidateRooms(candidates.map(this::feature).toList()).build();
+        return (useOpenAi ? openAi.respond(request) : ai.sendChatMessage(request))
+                .orElseThrow(() -> new AppException(ErrorCode.AI_UNAVAILABLE));
     }
 
     public List<Map<String, Object>> history(String session, String email) {
-        return ai.getChatbotHistory(scopedSession(session, email)).orElse(List.of());
+        String id = scopedSession(session, email);
+        return openAi.isConfigured() ? openAi.history(id) : ai.getChatbotHistory(id).orElse(List.of());
+    }
+
+    private static String normalize(String input) {
+        return java.text.Normalizer.normalize(Objects.toString(input, "").strip().toLowerCase(Locale.ROOT),
+                java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "").replace('đ', 'd');
     }
 
     private Room readableRoom(String id, User user) {
