@@ -107,6 +107,28 @@ export interface PricePredictionResponse {
   factors: string[];
 }
 
+export type RentalFurnishing = 'UNKNOWN' | 'NONE' | 'BASIC' | 'FULL';
+
+export interface RentalPriceEstimateRequest {
+  city: string;
+  district: string;
+  ward?: string;
+  area: number;
+  furnishing: RentalFurnishing;
+  amenityIds: number[];
+  excludedRoomId?: string;
+}
+
+export interface RentalPriceEstimate {
+  estimatedPrice: number | null;
+  lowPrice: number | null;
+  highPrice: number | null;
+  sampleCount: number;
+  sameWardCount: number;
+  knownFurnishingCount: number;
+  amenityMatchCount: number;
+}
+
 export interface DistrictOverview {
   district: string;
   avg_price: number;

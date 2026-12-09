@@ -468,7 +468,7 @@ function RoomDetailContent() {
             </button>
           </aside>
         </div>
-        <PriceTrendWidget district={room.district} area={room.area} />
+        <PriceTrendWidget room={room} />
       </div>
 
       {/* Modal gửi yêu cầu thuê phòng */}

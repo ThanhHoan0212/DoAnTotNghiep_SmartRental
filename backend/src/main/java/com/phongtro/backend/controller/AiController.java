@@ -4,6 +4,7 @@ import com.phongtro.backend.client.AiServiceClient;
 import com.phongtro.backend.common.ApiResponse;
 import com.phongtro.backend.dto.ai.*;
 import com.phongtro.backend.service.RoomRecommendationService;
+import com.phongtro.backend.service.RentalPriceEstimateService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -24,6 +25,14 @@ public class AiController {
     private final AiServiceClient aiServiceClient;
     private final RoomRecommendationService roomRecommendationService;
     private final com.phongtro.backend.service.RentalChatbotService rentalChatbotService;
+    private final RentalPriceEstimateService rentalPriceEstimateService;
+
+    @PostMapping("/rental-price-estimate")
+    @Operation(summary = "Ước tính giá thuê từ các tin đăng tương đồng")
+    public ApiResponse<RentalPriceEstimateService.Estimate> estimateRentalPrice(
+            @Valid @RequestBody RentalPriceEstimateService.Request request) {
+        return ApiResponse.success(rentalPriceEstimateService.estimate(request));
+    }
 
     @PostMapping("/fraud/check")
     @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('LANDLORD', 'ADMIN')")
