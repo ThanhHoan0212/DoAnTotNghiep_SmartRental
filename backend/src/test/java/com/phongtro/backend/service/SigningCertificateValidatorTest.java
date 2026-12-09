@@ -81,6 +81,20 @@ class SigningCertificateValidatorTest {
             assertTrue(output.getAll().contains("reason=REVOCATION_UNAVAILABLE"));
             assertFalse(output.getAll().contains(ocspUrl));
             assertFalse(failure.getMessage().contains(ocspUrl));
+
+            var demo=new VnptSmartCaProperties();
+            var environment=new org.springframework.mock.env.MockEnvironment();
+            environment.setActiveProfiles("prod");
+            demo.setEnvironment(environment);
+            demo.setHostedUatEnabled(true);
+            demo.setTrustedCaUatOnly(true);
+            demo.setTrustedCertificatesPem(temp.resolve("ca.pem").toString());
+            demo.setTrustedCaSha256(java.util.HexFormat.of().formatHex(
+                    java.security.MessageDigest.getInstance("SHA-256").digest(root.certificate().getEncoded())));
+            var demoValidator=new SigningCertificateValidator(demo);
+            assertEquals(certificate,demoValidator.validate(SigningTestCertificates.pem(certificate),"","7","TEST-IDENTITY"));
+            assertEquals(leaf.certificate(),demoValidator.validate(SigningTestCertificates.pem(leaf.certificate()),"","7","TEST-IDENTITY"));
+            assertTrue(output.getAll().contains("SmartCA Demo: proceeding with undetermined revocation status"));
         } finally {
             responder.stop(0);
         }

@@ -118,5 +118,7 @@ VNPT_SMARTCA_TRUSTED_CA_UAT_ONLY=true
 VNPT_SMARTCA_REVOCATION_ENABLED=true
 ```
 
-Thay `VNPT_SMARTCA_SP_ID` và `VNPT_SMARTCA_SP_PASSWORD` bằng bộ UAT đang dùng ở local, rồi chọn **Save and deploy**. Ảnh Docker đã chứa tệp CA UAT công khai. Khi mở hợp đồng mẫu, cửa sổ ký hiển thị **Môi trường SmartCA Demo** và PDF được đánh dấu là bản thử nghiệm. Dùng hồ sơ thử nghiệm có thông tin định danh khớp tài khoản Demo để tra chứng thư. Hoàn tất từng lượt ký trên ứng dụng **SmartCA Demo**.
+Thay `VNPT_SMARTCA_SP_ID` và `VNPT_SMARTCA_SP_PASSWORD` bằng bộ UAT đang dùng ở local, rồi chọn **Save, rebuild, and deploy**. Ảnh Docker đã chứa tệp CA UAT công khai. Khi mở hợp đồng mẫu, cửa sổ ký hiển thị **Môi trường SmartCA Demo** và PDF được đánh dấu là bản thử nghiệm. Dùng hồ sơ thử nghiệm có thông tin định danh khớp tài khoản Demo để tra chứng thư. Hoàn tất từng lượt ký trên ứng dụng **SmartCA Demo**.
+
+Trên bản deploy Demo, bộ xác minh vẫn thử kiểm tra thu hồi. Chứng thư thử nghiệm do CA UAT đã cấu hình cấp trực tiếp có thể tiếp tục khi trạng thái thu hồi chưa xác định hoặc chứng thư thiếu cả nguồn OCSP lẫn CRL. Chứng thư đã bị thu hồi và các lỗi xác minh khác vẫn bị chặn. Production yêu cầu trạng thái thu hồi xác định.
 4. Tải PDF gốc của hợp đồng sau khi hệ thống ghi nhận đủ hai chữ ký và kiểm tra cả hai chữ ký trong trình đọc PDF. Một yêu cầu HTTPS hợp lệ tới gateway chỉ xác nhận kết nối mạng.
