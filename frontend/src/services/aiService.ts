@@ -7,10 +7,16 @@ import type {
   MarketOverviewResponse,
   PersonalizedRecommendRequest,
   PricePredictionResponse,
+  RentalPriceEstimate,
+  RentalPriceEstimateRequest,
   RecommendationResponse,
 } from '../types/ai';
 
 export const aiService = {
+  async estimateRentalPrice(data: RentalPriceEstimateRequest): Promise<RentalPriceEstimate> {
+    const res = await api.post<RentalPriceEstimate>('/ai/rental-price-estimate', data);
+    return res.data;
+  },
   /**
    * Module 2: Kiểm tra gian lận tin đăng (POST /ai/fraud/check)
    */

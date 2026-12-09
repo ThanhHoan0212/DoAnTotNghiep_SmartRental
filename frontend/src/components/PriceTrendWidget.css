@@ -31,3 +31,13 @@
 @media (max-width: 640px) {
   .rent-forecast__fields, .rent-forecast__numbers { grid-template-columns: 1fr; }
 }
+
+.rent-forecast__choices { margin: 0 0 17px; padding: 0; border: 0; min-width: 0; }
+.rent-forecast__choices legend { padding: 0; margin-bottom: 7px; font-size: .9rem; font-weight: 650; }
+.rent-forecast__choices > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.rent-forecast__choices label { position: relative; }
+.rent-forecast__choices input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.rent-forecast__choices span { display: inline-flex; align-items: center; min-height: 44px; padding: 6px 12px; border: 1px solid #bfcddd; border-radius: 10px; background: #fbfdff; font-size: .875rem; cursor: pointer; }
+.rent-forecast__choices :checked + span { background: #eaf1ff; border-color: var(--forecast-blue); color: #173ea7; font-weight: 700; }
+.rent-forecast__choices :focus-visible + span { outline: 3px solid #4283ff; outline-offset: 2px; }
+.rent-forecast__choices :disabled + span { opacity: .68; cursor: default; }

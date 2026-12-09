@@ -1,0 +1,55 @@
+package com.phongtro.backend.service;
+
+import com.phongtro.backend.entity.Amenity;
+import com.phongtro.backend.entity.Room;
+import com.phongtro.backend.repository.RoomRepository;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+import static com.phongtro.backend.service.RentalPriceEstimateService.Furnishing.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class RentalPriceEstimateServiceTest {
+    private final RoomRepository rooms = mock(RoomRepository.class);
+    private final RentalPriceEstimateService service = new RentalPriceEstimateService(rooms);
+
+    @Test
+    void selectingWardFurnitureAndAmenitiesChangesTheComparableEstimate() {
+        var simple = room("Phường 2", "Không nội thất", 3_000_000d, Set.of());
+        var furnished = room("Phường 7", "Nội thất đầy đủ", 6_000_000d,
+                Set.of(Amenity.builder().id(1L).build()));
+        var excluded = room("Phường 7", "Nội thất đầy đủ", 50_000_000d, Set.of());
+        when(rooms.findRentalPriceComparables("Hồ Chí Minh", "Quận 7", 15, 60))
+                .thenReturn(List.of(simple, furnished, excluded));
+
+        var result = service.estimate(new RentalPriceEstimateService.Request(
+                "Hồ Chí Minh", "Quận 7", "7", 30d, FULL, Set.of(1L), excluded.getId()));
+        assertEquals(6_000_000L, result.estimatedPrice());
+        assertEquals(2, result.sampleCount());
+        assertEquals(1, result.sameWardCount());
+        assertEquals(2, result.knownFurnishingCount());
+        assertEquals(1, result.amenityMatchCount());
+        assertNull(result.lowPrice());
+
+        var other = service.estimate(new RentalPriceEstimateService.Request(
+                "Hồ Chí Minh", "Quận 7", "Phường 2", 30d, NONE, Set.of(), excluded.getId()));
+        assertEquals(3_000_000L, other.estimatedPrice());
+    }
+
+    @Test
+    void returnsNoEstimateWhenThereAreNoComparableListings() {
+        var result = service.estimate(new RentalPriceEstimateService.Request(
+                "Hồ Chí Minh", "Quận 7", null, 30d, UNKNOWN, Set.of(), null));
+        assertNull(result.estimatedPrice());
+        assertEquals(0, result.sampleCount());
+    }
+
+    private static Room room(String ward, String title, double price, Set<Amenity> amenities) {
+        return Room.builder().id(UUID.randomUUID()).ward(ward).title(title)
+                .price(price).area(30d).amenities(amenities).build();
+    }
+}

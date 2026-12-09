@@ -1,99 +1,140 @@
-import { useState, type FormEvent } from 'react';
-import { ArrowUpRight, Building2, MapPin, Ruler, TrendingUp } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { ArrowUpRight, MapPin, Ruler, TrendingUp } from 'lucide-react';
 import { aiService } from '../services/aiService';
-import type { PricePredictionResponse } from '../types/ai';
+import { roomService } from '../services/roomService';
+import type { RentalFurnishing, RentalPriceEstimate } from '../types/ai';
+import type { Room } from '../types/room';
 import './PriceTrendWidget.css';
 
-const districts = ['Quận 1', 'Quận 3', 'Quận 7', 'Quận 10', 'Quận 12', 'Bình Thạnh', 'Gò Vấp', 'Phú Nhuận', 'Tân Bình', 'Tân Phú', 'Thủ Đức'];
-const types = ['Phòng trọ', 'Chung cư mini', 'Studio'];
+const furnishingOptions: { value: RentalFurnishing; label: string }[] = [
+  { value: 'UNKNOWN', label: 'Chưa rõ' },
+  { value: 'NONE', label: 'Không nội thất' },
+  { value: 'BASIC', label: 'Nội thất cơ bản' },
+  { value: 'FULL', label: 'Nội thất đầy đủ' },
+];
 const money = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
-const month = (value?: string) => value?.split('-').reverse().join('/') || 'chưa xác định';
 
-export default function PriceTrendWidget({ district, area }: { district?: string; area?: number }) {
-  return <PriceForecastForm key={JSON.stringify([district, area])} district={district} area={area} />;
+export default function PriceTrendWidget({ room }: { room: Room }) {
+  return <PriceForecastForm key={room.id} room={room} />;
 }
 
-function PriceForecastForm({ district, area }: { district?: string; area?: number }) {
-  const [location, setLocation] = useState(districts.includes(district ?? '') ? district! : '');
-  const [roomType, setRoomType] = useState(types[0]);
-  const [size, setSize] = useState(area && area >= 5 && area <= 200 ? String(area) : '');
-  const [result, setResult] = useState<{ data: PricePredictionResponse; area: number }>();
+function PriceForecastForm({ room }: { room: Room }) {
+  const [district, setDistrict] = useState(room.district);
+  const [ward, setWard] = useState(room.ward ?? '');
+  const [size, setSize] = useState(room.area >= 5 && room.area <= 200 ? String(room.area) : '');
+  const [furnishing, setFurnishing] = useState<RentalFurnishing>('UNKNOWN');
+  const [availableAmenities, setAvailableAmenities] = useState(room.amenities);
+  const [amenityIds, setAmenityIds] = useState(room.amenities.slice(0, 30).map(item => item.id));
+  const [result, setResult] = useState<RentalPriceEstimate>();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    roomService.getAllAmenities().then(items => {
+      if (active) setAvailableAmenities(items);
+    }).catch(() => {
+      // Retain the amenities already loaded with the listing.
+    });
+    return () => { active = false; };
+  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (loading) return;
-    setLoading(true);
     setError('');
     setResult(undefined);
+    if (!district.trim()) {
+      setError('Vui lòng nhập quận hoặc khu vực.');
+      return;
+    }
+    setLoading(true);
     try {
-      const data = await aiService.predictPrice(location, roomType.toLocaleLowerCase('vi'));
-      setResult({ data, area: Number(size) });
+      setResult(await aiService.estimateRentalPrice({
+        city: room.city, district: district.trim(), ward: ward.trim(),
+        area: Number(size), furnishing, amenityIds, excludedRoomId: room.id,
+      }));
     } catch {
-      setError('Chưa tải được dự báo cho khu vực này. Vui lòng thử lại.');
+      setError('Chưa tính được giá thuê. Vui lòng thử lại.');
     } finally {
       setLoading(false);
     }
   }
 
-  const data = result?.data;
-  const reference = data?.reference_area;
-  const estimate = result && reference && reference > 0 ? result.data.predicted_next_month * result.area / reference : null;
+  function toggleAmenity(id: number) {
+    setAmenityIds(ids => ids.includes(id) ? ids.filter(item => item !== id) : [...ids, id]);
+  }
 
   return <section className="rent-forecast" aria-labelledby="rent-forecast-title">
     <header className="rent-forecast__header">
       <div>
         <h2 id="rent-forecast-title">Dự báo giá thuê</h2>
-        <p>Chọn loại hình, diện tích và khu vực để xem giá thuê tham khảo.</p>
+        <p>So sánh với các tin đăng tương đồng tại {room.city}.</p>
       </div>
       <span className="rent-forecast__mark"><TrendingUp size={23} aria-hidden="true" /></span>
     </header>
-    <form onSubmit={submit} className="rent-forecast__form" aria-busy={loading}>
+    <form onSubmit={submit} onChange={() => { setResult(undefined); setError(''); }} aria-busy={loading}>
       <fieldset disabled={loading} className="rent-forecast__fields">
-        <label>Loại hình
-          <span><Building2 size={17} aria-hidden="true" />
-            <select value={roomType} onChange={e => { setRoomType(e.target.value); setResult(undefined); }}>
-              {types.map(type => <option key={type}>{type}</option>)}
-            </select>
+        <label>Quận hoặc khu vực
+          <span><MapPin size={17} aria-hidden="true" />
+            <input required maxLength={100} value={district} onChange={e => setDistrict(e.target.value)} />
+          </span>
+        </label>
+        <label>Vị trí (phường hoặc xã)
+          <span><MapPin size={17} aria-hidden="true" />
+            <input maxLength={100} value={ward} placeholder="Ví dụ Phường 7" onChange={e => setWard(e.target.value)} />
           </span>
         </label>
         <label>Diện tích (m²)
           <span><Ruler size={17} aria-hidden="true" />
             <input type="number" min={5} max={200} step="any" required value={size} placeholder="Ví dụ 25"
-              onChange={e => { setSize(e.target.value); setResult(undefined); }} />
-          </span>
-        </label>
-        <label>Khu vực
-          <span><MapPin size={17} aria-hidden="true" />
-            <select required value={location} onChange={e => { setLocation(e.target.value); setResult(undefined); }}>
-              <option value="">Chọn quận hoặc khu vực</option>
-              {districts.map(name => <option key={name}>{name}</option>)}
-            </select>
+              onChange={e => setSize(e.target.value)} />
           </span>
         </label>
       </fieldset>
+      <fieldset disabled={loading} className="rent-forecast__choices">
+        <legend>Nội thất</legend>
+        <div>
+          {furnishingOptions.map(option => <label key={option.value}>
+            <input type="radio" name="rent-furnishing" value={option.value}
+              checked={furnishing === option.value} onChange={() => setFurnishing(option.value)} />
+            <span>{option.label}</span>
+          </label>)}
+        </div>
+      </fieldset>
+      {availableAmenities.length > 0 && <fieldset disabled={loading} className="rent-forecast__choices">
+        <legend>Tiện ích</legend>
+        <div>
+          {availableAmenities.map(item => <label key={item.id}>
+            <input type="checkbox" checked={amenityIds.includes(item.id)}
+              disabled={amenityIds.length >= 30 && !amenityIds.includes(item.id)}
+              onChange={() => toggleAmenity(item.id)} />
+            <span>{item.name}</span>
+          </label>)}
+        </div>
+      </fieldset>}
       <button type="submit" disabled={loading}><ArrowUpRight size={18} aria-hidden="true" />
-        {loading ? 'Đang tính giá thuê…' : 'Xem dự báo giá thuê'}
+        {loading ? 'Đang so sánh tin đăng…' : 'Xem dự báo giá thuê'}
       </button>
     </form>
     {error && <p className="rent-forecast__error" role="alert">{error}</p>}
-    {data && <div className="rent-forecast__result" role="status">
-      <div className="rent-forecast__numbers">
-        <div><span>{estimate === null ? 'Giá dự báo theo khu vực' : `Ước tính cho ${result.area} m²`}</span>
-          <strong>{money.format(estimate === null ? data.predicted_next_month : Math.round(estimate / 50_000) * 50_000)} <small>/ tháng</small></strong>
+    {result && <div className="rent-forecast__result" role="status">
+      {result.estimatedPrice === null ? <p>Chưa có tin tương đồng ở khu vực và diện tích đã chọn.</p> : <>
+        <div className="rent-forecast__numbers">
+          <div><span>Ước tính cho {Number(size).toLocaleString('vi-VN')} m²</span>
+            <strong>{money.format(result.estimatedPrice)} <small>/ tháng</small></strong>
+          </div>
+          {result.lowPrice !== null && result.highPrice !== null && <div>
+            <span>Khoảng tham khảo</span>
+            <strong>{money.format(result.lowPrice)} – {money.format(result.highPrice)}</strong>
+          </div>}
         </div>
-        <div><span>Dự báo khu vực tháng {month(data.forecast_month)}</span>
-          <strong>{money.format(data.predicted_next_month)}</strong>
-        </div>
-      </div>
-      <p>{data.district} · {data.room_type} · Dữ liệu đến tháng {month(data.observed_month)}</p>
-      {data.confidence_interval?.length === 2 && <p>
-        Khoảng tham khảo của khu vực {money.format(data.confidence_interval[0])} – {money.format(data.confidence_interval[1])}
-      </p>}
-      {estimate !== null && <p>Ước tính theo tỷ lệ diện tích so với mẫu {reference} m². Giá thực tế còn tùy đặc điểm từng phòng.</p>}
-      {estimate === null && <p>Mô hình chưa có diện tích mẫu để quy đổi cho phòng này.</p>}
-      {data.data_source === 'synthetic' && <p className="rent-forecast__source">Dữ liệu mô phỏng dùng để trình diễn.</p>}
+        <p>Dựa trên {result.sampleCount} tin đã duyệt, không tính tin đang xem.</p>
+        {ward.trim() && <p>{result.sameWardCount} tin cùng phường hoặc xã.</p>}
+        {furnishing !== 'UNKNOWN' && <p>{result.knownFurnishingCount} tin có mô tả mức nội thất rõ ràng.</p>}
+        {amenityIds.length > 0 && <p>{result.amenityMatchCount} tin trùng ít nhất một tiện ích đã chọn.</p>}
+        {result.sampleCount < 3 && <p className="rent-forecast__source">Ít tin tương đồng, mức giá chỉ nên dùng để tham khảo sơ bộ.</p>}
+      </>}
     </div>}
   </section>;
 }

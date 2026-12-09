@@ -39,6 +39,13 @@ public interface RoomRepository extends JpaRepository<Room, UUID>, JpaSpecificat
             "ORDER BY r.viewCount DESC, r.createdAt DESC, r.id")
     java.util.List<Room> findAvailableRecommendationRooms();
 
+    @Query("SELECT DISTINCT r FROM Room r LEFT JOIN FETCH r.amenities " +
+            "WHERE r.status = com.phongtro.backend.entity.RoomStatus.APPROVED " +
+            "AND lower(trim(r.city)) = lower(:city) AND lower(trim(r.district)) = lower(:district) " +
+            "AND r.price > 0 AND r.area BETWEEN :minArea AND :maxArea")
+    java.util.List<Room> findRentalPriceComparables(@Param("city") String city, @Param("district") String district,
+                                                   @Param("minArea") double minArea, @Param("maxArea") double maxArea);
+
     @Query("SELECT DISTINCT r FROM Room r LEFT JOIN FETCH r.amenities WHERE r.id IN :ids")
     java.util.List<Room> findRecommendationReferences(@Param("ids") java.util.Collection<UUID> ids);
 
