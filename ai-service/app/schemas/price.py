@@ -10,6 +10,7 @@ class TrendDirection(str, Enum):
 
 
 class PricePredictionResponse(BaseModel):
+    reference_area: Optional[float] = None
     data_source: str = "unknown"
     observed_month: Optional[str] = None
     forecast_month: Optional[str] = None
