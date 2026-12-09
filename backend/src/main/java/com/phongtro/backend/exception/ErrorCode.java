@@ -44,6 +44,7 @@ public enum ErrorCode {
 
     // eKYC errors
     EKYC_VERIFICATION_FAILED("EKYC_001", "Xác thực danh tính eKYC không thành công", HttpStatus.BAD_REQUEST),
+    EKYC_PROVIDER_UNAVAILABLE("EKYC_003", "Dịch vụ xác thực VNPT eKYC tạm thời chưa khả dụng. Vui lòng thử lại sau hoặc liên hệ hỗ trợ.", HttpStatus.SERVICE_UNAVAILABLE),
     EKYC_REQUIRED("EKYC_002", "Tài khoản cần hoàn tất xác thực danh tính điện tử (eKYC) để thực hiện thao tác này", HttpStatus.FORBIDDEN);
 
     private final String code;
