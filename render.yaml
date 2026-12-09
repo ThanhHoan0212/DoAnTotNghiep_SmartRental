@@ -47,8 +47,6 @@ services:
         value: https://do-an-tot-nghiep-smart-rental.vercel.app/payment/vnpay-return
       - key: VNPAY_IPN_URL
         value: https://smartrental-api.onrender.com/api/v1/payments/vnpay/ipn
-      - key: VNPT_SMARTCA_REVOCATION_ENABLED
-        value: 'true'
       - key: AI_CHAT_PROVIDER
         value: python
       - key: AI_SERVICE_ENABLED
