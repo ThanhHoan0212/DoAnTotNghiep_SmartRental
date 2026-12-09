@@ -1,3 +1,5 @@
+from hmac import compare_digest
+
 from fastapi import HTTPException, Security, status
 from fastapi.security.api_key import APIKeyHeader
 from app.core.config import settings
@@ -10,7 +12,6 @@ async def verify_internal_api_key(api_key: str = Security(API_KEY_HEADER)) -> st
     Xác thực API Key nội bộ giữa Backend Spring Boot và AI Service FastAPI.
     Header yêu cầu: X-Internal-Api-Key
     """
-    # Nếu không cấu hình key hoặc để trống (trong môi trường test linh hoạt), có thể bỏ qua
     expected_key = settings.INTERNAL_API_KEY
 
     if not api_key:
@@ -23,7 +24,7 @@ async def verify_internal_api_key(api_key: str = Security(API_KEY_HEADER)) -> st
             }
         )
 
-    if api_key != expected_key:
+    if not compare_digest(api_key.encode("utf-8"), expected_key.encode("utf-8")):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={
