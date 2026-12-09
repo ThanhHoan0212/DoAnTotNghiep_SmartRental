@@ -27,7 +27,7 @@
 .rent-forecast__numbers span, .rent-forecast__numbers strong { display: block; }
 .rent-forecast__numbers strong { font-size: clamp(19px, 3vw, 27px); color: #173ea7; }
 .rent-forecast__numbers small { font-size: .72em; }
-.rent-forecast__result .rent-forecast__source, .rent-forecast__error { color: #8a400d; }
+.rent-forecast__error { color: #8a400d; }
 @media (max-width: 640px) {
   .rent-forecast__fields, .rent-forecast__numbers { grid-template-columns: 1fr; }
 }
