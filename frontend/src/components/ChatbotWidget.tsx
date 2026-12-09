@@ -460,7 +460,9 @@ export default function ChatbotWidget() {
             ))}
           </div>}
 
-          {/* Input gửi tin nhắn */}
+          <p id="chatbot-data-note" style={{ margin: '6px 16px', fontSize: '12px', color: '#475569' }}>
+            Câu hỏi được gửi đến dịch vụ AI. Tránh nhập số giấy tờ, mã OTP hoặc mật khẩu.
+          </p>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -479,6 +481,7 @@ export default function ChatbotWidget() {
               ref={questionRef}
               type="text"
               aria-label="Câu hỏi cho SmartRental AI"
+              aria-describedby="chatbot-data-note"
               maxLength={2000}
               placeholder="Nhập câu hỏi của bạn..."
               value={inputMessage}

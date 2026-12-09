@@ -21,12 +21,15 @@ import java.util.Optional;
 public class AiServiceClient {
 
     private final WebClient aiServiceWebClient;
+    @org.springframework.beans.factory.annotation.Value("${app.ai-service.enabled:true}")
+    private boolean enabled = true;
 
     /**
      * Module 4: Gửi câu truy vấn tìm kiếm tự nhiên sang Python FastAPI để phân tích NLP
      * Endpoint: POST /ai/nlp/parse-query
      */
     public Optional<ParsedQueryResponse> parseNaturalLanguageQuery(String queryText) {
+        if (!enabled) return Optional.empty();
         try {
             log.info("Calling AI Service [POST /ai/nlp/parse-query] query: [{}]", queryText);
 
@@ -54,6 +57,7 @@ public class AiServiceClient {
      * Endpoint: POST /ai/fraud/check-listing
      */
     public Optional<FraudCheckResponse> checkListingFraud(FraudCheckRequest request) {
+        if (!enabled) return Optional.empty();
         try {
             log.info("Calling AI Service [POST /ai/fraud/check-listing] title: [{}]", request.getTitle());
 
@@ -77,6 +81,7 @@ public class AiServiceClient {
      * Endpoint: POST /ai/fraud/sync-listing
      */
     public void syncListing(Map<String, Object> listingData) {
+        if (!enabled) return;
         try {
             aiServiceWebClient.post()
                     .uri("/ai/fraud/sync-listing")
@@ -98,6 +103,7 @@ public class AiServiceClient {
      * Endpoint: GET /ai/recommendation/{user_id}?limit={limit}
      */
     public Optional<RecommendationResponse> getRecommendations(Object userId, Integer limit) {
+        if (!enabled) return Optional.empty();
         try {
             int finalLimit = (limit != null && limit > 0) ? limit : 10;
             String userStr = (userId != null) ? String.valueOf(userId) : "0";
@@ -124,6 +130,7 @@ public class AiServiceClient {
      * Endpoint: POST /ai/recommendation/sync-room
      */
     public void syncRoomFeature(Map<String, Object> roomData) {
+        if (!enabled) return;
         try {
             aiServiceWebClient.post()
                     .uri("/ai/recommendation/sync-room")
@@ -145,6 +152,7 @@ public class AiServiceClient {
      * Endpoint: POST /ai/recommendation/personalized
      */
     public Optional<RecommendationResponse> getPersonalizedRecommendations(PersonalizedRecommendRequest request) {
+        if (!enabled) return Optional.empty();
         try {
             log.info("Calling AI Service [POST /ai/recommendation/personalized] user: {}", request.getUserId());
 
@@ -168,6 +176,7 @@ public class AiServiceClient {
      * Endpoint: POST /ai/recommendation/sync-interaction
      */
     public void syncUserInteraction(UserInteractionSyncRequest request) {
+        if (!enabled) return;
         try {
             aiServiceWebClient.post()
                     .uri("/ai/recommendation/sync-interaction")
@@ -189,6 +198,7 @@ public class AiServiceClient {
      * Endpoint: POST /ai/chatbot/respond
      */
     public Optional<ChatbotResponseDto> sendChatMessage(ChatbotRequestDto request) {
+        if (!enabled) return Optional.empty();
         try {
             log.info("Calling AI Service [POST /ai/chatbot/respond] session: [{}]", request.getSessionId());
 
@@ -214,6 +224,7 @@ public class AiServiceClient {
     private record ChatHistoryPayload(List<Map<String, Object>> messages) {}
 
     public Optional<List<Map<String, Object>>> getChatbotHistory(String sessionId) {
+        if (!enabled) return Optional.empty();
         try {
             log.info("Calling AI Service [GET /ai/chatbot/history/{}]", sessionId);
 
@@ -235,6 +246,7 @@ public class AiServiceClient {
      * Endpoint: GET /ai/price-prediction?district={district}&room_type={roomType}
      */
     public Optional<PricePredictionResponseDto> predictPrice(String district, String roomType) {
+        if (!enabled) return Optional.empty();
         try {
             log.info("Calling AI Service [GET /ai/price-prediction] district: [{}], roomType: [{}]", district, roomType);
 
@@ -263,6 +275,7 @@ public class AiServiceClient {
      * Endpoint: GET /ai/price-prediction/market-overview
      */
     public Optional<MarketOverviewResponseDto> getMarketOverview() {
+        if (!enabled) return Optional.empty();
         try {
             log.info("Calling AI Service [GET /ai/price-prediction/market-overview]");
 

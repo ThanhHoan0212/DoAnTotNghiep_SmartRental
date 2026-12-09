@@ -64,7 +64,23 @@ public class RoomRecommendationService {
         if (candidates.isEmpty()) return empty(userId, "cold_start_available");
         return aiServiceClient.getPersonalizedRecommendations(request)
                 .map(response -> sanitize(response, userId, candidates, favoriteIds, limit))
-                .orElseGet(() -> empty(userId, "default_fallback"));
+                .orElseGet(() -> recommendAvailable(request, userId, candidates, favoriteIds, limit));
+    }
+
+    private RecommendationResponse recommendAvailable(PersonalizedRecommendRequest request, String userId,
+                                                        Map<String, Room> candidates, List<UUID> favorites, int limit) {
+        String district = request.getPreferredDistrict();
+        Double maxPrice = request.getPreferredMaxPrice();
+        Set<UUID> saved = new HashSet<>(favorites);
+        List<Object> matches = candidates.values().stream()
+                .filter(room -> !saved.contains(room.getId()))
+                .filter(room -> maxPrice == null || room.getPrice() != null && room.getPrice() <= maxPrice)
+                .sorted(Comparator.comparing((Room room) -> district != null && !district.equalsIgnoreCase(room.getDistrict()))
+                        .thenComparing(room -> room.getPrice(), Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparing(Room::getId))
+                .limit(limit).map(room -> (Object) room.getId().toString()).toList();
+        return sanitize(RecommendationResponse.builder().strategy("available_rooms").recommendedRoomIds(matches).build(),
+                userId, candidates, favorites, limit);
     }
 
     private List<UUID> publicIds(List<Object> ids, Map<String, Room> candidates) {
