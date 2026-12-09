@@ -1,0 +1,33 @@
+.rent-forecast {
+  --forecast-blue: #164bdd;
+  margin: 28px 0;
+  padding: clamp(18px, 3vw, 30px);
+  background: #fff;
+  border: 1px solid #dce7f2;
+  border-radius: 18px;
+  box-shadow: 0 8px 30px #233e6210;
+  color: #172940;
+}
+
+.rent-forecast__header { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 22px; }
+.rent-forecast__header h2 { font-size: clamp(23px, 3vw, 30px); line-height: 1.2; margin: 0 0 6px; }
+.rent-forecast__header p, .rent-forecast__result p { color: #475b73; margin: 0; line-height: 1.5; }
+.rent-forecast__mark { display: grid; place-items: center; flex: 0 0 44px; height: 44px; border-radius: 13px; color: var(--forecast-blue); background: #eaf1ff; }
+.rent-forecast__fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; padding: 0; margin: 0 0 16px; border: 0; min-width: 0; }
+.rent-forecast__fields label { display: grid; gap: 7px; font-size: .9rem; font-weight: 650; min-width: 0; }
+.rent-forecast__fields label > span { display: flex; align-items: center; gap: 8px; position: relative; color: #516b87; }
+.rent-forecast__fields svg { position: absolute; left: 12px; pointer-events: none; }
+.rent-forecast__fields :is(input, select) { min-height: 46px; width: 100%; min-width: 0; border: 1px solid #bfcddd; border-radius: 11px; padding: 8px 10px 8px 36px; background-color: #fbfdff; font: inherit; color: #172940; }
+.rent-forecast button { display: flex; justify-content: center; align-items: center; width: 100%; min-height: 46px; gap: 8px; border: 0; border-radius: 11px; background: var(--forecast-blue); color: white; font: inherit; font-weight: 700; cursor: pointer; }
+.rent-forecast button:hover:not(:disabled) { background: #103db8; }
+.rent-forecast button:disabled { opacity: .72; cursor: wait; }
+.rent-forecast :is(button, input, select):focus-visible { outline: 3px solid #4283ff; outline-offset: 2px; }
+.rent-forecast__result { display: grid; gap: 7px; margin-top: 16px; padding: 16px; background: #f1f6ff; border-radius: 12px; font-size: .9rem; }
+.rent-forecast__numbers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 4px; }
+.rent-forecast__numbers span, .rent-forecast__numbers strong { display: block; }
+.rent-forecast__numbers strong { font-size: clamp(19px, 3vw, 27px); color: #173ea7; }
+.rent-forecast__numbers small { font-size: .72em; }
+.rent-forecast__result .rent-forecast__source, .rent-forecast__error { color: #8a400d; }
+@media (max-width: 640px) {
+  .rent-forecast__fields, .rent-forecast__numbers { grid-template-columns: 1fr; }
+}

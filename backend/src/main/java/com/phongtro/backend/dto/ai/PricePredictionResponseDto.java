@@ -15,6 +15,8 @@ import java.util.List;
 @AllArgsConstructor
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class PricePredictionResponseDto {
+    @JsonProperty("reference_area")
+    private Double referenceArea;
 
     @JsonProperty("data_source")
     private String dataSource;

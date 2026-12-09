@@ -143,6 +143,7 @@ class PricePredictionService:
             factors.append("Kết quả tham khảo theo bộ dữ liệu của mô hình, không phải báo giá thuê phòng.")
 
         return PricePredictionResponse(
+            reference_area=latest.get("avg_area"),
             data_source=self.data_source,
             observed_month=observed_date.strftime("%Y-%m"),
             forecast_month=forecast_date.strftime("%Y-%m"),

@@ -93,6 +93,7 @@ export interface ChatMessage {
 }
 
 export interface PricePredictionResponse {
+  reference_area?: number | null;
   data_source?: string;
   observed_month?: string;
   forecast_month?: string;

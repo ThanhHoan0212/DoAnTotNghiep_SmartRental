@@ -1,164 +1,99 @@
-import { useState, useEffect } from 'react';
-import { TrendingUp, TrendingDown, Minus, Info, Sparkles } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { ArrowUpRight, Building2, MapPin, Ruler, TrendingUp } from 'lucide-react';
 import { aiService } from '../services/aiService';
 import type { PricePredictionResponse } from '../types/ai';
+import './PriceTrendWidget.css';
 
-interface PriceTrendWidgetProps {
-  district?: string;
-  roomType?: string;
+const districts = ['Quận 1', 'Quận 3', 'Quận 7', 'Quận 10', 'Quận 12', 'Bình Thạnh', 'Gò Vấp', 'Phú Nhuận', 'Tân Bình', 'Tân Phú', 'Thủ Đức'];
+const types = ['Phòng trọ', 'Chung cư mini', 'Studio'];
+const money = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
+const month = (value?: string) => value?.split('-').reverse().join('/') || 'chưa xác định';
+
+export default function PriceTrendWidget({ district, area }: { district?: string; area?: number }) {
+  return <PriceForecastForm key={JSON.stringify([district, area])} district={district} area={area} />;
 }
 
-export default function PriceTrendWidget({ district = 'Quận 7', roomType = 'phòng trọ' }: PriceTrendWidgetProps) {
-  return <PriceTrendContent key={JSON.stringify([district, roomType])} district={district} roomType={roomType} />;
-}
+function PriceForecastForm({ district, area }: { district?: string; area?: number }) {
+  const [location, setLocation] = useState(districts.includes(district ?? '') ? district! : '');
+  const [roomType, setRoomType] = useState(types[0]);
+  const [size, setSize] = useState(area && area >= 5 && area <= 200 ? String(area) : '');
+  const [result, setResult] = useState<{ data: PricePredictionResponse; area: number }>();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
-function PriceTrendContent({ district = 'Quận 7', roomType = 'phòng trọ' }: PriceTrendWidgetProps) {
-  const [data, setData] = useState<PricePredictionResponse | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let isMounted = true;
-
-    aiService.predictPrice(district, roomType)
-      .then((res) => {
-        if (isMounted) {
-          setData(res);
-        }
-      })
-      .catch((err) => {
-        if (isMounted) {
-          console.warn('Không thể tải dự báo giá AI:', err);
-          setError('Tạm thời chưa có dữ liệu dự báo cho khu vực này');
-        }
-      })
-      .finally(() => {
-        if (isMounted) {
-          setIsLoading(false);
-        }
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [district, roomType]);
-
-  if (isLoading) {
-    return (
-      <div style={{ padding: '16px', borderRadius: '12px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#64748b', fontSize: '13px' }}>
-          <Sparkles size={16} color="#3b82f6" />
-          <span>Đang tải dự báo giá tham khảo...</span>
-        </div>
-      </div>
-    );
-  }
-
-  if (error || !data) {
-    return <p role="status" style={{ color: '#64748b', fontSize: '13px', marginTop: '16px' }}>
-      {error || 'Chưa có dữ liệu dự báo cho khu vực này.'}
-    </p>;
-  }
-
-  const monthLabel = (value?: string) => value ? value.split('-').reverse().join('/') : 'chưa xác định';
-
-  const renderTrendBadge = () => {
-    switch (data.trend) {
-      case 'increasing':
-        return (
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: '#fef2f2', color: '#dc2626', padding: '4px 10px', borderRadius: '9999px', fontSize: '12px', fontWeight: 600 }}>
-            <TrendingUp size={14} /> Tăng nhẹ ({data.change_percentage > 0 ? `+${data.change_percentage}%` : `${data.change_percentage}%`})
-          </span>
-        );
-      case 'decreasing':
-        return (
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: '#f0fdf4', color: '#16a34a', padding: '4px 10px', borderRadius: '9999px', fontSize: '12px', fontWeight: 600 }}>
-            <TrendingDown size={14} /> Giảm nhẹ ({data.change_percentage}%)
-          </span>
-        );
-      default:
-        return (
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: '#f1f5f9', color: '#475569', padding: '4px 10px', borderRadius: '9999px', fontSize: '12px', fontWeight: 600 }}>
-            <Minus size={14} /> Ổn định ({data.change_percentage}%)
-          </span>
-        );
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (loading) return;
+    setLoading(true);
+    setError('');
+    setResult(undefined);
+    try {
+      const data = await aiService.predictPrice(location, roomType.toLocaleLowerCase('vi'));
+      setResult({ data, area: Number(size) });
+    } catch {
+      setError('Chưa tải được dự báo cho khu vực này. Vui lòng thử lại.');
+    } finally {
+      setLoading(false);
     }
-  };
+  }
 
-  return (
-    <div
-      style={{
-        background: 'linear-gradient(145deg, #ffffff 0%, #f8fafc 100%)',
-        border: '1px solid #e2e8f0',
-        borderRadius: '16px',
-        padding: '20px',
-        boxShadow: '0 4px 12px rgba(0,0,0,0.03)',
-        marginTop: '16px',
-      }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <div style={{ background: '#eff6ff', padding: '6px', borderRadius: '8px' }}>
-            <Sparkles size={18} color="#2563eb" />
-          </div>
-          <div>
-            <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#1e293b' }}>
-              Giá thuê tham khảo • {data.district}
-            </h4>
-            <div style={{ fontSize: '12px', color: '#64748b' }}>{data.room_type} • Dự báo tháng {monthLabel(data.forecast_month)}</div>
-          </div>
-        </div>
-        {renderTrendBadge()}
+  const data = result?.data;
+  const reference = data?.reference_area;
+  const estimate = result && reference && reference > 0 ? result.data.predicted_next_month * result.area / reference : null;
+
+  return <section className="rent-forecast" aria-labelledby="rent-forecast-title">
+    <header className="rent-forecast__header">
+      <div>
+        <h2 id="rent-forecast-title">Dự báo giá thuê</h2>
+        <p>Chọn loại hình, diện tích và khu vực để xem giá thuê tham khảo.</p>
       </div>
-
-      <p style={{ fontSize: '12px', color: '#92400e', background: '#fffbeb', padding: '10px', borderRadius: '8px' }}>
-        {data.data_source === 'synthetic'
-          ? 'Dự báo thử nghiệm từ dữ liệu mô phỏng, không phản ánh giá thị trường thực tế hiện tại.'
-          : 'Dự báo theo dữ liệu của mô hình để tham khảo; giá thuê thực tế cần xác nhận với chủ phòng.'}
-      </p>
-
-      {/* Grid thống kê giá */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '16px' }}>
-        <div style={{ background: '#ffffff', padding: '12px', borderRadius: '10px', border: '1px solid #f1f5f9' }}>
-          <div style={{ fontSize: '12px', color: '#64748b' }}>Giá trung bình mẫu tháng {monthLabel(data.observed_month)}</div>
-          <div style={{ fontSize: '17px', fontWeight: 700, color: '#1e293b', marginTop: '2px' }}>
-            {data.current_avg_price.toLocaleString('vi-VN')} đ/tháng
-          </div>
+      <span className="rent-forecast__mark"><TrendingUp size={23} aria-hidden="true" /></span>
+    </header>
+    <form onSubmit={submit} className="rent-forecast__form" aria-busy={loading}>
+      <fieldset disabled={loading} className="rent-forecast__fields">
+        <label>Loại hình
+          <span><Building2 size={17} aria-hidden="true" />
+            <select value={roomType} onChange={e => { setRoomType(e.target.value); setResult(undefined); }}>
+              {types.map(type => <option key={type}>{type}</option>)}
+            </select>
+          </span>
+        </label>
+        <label>Diện tích (m²)
+          <span><Ruler size={17} aria-hidden="true" />
+            <input type="number" min={5} max={200} step="any" required value={size} placeholder="Ví dụ 25"
+              onChange={e => { setSize(e.target.value); setResult(undefined); }} />
+          </span>
+        </label>
+        <label>Khu vực
+          <span><MapPin size={17} aria-hidden="true" />
+            <select required value={location} onChange={e => { setLocation(e.target.value); setResult(undefined); }}>
+              <option value="">Chọn quận hoặc khu vực</option>
+              {districts.map(name => <option key={name}>{name}</option>)}
+            </select>
+          </span>
+        </label>
+      </fieldset>
+      <button type="submit" disabled={loading}><ArrowUpRight size={18} aria-hidden="true" />
+        {loading ? 'Đang tính giá thuê…' : 'Xem dự báo giá thuê'}
+      </button>
+    </form>
+    {error && <p className="rent-forecast__error" role="alert">{error}</p>}
+    {data && <div className="rent-forecast__result" role="status">
+      <div className="rent-forecast__numbers">
+        <div><span>{estimate === null ? 'Giá dự báo theo khu vực' : `Ước tính cho ${result.area} m²`}</span>
+          <strong>{money.format(estimate === null ? data.predicted_next_month : Math.round(estimate / 50_000) * 50_000)} <small>/ tháng</small></strong>
         </div>
-
-        <div style={{ background: '#ffffff', padding: '12px', borderRadius: '10px', border: '1px solid #f1f5f9' }}>
-          <div style={{ fontSize: '12px', color: '#64748b' }}>Dự báo tháng {monthLabel(data.forecast_month)}</div>
-          <div style={{ fontSize: '17px', fontWeight: 700, color: '#2563eb', marginTop: '2px' }}>
-            {data.predicted_next_month.toLocaleString('vi-VN')} đ/tháng
-          </div>
+        <div><span>Dự báo khu vực tháng {month(data.forecast_month)}</span>
+          <strong>{money.format(data.predicted_next_month)}</strong>
         </div>
       </div>
-
-      {/* Khoảng tham khảo; độ phủ thực nghiệm được lưu trong báo cáo đánh giá */}
-      {data.confidence_interval && data.confidence_interval.length === 2 && (
-        <div style={{ marginBottom: '14px', background: '#f1f5f9', padding: '10px 14px', borderRadius: '10px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: '#475569', fontWeight: 500 }}>
-            <span>Khoảng giá tham khảo:</span>
-            <span style={{ fontWeight: 700, color: '#1e293b' }}>
-              {data.confidence_interval[0].toLocaleString('vi-VN')} đ - {data.confidence_interval[1].toLocaleString('vi-VN')} đ
-            </span>
-          </div>
-        </div>
-      )}
-
-      {/* Các yếu tố phân tích */}
-      {data.factors && data.factors.length > 0 && (
-        <div>
-          <div style={{ fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <Info size={13} color="#64748b" /> Cơ sở dự báo:
-          </div>
-          <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '12px', color: '#64748b', lineHeight: '1.6' }}>
-            {data.factors.map((f, i) => (
-              <li key={i}>{f}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </div>
-  );
+      <p>{data.district} · {data.room_type} · Dữ liệu đến tháng {month(data.observed_month)}</p>
+      {data.confidence_interval?.length === 2 && <p>
+        Khoảng tham khảo của khu vực {money.format(data.confidence_interval[0])} – {money.format(data.confidence_interval[1])}
+      </p>}
+      {estimate !== null && <p>Ước tính theo tỷ lệ diện tích so với mẫu {reference} m². Giá thực tế còn tùy đặc điểm từng phòng.</p>}
+      {estimate === null && <p>Mô hình chưa có diện tích mẫu để quy đổi cho phòng này.</p>}
+      {data.data_source === 'synthetic' && <p className="rent-forecast__source">Dữ liệu mô phỏng dùng để trình diễn.</p>}
+    </div>}
+  </section>;
 }

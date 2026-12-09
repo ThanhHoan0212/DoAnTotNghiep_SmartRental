@@ -307,11 +307,6 @@ function RoomDetailContent() {
               </span>
             </div>
 
-            {/* Dự báo giá thị trường AI */}
-            {room.district && (
-              <PriceTrendWidget district={room.district} />
-            )}
-
             <hr style={{ border: 'none', borderTop: '1px solid #dde5dc', margin: '24px 0' }} />
 
             <h2>Mô tả phòng</h2>
@@ -473,6 +468,7 @@ function RoomDetailContent() {
             </button>
           </aside>
         </div>
+        <PriceTrendWidget district={room.district} area={room.area} />
       </div>
 
       {/* Modal gửi yêu cầu thuê phòng */}
