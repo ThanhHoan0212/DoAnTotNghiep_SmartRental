@@ -46,13 +46,16 @@ public class SmartCaServiceImpl implements SmartCaService {
             }
         }
         boolean sandbox=signingConfig.isSandboxMode();
+        boolean hostedUat=signingConfig.isHostedUat();
         ContractSigningDocument document=documents.findById(id).orElse(null);
-        if ((c.getTenantSignedAt()!=null || c.getLandlordSignedAt()!=null) && (document==null || document.isSandbox()!=sandbox))
-            throw invalid("Không thể ghép chữ ký cũ hoặc chữ ký mô phỏng với luồng ký số hiện tại. Vui lòng liên hệ hỗ trợ.");
+        boolean newSigningDocument=document==null || document.isSandbox()!=sandbox || document.isHostedUat()!=hostedUat;
+        if ((c.getTenantSignedAt()!=null || c.getLandlordSignedAt()!=null) && newSigningDocument)
+            throw invalid("Hợp đồng đã có chữ ký từ môi trường khác. Vui lòng dùng hợp đồng mẫu mới để thử ký SmartCA Demo.");
         if (document!=null && !document.getContentHash().equals(c.getDocumentHash())) throw invalid("Nội dung hợp đồng khác bản PDF đã chuẩn bị.");
-        if (document==null || document.isSandbox()!=sandbox) {
+        if (newSigningDocument) {
             document=new ContractSigningDocument(); document.setContractId(id); document.setContentHash(c.getDocumentHash());
-            document.setSandbox(sandbox); document.setRevision(0); document.setPdfData(pdf.render(c.getContractCode(),c.getDocumentContent(),sandbox));
+            document.setSandbox(sandbox); document.setHostedUat(hostedUat); document.setRevision(0);
+            document.setPdfData(pdf.render(c.getContractCode(),c.getDocumentContent(),sandbox,hostedUat));
             document.setUpdatedAt(Instant.now()); document=documents.saveAndFlush(document);
         }
         var txn=new SmartCaTransaction(); txn.setId("SP_CA_"+UUID.randomUUID()); txn.setContractId(id); txn.setSignerId(user.getId());
@@ -164,7 +167,7 @@ public class SmartCaServiceImpl implements SmartCaService {
         String message=issues.contains("INVALID_TRUSTED_CA")
                 ?"Dịch vụ ký số chưa hoàn tất cấu hình xác minh chứng thư. Vui lòng liên hệ quản trị viên."
                 :issues.isEmpty()?"": "Dịch vụ ký số chưa sẵn sàng. Vui lòng liên hệ quản trị viên hoặc thử lại sau.";
-        return Map.of("sandbox",sandbox,"environment","rmgateway.vnptit.vn".equalsIgnoreCase(host)?"UAT":"PRODUCTION",
+        return Map.of("sandbox",sandbox,"environment",signingConfig.isUatGateway()?"UAT":"PRODUCTION",
                 "ready",issues.isEmpty(),"issues",issues,"message",message);
     }
     @Override @Transactional(readOnly=true)
@@ -173,7 +176,7 @@ public class SmartCaServiceImpl implements SmartCaService {
         var doc=documents.findById(id).orElse(null);
         if (doc==null) {
             if (c.getDocumentContent()==null || c.getDocumentContent().isBlank()) throw invalid("Hợp đồng chưa có văn bản đã thống nhất.");
-            return pdf.render(c.getContractCode(),c.getDocumentContent(),false);
+            return pdf.render(c.getContractCode(),c.getDocumentContent(),false,signingConfig.isHostedUat());
         }
         if (!doc.getContentHash().equals(ContractDocument.hash(c.getDocumentContent()))) throw invalid("Nội dung hợp đồng không khớp PDF đã lưu.");
         if (!doc.isSandbox() && doc.getRevision()>0 && pdf.verifyAll(doc.getPdfData())!=doc.getRevision()) throw invalid("Số chữ ký trong PDF không khớp hồ sơ.");
@@ -183,7 +186,8 @@ public class SmartCaServiceImpl implements SmartCaService {
     public Map<String,Object> documentInfo(UUID id,String email) {
         Contract c=readableContract(id,email); var doc=documents.findById(id).orElse(null);
         if (doc!=null && (c.getDocumentContent()==null || !doc.getContentHash().equals(ContractDocument.hash(c.getDocumentContent())))) throw invalid("Nội dung hợp đồng không khớp PDF đã lưu.");
-        String mode=doc==null?(c.getTenantSignedAt()!=null||c.getLandlordSignedAt()!=null?"LEGACY":"UNSIGNED"):doc.isSandbox()?"SANDBOX":"SMARTCA";
+        String mode=doc==null?(c.getTenantSignedAt()!=null||c.getLandlordSignedAt()!=null?"LEGACY":"UNSIGNED")
+                :doc.isSandbox()?"SANDBOX":doc.isHostedUat()?"SMARTCA_UAT":"SMARTCA";
         int count=doc==null||doc.isSandbox()?0:doc.getRevision();
         boolean integrity=count>0 && pdf.verifyAll(doc.getPdfData())==count;
         return Map.of("mode",mode,"signatureCount",count,"integrityVerified",integrity,"contentHash",c.getDocumentHash()==null?"":c.getDocumentHash());
@@ -197,6 +201,8 @@ public class SmartCaServiceImpl implements SmartCaService {
         requireUnexpired(txn);
         if (signature==null||signature.isBlank()||serial==null||serial.isBlank()) throw invalid("Chưa nhận đủ bằng chứng chữ ký.");
         var document=documents.findById(c.getId()).orElseThrow(()->invalid("Thiếu tài liệu PDF của giao dịch."));
+        if (document.isHostedUat()!=signingConfig.isHostedUat())
+            throw invalid("Yêu cầu ký thuộc môi trường SmartCA khác. Vui lòng tạo lại yêu cầu.");
         if (document.getRevision()!=txn.getPdfRevision() || !txn.getSourcePdfHash().equals(ContractPdfSigner.hex(ContractPdfSigner.sha256(document.getPdfData())))
                 || document.isSandbox()!=txn.isSandbox()) throw invalid("PDF đã có phiên bản mới. Vui lòng tạo lại yêu cầu ký.");
         if (!txn.isSandbox()) {

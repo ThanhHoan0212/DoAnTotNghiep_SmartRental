@@ -117,5 +117,6 @@ app:
     trusted-certificates-pem: ${VNPT_SMARTCA_TRUSTED_CERTIFICATES_PEM:}
     trusted-ca-sha256: ${VNPT_SMARTCA_TRUSTED_CA_SHA256:}
     trusted-ca-uat-only: ${VNPT_SMARTCA_TRUSTED_CA_UAT_ONLY:false}
+    hosted-uat-enabled: ${VNPT_SMARTCA_HOSTED_UAT_ENABLED:false}
     revocation-enabled: ${VNPT_SMARTCA_REVOCATION_ENABLED:true}
     transaction-minutes: ${VNPT_SMARTCA_TRANSACTION_MINUTES:10}

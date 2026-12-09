@@ -16,6 +16,29 @@ import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
 
 class SmartCaServiceTest {
+    @Test void hostedDemoRequiresAnExplicitOptInAndThePinnedUatAuthority() {
+        var settings = new VnptSmartCaProperties();
+        var environment = new org.springframework.mock.env.MockEnvironment();
+        environment.setActiveProfiles("prod");
+        org.springframework.test.util.ReflectionTestUtils.setField(settings, "environment", environment);
+        settings.setTrustedCaUatOnly(true);
+        settings.setTrustedCaSha256("pinned");
+        settings.setRevocationEnabled(false);
+        assertFalse(settings.canUseUatAuthority());
+
+        settings.setHostedUatEnabled(true);
+        assertTrue(settings.hasValidHostedUatConfiguration());
+        assertTrue(settings.canUseUatAuthority());
+        assertTrue(settings.mustCheckRevocation());
+        assertFalse(settings.isSandboxMode());
+
+        settings.setBaseUrl("https://gwsca.vnpt.vn/sca/sp769");
+        assertFalse(settings.hasValidHostedUatConfiguration());
+        settings.setBaseUrl("https://rmgateway.vnptit.vn/sca/sp769");
+        settings.setTrustedCaSha256("");
+        assertFalse(settings.hasValidHostedUatConfiguration());
+    }
+
     ContractRepository contracts = mock(ContractRepository.class);
     RoomRepository rooms = mock(RoomRepository.class);
     UserRepository users = mock(UserRepository.class);

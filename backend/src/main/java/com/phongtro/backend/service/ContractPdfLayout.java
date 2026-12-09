@@ -66,7 +66,7 @@ final class ContractPdfLayout {
 
     private record Row(String text, Style style, float top, float paddingTop, float paddingBottom) {}
 
-    byte[] render(String code, String content, boolean sandbox) throws IOException {
+    byte[] render(String code, String content, boolean sandbox, boolean hostedUat) throws IOException {
         try (var document = new PDDocument()) {
             var fonts = new Fonts(loadFont(document, "Regular"), loadFont(document, "Bold"));
             document.getDocumentInformation().setTitle("Hợp đồng thuê phòng " + code);
@@ -75,7 +75,7 @@ final class ContractPdfLayout {
                 var page = new PDPage(PDRectangle.A4);
                 document.addPage(page);
                 try (var stream = new PDPageContentStream(document, page)) {
-                    drawPage(stream, fonts, pages.get(i), code, sandbox, i + 1, pages.size());
+                    drawPage(stream, fonts, pages.get(i), code, sandbox, hostedUat, i + 1, pages.size());
                 }
             }
             var bytes = new ByteArrayOutputStream();
@@ -180,16 +180,17 @@ final class ContractPdfLayout {
     }
 
     private static void drawPage(PDPageContentStream stream, Fonts fonts, List<Row> page, String code,
-                                 boolean sandbox, int pageNumber, int total) throws IOException {
+                                 boolean sandbox, boolean hostedUat, int pageNumber, int total) throws IOException {
         write(stream, fonts.bold, 12, GREEN, LEFT, 795, "SmartRental");
         String reference = "Mã hợp đồng " + code;
         writeRight(stream, fonts.regular, 9, MUTED, 796, reference);
         rule(stream, 782);
 
-        if (sandbox) {
+        if (sandbox || hostedUat) {
             rectangle(stream, PALE_AMBER, LEFT, 758, WIDTH, 17);
             write(stream, fonts.bold, 8.5f, AMBER, LEFT + PANEL_INSET, 764,
-                    "BẢN MÔ PHỎNG - KHÔNG CHỨA CHỮ KÝ SỐ SMARTCA THẬT");
+                    hostedUat ? "BẢN THỬ NGHIỆM - VNPT SMARTCA DEMO (UAT)"
+                            : "BẢN MÔ PHỎNG - KHÔNG CHỨA CHỮ KÝ SỐ SMARTCA THẬT");
         }
 
         for (Row row : page) {

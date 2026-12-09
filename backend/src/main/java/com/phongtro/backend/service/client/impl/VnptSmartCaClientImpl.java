@@ -131,6 +131,8 @@ public class VnptSmartCaClientImpl implements VnptSmartCaClient {
     }
     private JsonNode post(String path, Object body) {
         requireCredentials();
+        if (!config.hasValidHostedUatConfiguration())
+            throw unavailable("Máy chủ chưa cấu hình đúng gateway và chứng thư CA cho SmartCA Demo.");
         try { return send(config.getBaseUrl().replaceAll("/+$","")+path,json.writeValueAsString(body),"application/json",null); }
         catch (com.fasterxml.jackson.core.JsonProcessingException ex) { throw unavailable("Không chuẩn bị được yêu cầu SmartCA."); }
     }

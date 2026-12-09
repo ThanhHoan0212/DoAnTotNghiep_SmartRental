@@ -104,7 +104,7 @@ public class SigningCertificateValidator {
     }
     private Set<TrustAnchor> trustedAuthorities() throws IOException, CertificateException {
         Set<TrustAnchor> anchors = new HashSet<>();
-        if (config.isTrustedCaUatOnly() && (!config.isLocalEnvironment() || !config.isUatGateway() || config.getTrustedCaSha256()==null || config.getTrustedCaSha256().isBlank()))
+        if (!config.hasValidHostedUatConfiguration() || config.isTrustedCaUatOnly() && !config.canUseUatAuthority())
             throw new GeneralCertificateException();
         Set<String> pins = new HashSet<>();
         if (config.getTrustedCaSha256()!=null && !config.getTrustedCaSha256().isBlank()) {

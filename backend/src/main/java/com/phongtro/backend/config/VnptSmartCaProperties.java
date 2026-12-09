@@ -20,6 +20,7 @@ public class VnptSmartCaProperties {
     private String trustedCertificatesPem = "";
     private String trustedCaSha256 = "";
     private boolean trustedCaUatOnly = false;
+    private boolean hostedUatEnabled = false;
     private boolean revocationEnabled = true;
     private int transactionMinutes = 10;
     public boolean isLocalEnvironment() {
@@ -27,9 +28,19 @@ public class VnptSmartCaProperties {
     }
     public boolean mustCheckRevocation() { return revocationEnabled || !isLocalEnvironment(); }
     public boolean hasSpCredentials() { return spId != null && !spId.isBlank() && spPassword != null && !spPassword.isBlank(); }
+    public boolean isHostedUat() {
+        return hostedUatEnabled && !isLocalEnvironment();
+    }
+    public boolean canUseUatAuthority() {
+        return (isLocalEnvironment() || isHostedUat()) && isUatGateway()
+                && trustedCaSha256 != null && !trustedCaSha256.isBlank();
+    }
+    public boolean hasValidHostedUatConfiguration() {
+        return !isHostedUat() || trustedCaUatOnly && canUseUatAuthority();
+    }
     public boolean isUatGateway() {
-        try { return "rmgateway.vnptit.vn".equalsIgnoreCase(java.net.URI.create(baseUrl).getHost()); }
-        catch (RuntimeException ex) { return false; }
+        return baseUrl != null
+                && "https://rmgateway.vnptit.vn/sca/sp769".equalsIgnoreCase(baseUrl.replaceAll("/+$", ""));
     }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)

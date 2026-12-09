@@ -103,4 +103,20 @@ Bản chẩn đoán gateway, kết quả đối chứng HTTPS và nội dung g�
 1. Xác định môi trường chứng thư của cả hai bên ký. Dùng endpoint và cặp `VNPT_SMARTCA_SP_ID`/`VNPT_SMARTCA_SP_PASSWORD` do VNPT cấp cho cùng môi trường. Các URL hoặc thông tin OAuth bổ sung chỉ dùng theo tài liệu của gói tích hợp đã được cấp.
 2. Lấy tệp CA tin cậy và xác nhận fingerprint qua nguồn VNPT được phê duyệt cho môi trường triển khai. Tải CA lên Render dưới dạng **Secret File** tên `smartca-ca.pem`, đặt `VNPT_SMARTCA_TRUSTED_CERTIFICATES_PEM=/etc/secrets/smartca-ca.pem` và cấu hình `VNPT_SMARTCA_TRUSTED_CA_SHA256` theo fingerprint đã kiểm tra. CA thử nghiệm hiện lưu trong `backend/trust/uat` chỉ được cấu hình cho local UAT.
 3. Giữ `VNPT_SMARTCA_REVOCATION_ENABLED=true` và kiểm tra dịch vụ OCSP hoặc CRL đúng chuỗi phát hành. Đăng nhập với hồ sơ đã xác thực, gọi `GET /api/v1/smartca/capabilities`, rồi thử lấy danh sách chứng thư của chính người ký. Hai bên tự xác nhận từng lượt ký trên ứng dụng SmartCA đúng môi trường.
+
+## SmartCA Demo trên Render
+
+Chỉ bật chế độ này trên bản deploy dùng để trình diễn. Giữ Spring profile `prod` để bảo toàn cấu hình của các dịch vụ khác. Đặt các biến SmartCA sau cùng lúc trong **Environment** trên Render.
+
+```dotenv
+VNPT_SMARTCA_HOSTED_UAT_ENABLED=true
+VNPT_SMARTCA_BASE_URL=https://rmgateway.vnptit.vn/sca/sp769
+VNPT_SMARTCA_SANDBOX_MODE=false
+VNPT_SMARTCA_TRUSTED_CERTIFICATES_PEM=/app/trust/uat/vnpt-root-ca.pem
+VNPT_SMARTCA_TRUSTED_CA_SHA256=4A807E5AEB67976040AF2965D3C2AAC87E76954ED86A488D1C8ABD3AB596AB49
+VNPT_SMARTCA_TRUSTED_CA_UAT_ONLY=true
+VNPT_SMARTCA_REVOCATION_ENABLED=true
+```
+
+Thay `VNPT_SMARTCA_SP_ID` và `VNPT_SMARTCA_SP_PASSWORD` bằng bộ UAT đang dùng ở local, rồi chọn **Save and deploy**. Ảnh Docker đã chứa tệp CA UAT công khai. Khi mở hợp đồng mẫu, cửa sổ ký hiển thị **Môi trường SmartCA Demo** và PDF được đánh dấu là bản thử nghiệm. Dùng hồ sơ thử nghiệm có thông tin định danh khớp tài khoản Demo để tra chứng thư. Hoàn tất từng lượt ký trên ứng dụng **SmartCA Demo**.
 4. Tải PDF gốc của hợp đồng sau khi hệ thống ghi nhận đủ hai chữ ký và kiểm tra cả hai chữ ký trong trình đọc PDF. Một yêu cầu HTTPS hợp lệ tới gateway chỉ xác nhận kết nối mạng.
