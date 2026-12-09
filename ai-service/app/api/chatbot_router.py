@@ -31,7 +31,7 @@ async def chat_respond(request: ChatbotRequest):
     - Duy trì lịch sử theo session_id.
     - Trả về câu trả lời tự nhiên (`reply`) và danh sách phòng gợi ý (`suggested_rooms`).
     """
-    logger.info("Chatbot message from session=[%s]: '%s'", request.session_id, request.message)
+    logger.info("Chatbot message received")
     return chatbot_service.respond(request)
 
 

@@ -28,7 +28,7 @@ services:
     restart: on-failure
     environment:
       PROJECT_NAME: "SmartRental AI Service"
-      ENVIRONMENT: "production"
+      ENVIRONMENT: "development"
       DEBUG: "false"
       HOST: "0.0.0.0"
       PORT: "8000"
@@ -63,6 +63,7 @@ services:
       AI_SERVICE_BASE_URL: http://ai-service:8000
       AI_SERVICE_TIMEOUT_SECONDS: 5
       AI_SERVICE_ENABLED: ${AI_SERVICE_ENABLED:-false}
+      AI_CHAT_PROVIDER: ${AI_CHAT_PROVIDER:-auto}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-5-mini}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:-smartrental-ai-secret-key-2026}

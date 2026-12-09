@@ -77,11 +77,11 @@ Google cấp refresh token 7 ngày cho ứng dụng OAuth bên ngoài ở chế 
 
 Để bật xác thực VNPT eKYC trên Render, đặt `VNPT_EKYC_ACCESS_TOKEN`, `VNPT_EKYC_TOKEN_ID` và `VNPT_EKYC_TOKEN_KEY` trong **Environment**. Dùng bộ thông tin do VNPT cấp cho cùng môi trường và thay access token khi hết hạn. Khi phát triển local, cấu hình các biến tương ứng trong `backend/.env`.
 
-### Trợ lý OpenAI trên Render
+### SmartRental AI Service trên Render
 
-Đặt `OPENAI_API_KEY` trong **Environment** của backend `smartrental-api` rồi deploy lại. Model mặc định là `gpt-5-mini`. Có thể chọn model hỗ trợ Structured Outputs bằng `OPENAI_MODEL`. Backend giới hạn mặc định 20 yêu cầu mỗi phút cho mỗi instance. Đặt các biến tương tự trong `backend/.env` để thử với Spring Boot local. Chatbot dùng dữ liệu tin đăng công khai từ SmartRental và giữ lịch sử ngắn theo phiên trong bộ nhớ của backend.
+Đồng bộ Blueprint `render.yaml` để tạo `smartrental-ai-service` và cấu hình backend `smartrental-api` kết nối qua HTTPS. Render tự sinh khóa nội bộ và chuyển khóa sang backend bằng tham chiếu trong Blueprint. Kiểm tra `/health` của AI Service, sau đó thử **Hỏi trợ lý** trên website. Dịch vụ Python cũng phục vụ phân tích câu tìm phòng, gợi ý phòng, dự báo giá và đánh giá rủi ro tin đăng.
 
-Render và Docker Compose mặc định chạy tìm kiếm và gợi ý phòng bằng backend Java. Dự báo giá và đánh giá rủi ro tin đăng tiếp tục dùng mô hình Python khi bật `AI_SERVICE_ENABLED=true` và trỏ `AI_SERVICE_BASE_URL` tới dịch vụ đó. Với Docker Compose, bật thêm profile `legacy-ai` để chạy dịch vụ Python.
+Với Docker Compose, chạy `docker compose --profile legacy-ai up --build` cùng `AI_SERVICE_ENABLED=true` và `AI_CHAT_PROVIDER=python` trong tệp `.env` ở thư mục gốc. Render đặt sẵn hai biến này. OpenAI vẫn có thể dùng cho local bằng `OPENAI_API_KEY` khi không chọn `AI_CHAT_PROVIDER=python`.
 
 ## 4. Tài Khoản Demo Khi Chạy Local
 

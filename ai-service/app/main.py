@@ -36,9 +36,9 @@ app = FastAPI(
     title=settings.PROJECT_NAME,
     version=settings.VERSION,
     description="Hệ thống AI Service độc lập hỗ trợ: NLP Parse câu hỏi tự nhiên, Chatbot, Gợi ý phòng trọ, Phát hiện gian lận và Dự đoán xu hướng giá.",
-    docs_url="/docs",
-    redoc_url="/redoc",
-    openapi_url="/openapi.json",
+    docs_url="/docs" if settings.DEBUG else None,
+    redoc_url="/redoc" if settings.DEBUG else None,
+    openapi_url="/openapi.json" if settings.DEBUG else None,
     lifespan=lifespan
 )
 
@@ -110,7 +110,7 @@ async def general_exception_handler(request: Request, exc: Exception):
 @app.get("/", include_in_schema=False)
 async def root_redirect():
     """Chuyển hướng trang chủ về tài liệu Swagger UI /docs"""
-    return RedirectResponse(url="/docs")
+    return RedirectResponse(url="/docs" if settings.DEBUG else "/health")
 
 
 @app.get(

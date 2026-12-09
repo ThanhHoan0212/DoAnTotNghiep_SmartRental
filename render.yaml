@@ -49,6 +49,45 @@ services:
         value: https://smartrental-api.onrender.com/api/v1/payments/vnpay/ipn
       - key: VNPT_SMARTCA_REVOCATION_ENABLED
         value: 'true'
+      - key: AI_CHAT_PROVIDER
+        value: python
+      - key: AI_SERVICE_ENABLED
+        value: 'true'
+      - key: AI_SERVICE_BASE_URL
+        fromService:
+          name: smartrental-ai-service
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: AI_SERVICE_API_KEY
+        fromService:
+          name: smartrental-ai-service
+          type: web
+          envVarKey: INTERNAL_API_KEY
+      - key: AI_SERVICE_TIMEOUT_SECONDS
+        value: '20'
+
+  - type: web
+    name: smartrental-ai-service
+    runtime: docker
+    rootDir: ai-service
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DEBUG
+        value: 'false'
+      - key: PORT
+        value: '8000'
+      - key: INTERNAL_API_KEY
+        generateValue: true
+      - key: OPENBLAS_NUM_THREADS
+        value: '1'
+      - key: OMP_NUM_THREADS
+        value: '1'
 
 databases:
   - name: smartrental-demo-db

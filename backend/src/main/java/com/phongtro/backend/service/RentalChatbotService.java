@@ -19,6 +19,8 @@ public class RentalChatbotService {
     private final RoomRepository rooms;
     private final UserRepository users;
     private final OpenAiChatClient openAi;
+    @org.springframework.beans.factory.annotation.Value("${app.ai-service.chat-provider:auto}")
+    private String chatProvider = "auto";
 
     @Transactional(readOnly = true)
     public ChatbotResponseDto respond(ChatbotRequestDto input, String email) {
@@ -30,7 +32,7 @@ public class RentalChatbotService {
                 .room(target == null ? null : feature(target))
                 .district(target == null ? supplied == null ? null : supplied.getDistrict() : target.getDistrict())
                 .currentPage(supplied == null ? null : supplied.getCurrentPage()).build();
-        boolean useOpenAi = openAi.isConfigured();
+        boolean useOpenAi = useOpenAi();
         var candidates = rooms.findAvailableRecommendationRooms().stream()
                 .filter(r -> r.getStatus() == RoomStatus.APPROVED && r.getPrice() != null && r.getPrice() > 0
                         && r.getArea() != null && r.getArea() > 0);
@@ -53,7 +55,11 @@ public class RentalChatbotService {
 
     public List<Map<String, Object>> history(String session, String email) {
         String id = scopedSession(session, email);
-        return openAi.isConfigured() ? openAi.history(id) : ai.getChatbotHistory(id).orElse(List.of());
+        return useOpenAi() ? openAi.history(id) : ai.getChatbotHistory(id).orElse(List.of());
+    }
+
+    private boolean useOpenAi() {
+        return !"python".equalsIgnoreCase(chatProvider) && openAi.isConfigured();
     }
 
     private static String normalize(String input) {

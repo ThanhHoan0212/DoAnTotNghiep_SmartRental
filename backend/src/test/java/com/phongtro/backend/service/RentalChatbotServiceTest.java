@@ -75,4 +75,16 @@ class RentalChatbotServiceTest {
         when(ai.sendChatMessage(any())).thenReturn(Optional.empty());
         assertThrows(AppException.class,()->service.respond(input(null),null));
     }
+    @Test void explicitPythonProviderTakesPrecedenceOverAnOpenAiKey() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "chatProvider", "python");
+        when(openAi.isConfigured()).thenReturn(true);
+        when(rooms.findAvailableRecommendationRooms()).thenReturn(List.of());
+        response();
+
+        assertEquals("reply", service.respond(input(null), null).getReply());
+        service.history("browser-session", null);
+        verify(ai).sendChatMessage(any());
+        verify(ai).getChatbotHistory(anyString());
+        verifyNoInteractions(openAi);
+    }
 }
