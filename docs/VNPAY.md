@@ -48,6 +48,17 @@ Nếu chạy bằng IDE, đặt các biến trên vào Run Configuration. Docker
 
 Đưa backend cổng 8080 ra một URL HTTPS công khai bằng hosting hoặc tunnel, rồi **đăng ký URL IPN với VNPAY**. Chỉ đặt `VNPAY_IPN_URL` trong `.env` không tự đăng ký endpoint; URL này không phải tham số gửi trong link thanh toán. Không dùng localhost làm IPN. Return URL localhost chỉ dùng khi trình duyệt khách hàng chạy trên chính máy phát triển.
 
+Với bản demo Vercel và Render hiện tại, đặt các biến trong **Environment** của `smartrental-api`:
+
+| Biến | Giá trị |
+| --- | --- |
+| `VNPAY_TMN_CODE` | Mã điểm kết nối Sandbox do VNPAY cấp |
+| `VNPAY_HASH_SECRET` | Khóa băm của cùng mã Sandbox |
+| `VNPAY_RETURN_URL` | `https://do-an-tot-nghiep-smart-rental.vercel.app/payment/vnpay-return` |
+| `VNPAY_IPN_URL` | `https://smartrental-api.onrender.com/api/v1/payments/vnpay/ipn` |
+
+Đăng ký URL IPN này trong cấu hình của đúng mã Sandbox tại VNPAY. Health check và việc endpoint IPN trả mã `97` với yêu cầu không có chữ ký chỉ xác nhận dịch vụ đang nhận yêu cầu. Kiểm thử một giao dịch Sandbox hợp lệ để xác nhận đối soát và việc hợp đồng chuyển sang chờ ký.
+
 ## Luồng và API
 
 1. Người thuê gửi yêu cầu, chủ nhà chấp nhận để mở cọc trong 24 giờ.

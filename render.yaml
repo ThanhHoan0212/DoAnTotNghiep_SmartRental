@@ -39,6 +39,14 @@ services:
         sync: false
       - key: BOOTSTRAP_ADMIN_PASSWORD
         sync: false
+      - key: VNPAY_TMN_CODE
+        sync: false
+      - key: VNPAY_HASH_SECRET
+        sync: false
+      - key: VNPAY_RETURN_URL
+        value: https://do-an-tot-nghiep-smart-rental.vercel.app/payment/vnpay-return
+      - key: VNPAY_IPN_URL
+        value: https://smartrental-api.onrender.com/api/v1/payments/vnpay/ipn
       - key: VNPT_SMARTCA_REVOCATION_ENABLED
         value: 'true'
 
