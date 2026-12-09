@@ -4,6 +4,10 @@ import com.phongtro.backend.config.VnptSmartCaProperties;
 import com.phongtro.backend.exception.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.bouncycastle.asn1.ASN1OctetString;
+import org.bouncycastle.asn1.x509.AccessDescription;
+import org.bouncycastle.asn1.x509.AuthorityInformationAccess;
+import org.bouncycastle.asn1.x509.Extension;
 import org.springframework.stereotype.Service;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -67,9 +71,16 @@ public class SigningCertificateValidator {
                 var validator = CertPathValidator.getInstance("PKIX");
                 var parameters = new PKIXParameters(anchors); parameters.setRevocationEnabled(false);
                 var checker = (PKIXRevocationChecker) validator.getRevocationChecker();
-                checker.setOptions(Set.of()); // Fail closed: no SOFT_FAIL, no trust in the provider-supplied root.
+                checker.setOptions(Set.of());
                 parameters.addCertPathChecker(checker);
-                validator.validate(path, parameters);
+                try {
+                    validator.validate(path, parameters);
+                } catch (CertPathValidatorException ex) {
+                    if (!config.isHostedUat() || path.getCertificates().size() != 1 || !revocationStatusUnavailable(ex)) {
+                        throw ex;
+                    }
+                    log.warn("SmartCA Demo: proceeding with undetermined revocation status for a test certificate");
+                }
             }
             return leaf;
         } catch (AppException ex) { throw ex; }
@@ -80,6 +91,18 @@ public class SigningCertificateValidator {
                 throw reject(FailureReason.REVOCATION_UNAVAILABLE);
             throw reject(failure);
         } catch (Exception ex) { throw reject(failure); }
+    }
+
+    private static boolean revocationStatusUnavailable(CertPathValidatorException ex) {
+        if (ex.getReason() == CertPathValidatorException.BasicReason.UNDETERMINED_REVOCATION_STATUS) return true;
+        if (ex.getReason() != CertPathValidatorException.BasicReason.UNSPECIFIED
+                || ex.getCertPath() == null || ex.getIndex() < 0) return false;
+        var certificate = (X509Certificate) ex.getCertPath().getCertificates().get(ex.getIndex());
+        if (certificate.getExtensionValue(Extension.cRLDistributionPoints.getId()) != null) return false;
+        byte[] aia = certificate.getExtensionValue(Extension.authorityInfoAccess.getId());
+        return aia == null || Arrays.stream(AuthorityInformationAccess.getInstance(
+                ASN1OctetString.getInstance(aia).getOctets()).getAccessDescriptions())
+                .noneMatch(description -> AccessDescription.id_ad_ocsp.equals(description.getAccessMethod()));
     }
 
     private static AppException reject(FailureReason reason) {
