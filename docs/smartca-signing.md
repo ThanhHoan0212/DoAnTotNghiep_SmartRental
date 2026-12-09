@@ -97,3 +97,10 @@ Nội dung gửi kỹ thuật VNPT khi cần xử lý gateway:
 > Hệ thống tích hợp SmartRental đang gọi gateway UAT `https://rmgateway.vnptit.vn/sca/sp769`. Java 21 trả `SSLHandshakeException`, nguyên nhân `CertificateExpiredException: NotAfter: Mon Dec 07 17:36:51 ICT 2026`. Nhờ anh/chị kiểm tra và cập nhật chuỗi chứng chỉ HTTPS của gateway UAT. Chúng tôi đã lấy được chứng thư Demo qua Test API trên cổng đối tác và giữ xác minh TLS ở backend.
 
 Bản chẩn đoán gateway, kết quả đối chứng HTTPS và nội dung gửi kỹ thuật đầy đủ: [smartca-uat-gateway-incident.md](smartca-uat-gateway-incident.md).
+
+## Cấu hình SmartCA trên Render
+
+1. Xác định môi trường chứng thư của cả hai bên ký. Dùng endpoint và cặp `VNPT_SMARTCA_SP_ID`/`VNPT_SMARTCA_SP_PASSWORD` do VNPT cấp cho cùng môi trường. Các URL hoặc thông tin OAuth bổ sung chỉ dùng theo tài liệu của gói tích hợp đã được cấp.
+2. Lấy tệp CA tin cậy và xác nhận fingerprint qua nguồn VNPT được phê duyệt cho môi trường triển khai. Tải CA lên Render dưới dạng **Secret File** tên `smartca-ca.pem`, đặt `VNPT_SMARTCA_TRUSTED_CERTIFICATES_PEM=/etc/secrets/smartca-ca.pem` và cấu hình `VNPT_SMARTCA_TRUSTED_CA_SHA256` theo fingerprint đã kiểm tra. CA thử nghiệm hiện lưu trong `backend/trust/uat` chỉ được cấu hình cho local UAT.
+3. Giữ `VNPT_SMARTCA_REVOCATION_ENABLED=true` và kiểm tra dịch vụ OCSP hoặc CRL đúng chuỗi phát hành. Đăng nhập với hồ sơ đã xác thực, gọi `GET /api/v1/smartca/capabilities`, rồi thử lấy danh sách chứng thư của chính người ký. Hai bên tự xác nhận từng lượt ký trên ứng dụng SmartCA đúng môi trường.
+4. Tải PDF gốc của hợp đồng sau khi hệ thống ghi nhận đủ hai chữ ký và kiểm tra cả hai chữ ký trong trình đọc PDF. Một yêu cầu HTTPS hợp lệ tới gateway chỉ xác nhận kết nối mạng.
