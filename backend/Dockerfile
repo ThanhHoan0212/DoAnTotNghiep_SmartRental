@@ -23,6 +23,7 @@ RUN addgroup -S spring && adduser -S spring -G spring
 USER spring:spring
 
 COPY --from=builder /app/target/*.jar app.jar
+COPY trust/uat/vnpt-root-ca.pem /app/trust/uat/vnpt-root-ca.pem
 
 EXPOSE 8080
 

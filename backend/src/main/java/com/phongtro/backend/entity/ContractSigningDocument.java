@@ -10,5 +10,6 @@ public class ContractSigningDocument {
     @Column(nullable=false,columnDefinition="bytea") private byte[] pdfData;
     private int revision;
     private boolean sandbox;
+    @Column(nullable=false) private boolean hostedUat;
     @Column(nullable=false) private Instant updatedAt;
 }

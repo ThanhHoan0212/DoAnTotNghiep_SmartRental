@@ -25,8 +25,11 @@ import java.util.*;
 public class ContractPdfSigner {
     public record Prepared(byte[] pdf, byte[] attributes, String hash) {}
     public byte[] render(String code, String content, boolean sandbox) {
+        return render(code, content, sandbox, false);
+    }
+    public byte[] render(String code, String content, boolean sandbox, boolean hostedUat) {
         try {
-            return new ContractPdfLayout().render(code, content, sandbox);
+            return new ContractPdfLayout().render(code, content, sandbox, hostedUat);
         } catch (IOException | IllegalArgumentException ex) {
             throw invalid("Không tạo được PDF hợp đồng. Vui lòng kiểm tra nội dung và font chữ của máy chủ.");
         }
