@@ -21,4 +21,6 @@ public class AmenityResponse {
 
     @Schema(description = "Tên icon đại diện", example = "wifi")
     private String icon;
+    private boolean active;
+    private String[] aliases;
 }

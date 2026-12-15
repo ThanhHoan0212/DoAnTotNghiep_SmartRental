@@ -3,6 +3,7 @@ package com.phongtro.backend.controller;
 import com.phongtro.backend.client.AiServiceClient;
 import com.phongtro.backend.common.ApiResponse;
 import com.phongtro.backend.dto.ai.*;
+import com.phongtro.backend.service.RoomModerationService;
 import com.phongtro.backend.service.RoomRecommendationService;
 import com.phongtro.backend.service.RentalPriceEstimateService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -23,6 +24,7 @@ import java.util.Map;
 public class AiController {
 
     private final AiServiceClient aiServiceClient;
+    private final RoomModerationService roomModerationService;
     private final RoomRecommendationService roomRecommendationService;
     private final com.phongtro.backend.service.RentalChatbotService rentalChatbotService;
     private final RentalPriceEstimateService rentalPriceEstimateService;
@@ -40,7 +42,7 @@ public class AiController {
             description = "Gửi thông tin tin đăng để AI phân tích phát hiện tin ảo, giá quá thấp bất thường hoặc lừa đảo cọc")
     public ResponseEntity<ApiResponse<FraudCheckResponse>> checkListingFraud(
             @Valid @RequestBody FraudCheckRequest request) {
-        return aiServiceClient.checkListingFraud(request)
+        return roomModerationService.checkFraud(request)
                 .map(res -> ResponseEntity.ok(ApiResponse.success("Kiểm tra gian lận thành công", res)))
                 .orElseThrow(() -> new com.phongtro.backend.exception.AppException(
                         com.phongtro.backend.exception.ErrorCode.AI_UNAVAILABLE));
@@ -87,7 +89,7 @@ public class AiController {
 
     @GetMapping("/price-prediction")
     @Operation(summary = "Dự đoán xu hướng giá thuê của quận",
-            description = "Dự báo một tháng sau kỳ dữ liệu gần nhất; trả nguồn dữ liệu và khoảng giá tham khảo")
+            description = "Dự báo giá thuê tháng kế tiếp theo giờ Việt Nam và so sánh với tháng hiện tại")
     public ResponseEntity<ApiResponse<PricePredictionResponseDto>> predictPrice(
             @RequestParam String district,
             @RequestParam(required = false, defaultValue = "phòng trọ") String roomType) {

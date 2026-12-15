@@ -16,6 +16,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 @Component
@@ -30,6 +31,7 @@ public class RoomMapper {
                 .id(amenity.getId())
                 .name(amenity.getName())
                 .icon(amenity.getIcon())
+                .active(amenity.isActive()).aliases(amenity.getAliases())
                 .build();
     }
 
@@ -141,6 +143,10 @@ public class RoomMapper {
         if (request.getArea() != null) {
             room.setArea(request.getArea());
         }
+        boolean addressChanged = changed(room.getAddress(), request.getAddress())
+                || changed(room.getDistrict(), request.getDistrict())
+                || changed(room.getCity(), request.getCity())
+                || (request.getWard() != null && !Objects.toString(room.getWard(), "").equals(request.getWard().trim()));
         if (request.getAddress() != null && !request.getAddress().isBlank()) {
             room.setAddress(request.getAddress().trim());
         }
@@ -153,12 +159,17 @@ public class RoomMapper {
         if (request.getCity() != null && !request.getCity().isBlank()) {
             room.setCity(request.getCity().trim());
         }
-        if (request.getLatitude() != null) {
+        if (addressChanged && request.getLatitude() == null) {
+            room.setLatitude(null);
+            room.setLongitude(null);
+        } else if (request.getLatitude() != null && request.getLongitude() != null) {
             room.setLatitude(request.getLatitude());
-        }
-        if (request.getLongitude() != null) {
             room.setLongitude(request.getLongitude());
         }
         // Status transitions belong to the moderation/contract services.
+    }
+
+    private static boolean changed(String current, String replacement) {
+        return replacement != null && !replacement.isBlank() && !replacement.trim().equals(current);
     }
 }

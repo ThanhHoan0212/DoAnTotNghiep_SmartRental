@@ -4,6 +4,9 @@ import com.phongtro.backend.dto.request.RoomSearchRequest;
 import com.phongtro.backend.entity.Amenity;
 import com.phongtro.backend.entity.Room;
 import com.phongtro.backend.entity.RoomStatus;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Subquery;
@@ -11,19 +14,55 @@ import org.springframework.data.jpa.domain.Specification;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.regex.Pattern;
 
 public class RoomSpecification {
+    private static final Pattern NUMBERED_DISTRICT = Pattern.compile("(?:q\\.?|quận|quan)\\s*0?([1-9]|1[0-2])");
 
     private RoomSpecification() {
         // Utility class
+    }
+
+    static List<String> districtNames(String district) {
+        String value = district.strip().toLowerCase(Locale.ROOT);
+        var numbered = NUMBERED_DISTRICT.matcher(value);
+        if (numbered.matches()) {
+            String n = numbered.group(1);
+            List<String> aliases = new ArrayList<>();
+            for (String prefix : List.of("quận ", "quan ", "q", "q.", "q ", "q. ")) {
+                aliases.add(prefix + n);
+                if (n.length() == 1) aliases.add(prefix + "0" + n);
+            }
+            return aliases;
+        }
+        String name = value.replaceFirst("^(quận|huyện|thành phố|tp\\.?)\\s+", "");
+        return List.of(name, "quận " + name, "huyện " + name, "thành phố " + name, "tp " + name, "tp. " + name);
+    }
+
+    public static Predicate inDistrict(Root<Room> root, CriteriaBuilder cb, String district) {
+        return cb.lower(cb.trim(root.<String>get("district"))).in(districtNames(district));
+    }
+
+    private static Predicate hasAnyAmenity(Root<Room> room, CriteriaQuery<?> query,
+                                           CriteriaBuilder cb, List<Long> ids) {
+        Subquery<Integer> matching = query.subquery(Integer.class);
+        Root<Room> candidate = matching.from(Room.class);
+        Join<Room, Amenity> amenities = candidate.join("amenities");
+        matching.select(cb.literal(1)).where(cb.equal(candidate.get("id"), room.get("id")),
+                amenities.get("id").in(ids));
+        return cb.exists(matching);
     }
 
     public static Specification<Room> buildSearchSpecification(RoomSearchRequest request) {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
 
-            // Tin đã duyệt vẫn công khai khi đang giữ chỗ hoặc đã cho thuê.
-            predicates.add(root.get("status").in(RoomStatus.APPROVED, RoomStatus.RESERVED, RoomStatus.RENTED));
+            predicates.add(cb.equal(root.get("status"), RoomStatus.APPROVED));
+            if (request.getRoomIds() != null) {
+                predicates.add(request.getRoomIds().isEmpty()
+                        ? cb.disjunction() : root.get("id").in(request.getRoomIds()));
+            }
 
             // 2. Lọc theo từ khóa (khớp trong tiêu đề, mô tả, địa chỉ, phường, quận)
             if (request.getKeyword() != null && !request.getKeyword().trim().isBlank()) {
@@ -38,9 +77,11 @@ public class RoomSpecification {
             }
 
             // 3. Lọc theo Quận / Huyện
-            if (request.getDistrict() != null && !request.getDistrict().trim().isBlank()) {
-                String dist = "%" + request.getDistrict().trim().toLowerCase() + "%";
-                predicates.add(cb.like(cb.lower(root.get("district")), dist));
+            if (request.getDistricts() != null && !request.getDistricts().isEmpty()) {
+                predicates.add(cb.or(request.getDistricts().stream().filter(d -> d != null && !d.isBlank())
+                        .map(d -> inDistrict(root, cb, d)).toArray(Predicate[]::new)));
+            } else if (request.getDistrict() != null && !request.getDistrict().trim().isBlank()) {
+                predicates.add(inDistrict(root, cb, request.getDistrict()));
             }
 
             // 4. Lọc theo Phường / Xã
@@ -74,18 +115,17 @@ public class RoomSpecification {
             // 8. Lọc theo danh sách tiện ích bắt buộc (AND logic: phòng phải có TẤT CẢ tiện ích đã chọn)
             if (request.getAmenityIds() != null && !request.getAmenityIds().isEmpty()) {
                 for (Long amenityId : request.getAmenityIds()) {
-                    Subquery<Long> subquery = query.subquery(Long.class);
-                    var subRoot = subquery.from(Room.class);
-                    Join<Room, Amenity> joinAmenity = subRoot.join("amenities");
-
-                    subquery.select(subRoot.get("id"))
-                            .where(
-                                    cb.equal(subRoot.get("id"), root.get("id")),
-                                    cb.equal(joinAmenity.get("id"), amenityId)
-                            );
-
-                    predicates.add(cb.exists(subquery));
+                    predicates.add(hasAnyAmenity(root, query, cb, List.of(amenityId)));
                 }
+            }
+            if (request.getAmenityIdGroups() != null) {
+                for (var group : request.getAmenityIdGroups()) {
+                    if (group != null && !group.isEmpty()) predicates.add(hasAnyAmenity(root, query, cb, group));
+                }
+            }
+            // NOT EXISTS cũng giữ được phòng chưa gắn tiện ích nào.
+            if (request.getExcludedAmenityIds() != null && !request.getExcludedAmenityIds().isEmpty()) {
+                predicates.add(cb.not(hasAnyAmenity(root, query, cb, request.getExcludedAmenityIds())));
             }
 
             // 9. Lọc theo bán kính tọa độ vị trí (Bounding Box quanh tâm latitude, longitude)

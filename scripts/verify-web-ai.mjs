@@ -23,11 +23,16 @@ console.log('PASS: AI health');
 
 const catalog = await request('/rooms?page=0&size=100');
 assert.ok(catalog.content.length > 0, 'The database must contain public rooms');
+assert.ok(catalog.content.every(room => room.status === 'APPROVED'), 'Only available rooms belong in the list');
 const rooms = new Map(catalog.content.map(room => [room.id, room]));
 const recommendations = await request('/ai/recommendations?limit=3');
 const ids = recommendations.recommended_room_ids;
 assert.ok(Array.isArray(ids));
 assert.equal(new Set(ids).size, ids.length);
+const suggested = await request('/rooms/search', { roomIds: ids, city: '', size: 8 });
+assert.deepEqual(new Set(suggested.content.map(room => room.id)), new Set(ids));
+assert.ok(suggested.content.every(room => room.status === 'APPROVED'));
+assert.equal((await request('/rooms/search', { roomIds: [] })).totalElements, 0);
 for (const id of ids) {
   const detail = await request(`/rooms/${encodeURIComponent(id)}`);
   assert.equal(detail.status, 'APPROVED');
@@ -39,13 +44,60 @@ assert.equal(parsed.parsedQuery.source, 'AI_SERVICE');
 assert.equal(parsed.parsedQuery.district, 'Quận 7');
 assert.equal(parsed.parsedQuery.maxPrice, 5000000);
 assert.ok(parsed.results.content.every(room => room.price <= 5000000));
+const decimal = await request('/rooms/search/nlp', { queryText: 'Phòng giá 2,5 triệu', page: 0, size: 24 });
+assert.equal(decimal.parsedQuery.source, 'AI_SERVICE');
+assert.equal(decimal.parsedQuery.maxPrice, 2_500_000);
+assert.ok(decimal.results.content.every(room => room.price <= 2_500_000));
 console.log('PASS: frontend NLP API -> backend -> authenticated AI -> DB filters');
 
+const withoutCooling = await request('/rooms/search/nlp', { queryText: 'phòng k có máy lạnh', page: 0, size: 100 });
+const withCooling = await request('/rooms/search/nlp', { queryText: 'phòng có điều hòa', page: 0, size: 100 });
+assert.deepEqual(withoutCooling.parsedQuery.amenityIds, []);
+assert.deepEqual(withoutCooling.parsedQuery.excludedAmenities, ['máy lạnh']);
+assert.ok(withCooling.parsedQuery.amenityIds.length > 0);
+assert.deepEqual(withoutCooling.parsedQuery.excludedAmenityIds, withCooling.parsedQuery.amenityIds);
+const cooledIds = new Set(withCooling.results.content.map(room => room.id));
+assert.ok(withoutCooling.results.content.every(room => room.status === 'APPROVED' && !cooledIds.has(room.id)));
+assert.equal(withCooling.results.totalElements + withoutCooling.results.totalElements, catalog.totalElements);
+for (const room of withoutCooling.results.content.slice(0, 5)) {
+  const detail = await request(`/rooms/${encodeURIComponent(room.id)}`);
+  assert.ok(!detail.amenities.some(a => withoutCooling.parsedQuery.excludedAmenityIds.includes(a.id)));
+}
+console.log('PASS: negated cooling filter excludes air-conditioned and unavailable rooms');
+
+const search = queryText => request('/rooms/search/nlp', { queryText, size: 100, sortBy: 'price', sortDirection: 'asc' });
+const lowerBound = await search('phòng 2,5 triệu trở lên');
+assert.equal(lowerBound.parsedQuery.minPrice, 2_500_000);
+assert.equal(lowerBound.parsedQuery.maxPrice ?? null, null);
+const prices = lowerBound.results.content.map(room => room.price);
+assert.ok(prices.every(price => price >= 2_500_000));
+assert.deepEqual(prices, [...prices].sort((a, b) => a - b));
+const optionalCooling = await search('phòng không cần máy lạnh');
+assert.equal(optionalCooling.results.totalElements, catalog.totalElements);
+const alternatives = await search('phòng Quận 1 hoặc Quận 3');
+assert.deepEqual(alternatives.parsedQuery.districts, ['Quận 1', 'Quận 3']);
+const districtCount = async district => (await request('/rooms/search', { district, size: 1 })).totalElements;
+assert.equal(alternatives.results.totalElements, await districtCount('Quận 1') + await districtCount('Quận 3'));
+assert.equal((await search('phòng trọ Gò Vấp')).results.totalElements, await districtCount('Gò Vấp'));
+const eitherAmenity = await search('phòng có máy lạnh hoặc wifi');
+const wifi = await search('phòng có wifi');
+const both = await search('phòng có máy lạnh và wifi');
+assert.equal(eitherAmenity.results.totalElements, withCooling.results.totalElements + wifi.results.totalElements - both.results.totalElements);
+assert.equal(new Set(eitherAmenity.results.content.map(room => room.id)).size, eitherAmenity.results.content.length);
+console.log('PASS: inclusive price floor, optional cooling, district and amenity alternatives, sorted results');
+
+const amenityChat = await request('/ai/chatbot/message', { sessionId: randomUUID(), message: 'phòng có máy lạnh' });
+assert.equal(amenityChat.intent, 'search_new_room');
+if (withCooling.results.totalElements) assert.ok(amenityChat.suggested_rooms.length > 0);
 const sessionId = `integration-${randomUUID()}`;
 const chat = message => request('/ai/chatbot/message', { sessionId, message });
+const shortSearch = await chat('phòng gò vấp');
+assert.equal(shortSearch.intent, 'search_new_room');
+assert.equal(shortSearch.entities.district, 'Gò Vấp');
 const answer = await chat('Hiện trong trang đang có phòng trọ nào rẻ ở Gò Vấp?');
 assert.equal(answer.intent, 'search_new_room');
 const suggestions = answer.suggested_rooms || [];
+assert.deepEqual(shortSearch.suggested_rooms.map(r => r.room_id), suggestions.map(r => r.room_id));
 assert.ok(Array.isArray(suggestions));
 if (catalog.content.some(room => room.status === 'APPROVED' && /Gò Vấp/i.test(room.district))) {
   assert.ok(suggestions.length > 0, 'Available Go Vap rooms must appear in chatbot results');

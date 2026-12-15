@@ -14,6 +14,7 @@ import com.phongtro.backend.repository.AmenityRepository;
 import com.phongtro.backend.repository.ContractRepository;
 import com.phongtro.backend.repository.RoomRepository;
 import com.phongtro.backend.repository.UserRepository;
+import com.phongtro.backend.repository.specification.RoomSpecification;
 import com.phongtro.backend.service.RoomService;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.Predicate;
@@ -41,6 +42,23 @@ public class RoomServiceImpl implements RoomService {
     private final ContractRepository contractRepository;
     private final com.phongtro.backend.service.RoomModerationService moderationService;
 
+    private static void validateCoordinates(Double latitude, Double longitude) {
+        if (latitude == null && longitude == null) return;
+        if (latitude == null || longitude == null || !Double.isFinite(latitude)
+                || !Double.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Tọa độ cần đủ vĩ độ và kinh độ hợp lệ.");
+        }
+    }
+
+    private void applyAmenities(Room room, List<Long> ids) {
+        List<Amenity> amenities = amenityRepository.findAllById(ids);
+        if (amenities.stream().anyMatch(a -> !a.isActive() &&
+                (room.getAmenities() == null || !room.getAmenities().contains(a)))) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Tiện ích đã ngừng sử dụng. Hãy tải lại danh mục.");
+        }
+        room.setAmenities(new HashSet<>(amenities));
+    }
+
 
     @Override
     @Transactional
@@ -57,12 +75,12 @@ public class RoomServiceImpl implements RoomService {
             throw new AppException(ErrorCode.EKYC_REQUIRED, "Bạn cần hoàn tất xác thực danh tính điện tử eKYC (độ tin cậy > 85%) trước khi đăng tin phòng trọ.");
         }
 
+        validateCoordinates(request.getLatitude(), request.getLongitude());
         Room room = roomMapper.toEntity(request, landlord);
 
         // Xử lý tiện ích (Many-to-Many)
         if (request.getAmenityIds() != null && !request.getAmenityIds().isEmpty()) {
-            List<Amenity> amenities = amenityRepository.findAllById(request.getAmenityIds());
-            room.setAmenities(new HashSet<>(amenities));
+            applyAmenities(room, request.getAmenityIds());
         }
 
         // Xử lý hình ảnh (One-to-Many)
@@ -114,6 +132,7 @@ public class RoomServiceImpl implements RoomService {
         if (request.getStatus() != null && request.getStatus() != RoomStatus.HIDDEN && request.getStatus() != RoomStatus.PENDING) {
             throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Không thể tự duyệt tin. Vui lòng sử dụng luồng kiểm duyệt của quản trị viên.");
         }
+        validateCoordinates(request.getLatitude(), request.getLongitude());
         boolean contentChange = request.getTitle() != null || request.getDescription() != null || request.getPrice() != null
                 || request.getArea() != null || request.getAddress() != null || request.getWard() != null
                 || request.getDistrict() != null || request.getCity() != null || request.getLatitude() != null
@@ -135,8 +154,7 @@ public class RoomServiceImpl implements RoomService {
 
         // Cập nhật tiện ích nếu có thay đổi
         if (request.getAmenityIds() != null) {
-            List<Amenity> amenities = amenityRepository.findAllById(request.getAmenityIds());
-            room.setAmenities(new HashSet<>(amenities));
+            applyAmenities(room, request.getAmenityIds());
         }
 
         // Cập nhật hình ảnh nếu có gửi lên
@@ -197,13 +215,18 @@ public class RoomServiceImpl implements RoomService {
         Room room = roomRepository.findByIdWithDetails(roomId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy phòng trọ"));
 
-        boolean isPublic = Set.of(RoomStatus.APPROVED, RoomStatus.RESERVED, RoomStatus.RENTED).contains(room.getStatus());
+        boolean isPublic = RoomStatus.PUBLIC_STATUSES.contains(room.getStatus());
         if (!isPublic) {
             User viewer = userRepository.findByEmail(Objects.toString(viewerEmail, "")).orElse(null);
             if (viewer == null || (viewer.getRole() != Role.ADMIN && !viewer.getId().equals(room.getLandlord().getId())))
                 throw new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Tin đăng chưa được công khai hoặc đã bị ẩn");
         }
-        return roomMapper.toRoomResponse(room);
+        RoomResponse detail = roomMapper.toRoomResponse(room);
+        if (viewerEmail != null && !viewerEmail.isBlank()) {
+            contractRepository.blockingRentalRequest(viewerEmail, roomId, java.time.Instant.now())
+                    .ifPresent(detail::setMyRentalRequest);
+        }
+        return detail;
     }
 
     @Override
@@ -221,11 +244,10 @@ public class RoomServiceImpl implements RoomService {
         Specification<Room> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
 
-            // Giữ tin đã duyệt hiển thị xuyên suốt vòng đời hợp đồng.
-            predicates.add(root.get("status").in(RoomStatus.APPROVED, RoomStatus.RESERVED, RoomStatus.RENTED));
+            predicates.add(cb.equal(root.get("status"), RoomStatus.APPROVED));
 
             if (district != null && !district.isBlank()) {
-                predicates.add(cb.like(cb.lower(root.get("district")), "%" + district.trim().toLowerCase() + "%"));
+                predicates.add(RoomSpecification.inDistrict(root, cb, district));
             }
 
             if (minPrice != null && minPrice > 0) {
@@ -286,7 +308,7 @@ public class RoomServiceImpl implements RoomService {
             }
 
             if (district != null && !district.isBlank()) {
-                predicates.add(cb.like(cb.lower(root.get("district")), "%" + district.trim().toLowerCase() + "%"));
+                predicates.add(RoomSpecification.inDistrict(root, cb, district));
             }
 
             return cb.and(predicates.toArray(new Predicate[0]));

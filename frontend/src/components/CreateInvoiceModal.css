@@ -115,6 +115,13 @@
   margin: 0 0 14px 0;
 }
 
+.cinv-period-error {
+  padding: 10px 20px;
+  color: var(--sr-error);
+  background: var(--sr-error-bg);
+  font-size: 14px;
+}
+
 .cinv-form-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));

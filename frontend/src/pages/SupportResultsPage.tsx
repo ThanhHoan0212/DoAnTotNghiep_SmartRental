@@ -30,11 +30,11 @@ export default function SupportResultsPage() {
 
   return <main className="admin-public">
     <div className="admin-page-title">
-      <div><h1>Kết quả khiếu nại & hỗ trợ hợp đồng</h1><p>Theo dõi tiến độ và xem phản hồi của quản trị viên cho những yêu cầu bạn đã gửi.</p></div>
+      <div><h1>Báo cáo tin và hỗ trợ hợp đồng</h1><p>Theo dõi tiến độ và xem phản hồi của quản trị viên cho những yêu cầu bạn đã gửi.</p></div>
       <Link to="/contracts" className="btn btn-outline">Hỗ trợ hợp đồng</Link>
     </div>
-    <p className="admin-note">Để gửi yêu cầu mới, vào Hợp đồng và chọn “Hỗ trợ hợp đồng” tại hợp đồng cần hỗ trợ.</p>
-    <p className="admin-note">Hiển thị tất cả yêu cầu do bạn gửi ở mọi hợp đồng, bao gồm yêu cầu cũ chưa gắn hợp đồng. Kết quả tự cập nhật mỗi 30 giây và khi bạn quay lại trang.</p>
+    <p className="admin-note">Chọn “Báo cáo tin đăng” tại trang chi tiết phòng hoặc “Hỗ trợ hợp đồng” trong hợp đồng liên quan.</p>
+    <p className="admin-note">Kết quả tự cập nhật mỗi 30 giây và khi bạn quay lại trang.</p>
     <div className="admin-filters">
       <label>Trạng thái xử lý<select value={status} onChange={e => { setStatus(e.target.value); setPage(0); }}>
         <option value="">Tất cả trạng thái</option>
@@ -44,10 +44,10 @@ export default function SupportResultsPage() {
     </div>
     <LoadState loading={loading} error={error} retry={() => setRevision(value => value + 1)} />
     {data && <>
-      {!data.content.length && <Empty>{status ? 'Chưa có yêu cầu phù hợp với trạng thái đã chọn.' : 'Bạn chưa gửi yêu cầu khiếu nại hoặc hỗ trợ hợp đồng.'}</Empty>}
+      {!data.content.length && <Empty>{status ? 'Chưa có yêu cầu phù hợp với trạng thái đã chọn.' : 'Bạn chưa gửi yêu cầu báo cáo hoặc hỗ trợ hợp đồng.'}</Empty>}
       {data.content.map(item => <details key={item.id} className="support-result">
         <summary>{item.subject} <Badge value={item.status} /><span className="admin-note"> · Xem chi tiết kết quả</span></summary>
-        <p className="admin-note">Hợp đồng: {item.contractCode || item.contractId || 'Yêu cầu cũ chưa gắn hợp đồng'} · Phòng: {item.roomTitle || '—'}</p>
+        <p className="admin-note">{item.contractId ? 'Hợp đồng ' + (item.contractCode || item.contractId) : item.roomId ? 'Báo cáo tin' : 'Yêu cầu hỗ trợ'} · {item.roomId ? <Link to={`/rooms/${item.roomId}`}>{item.roomTitle || 'Xem tin'}</Link> : item.roomTitle}</p>
         <p className="admin-note">{labels[item.category]} · Gửi lúc: {date(item.createdAt)} · Cập nhật: {date(item.updatedAt)}</p>
         <h3>Nội dung yêu cầu</h3>
         <p className="admin-prose">{item.description}</p>

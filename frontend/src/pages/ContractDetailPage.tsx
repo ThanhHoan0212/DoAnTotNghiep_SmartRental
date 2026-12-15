@@ -44,6 +44,7 @@ import type { InvoiceSummary, InvoiceDetail } from '../types/invoice';
 import type { DisputeSummary } from '../types/dispute';
 
 import ContractPdfModal from '../components/ContractPdfModal';
+import ContractSignatures from '../components/ContractSignatures';
 import ContractDocumentModal from '../components/ContractDocumentModal';
 import SmartCaSignModal from '../components/SmartCaSignModal';
 import ContractClosurePanel from '../components/ContractClosurePanel';
@@ -402,7 +403,7 @@ export default function ContractDetailPage() {
                 </span>
                 <span>•</span>
                 <span>
-                  <strong>Khởi tạo:</strong> {formatDateTime(contract.createdAt)}
+                  <strong>{contract.formalizedAt ? 'Tạo hợp đồng' : 'Khởi tạo'}</strong> {formatDateTime(contract.formalizedAt ?? contract.createdAt)}
                 </span>
                 {contract.activatedAt && (
                   <>
@@ -769,7 +770,8 @@ export default function ContractDetailPage() {
                 {contract.terms ||
                   'Hai bên cam kết thực hiện đầy đủ nghĩa vụ thuê nhà theo Bộ luật Dân sự 2015 và Luật Nhà ở. Người thuê có trách nhiệm thanh toán tiền thuê đúng hạn, giữ gìn tài sản gắn liền với phòng. Chủ nhà đảm bảo quyền sử dụng ổn định cho người thuê.'}
               </div>
-              <div style={{ marginTop: '16px', display: 'flex', gap: '10px' }}>
+              {(contract.tenantSignedAt || contract.landlordSignedAt) && <ContractSignatures contract={contract} />}
+              <div style={{ marginTop: '16px', display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   className="btn btn-outline"
@@ -956,15 +958,7 @@ export default function ContractDetailPage() {
                                   : 'status-pending'
                               }`}
                             >
-                              {inv.status === 'PAID'
-                                ? 'Đã thanh toán'
-                                : inv.status === 'OVERDUE'
-                                ? 'Quá hạn'
-                                : inv.status === 'ISSUED'
-                                ? 'Chờ thanh toán'
-                                : inv.status === 'DRAFT'
-                                ? 'Bản nháp'
-                                : 'Đã hủy'}
+                              {inv.statusDisplayName}
                             </span>
                           </td>
                           <td>
@@ -1168,11 +1162,11 @@ export default function ContractDetailPage() {
                 </div>
                 <div className="timeline-content">
                   <div className="timeline-title-row">
-                    <span className="timeline-title">1. Khởi tạo hợp đồng thuê phòng</span>
+                    <span className="timeline-title">1. {contract.requestCode ? 'Gửi yêu cầu thuê phòng' : 'Khởi tạo hợp đồng thuê phòng'}</span>
                     <span className="timeline-time">{formatDateTime(contract.createdAt)}</span>
                   </div>
                   <p className="timeline-desc">
-                    Hợp đồng được lập dựa trên thỏa thuận đặt phòng giữa người thuê{' '}
+                    Thỏa thuận đặt phòng giữa người thuê{' '}
                     <strong>{contract.tenantName || 'Người thuê'}</strong> và chủ phòng{' '}
                     <strong>{contract.landlordName || 'Chủ nhà'}</strong>.
                   </p>
@@ -1195,6 +1189,7 @@ export default function ContractDetailPage() {
                     {contract.depositPaidAt ? (
                       <>
                         Đã xác nhận thanh toán số tiền {formatMoney(contract.depositAmount)} qua cổng VNPAY. Mã tham chiếu: <code>{contract.paymentReference}</code>.
+                        {contract.formalizedAt && <> Hợp đồng được tạo lúc {formatDateTime(contract.formalizedAt)}.</>}
                       </>
                     ) : (
                       'Người thuê thực hiện thanh toán tiền cọc để kích hoạt quyền ký số hợp đồng.'
@@ -1631,7 +1626,8 @@ export default function ContractDetailPage() {
           currentUserRole={user?.role}
           currentUserId={user?.id}
           onClose={() => setSelectedInvoice(null)}
-          onRefresh={() => {
+          onRefresh={(updated) => {
+            setSelectedInvoice(current => current?.id === updated.id ? updated : current);
             void loadData(true);
           }}
         />

@@ -4,10 +4,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 import joblib
 import numpy as np
+from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
 from app.core.config import settings
-from app.schemas.fraud import FraudCheckRequest, FraudCheckResponse, ListingSyncItem, RiskLevel
+from app.schemas.fraud import FraudCheckRequest, FraudCheckResponse, ListingReference, ListingSyncItem, RiskLevel
 
 import unicodedata
 
@@ -154,27 +155,38 @@ class FraudDetectionService:
         details["assessment_status"] = "CHECKED"
         return details["price_anomaly_score"], reasons, details
 
-    def _check_duplicate_content(self, title: str, description: str) -> Tuple[float, List[str], Dict[str, Any]]:
+    def _check_duplicate_content(self, title: str, description: str, *, room_id=None,
+                                 references: Optional[List[ListingReference]] = None) -> Tuple[float, List[str], Dict[str, Any]]:
         """Phát hiện trùng lặp nội dung mô tả so với cơ sở dữ liệu tin đăng đã có qua TF-IDF Cosine Similarity"""
         reasons = []
+        # An explicitly empty database must never fall back to the training examples.
+        observed = references is not None
+        corpus = [item.model_dump() for item in references] if observed else self.corpus_listings
+        indices = [i for i, row in enumerate(corpus) if room_id is None or str(row["room_id"]) != str(room_id)]
         details: Dict[str, Any] = {"checked": False, "max_similarity": None, "matched_listing_id": None,
-                                   "corpus_count": len(self.corpus_listings), "reference_source": self.corpus_source}
-
-        if not self.tfidf_vectorizer or self.corpus_tfidf_matrix is None or not self.corpus_listings:
+                                   "corpus_count": len(indices),
+                                   "reference_source": "observed" if observed else self.corpus_source}
+        if not indices or (not observed and (self.tfidf_vectorizer is None or self.corpus_tfidf_matrix is None)):
             return 0.0, reasons, details
 
         try:
             query_text = f"{title} {description}"
-            query_vec = self.tfidf_vectorizer.transform([query_text])
-
-            sims = cosine_similarity(query_vec, self.corpus_tfidf_matrix)[0]
-            max_idx = int(np.argmax(sims))
-            max_sim = float(sims[max_idx])
+            if observed:
+                # A per-request vocabulary also recognizes new street names and short Vietnamese text.
+                texts = [f"{corpus[i]['title']} {corpus[i]['description']}" for i in indices]
+                matrix = TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5)).fit_transform([query_text, *texts])
+                sims = cosine_similarity(matrix[:1], matrix[1:])[0]
+            else:
+                query_vec = self.tfidf_vectorizer.transform([query_text])
+                sims = cosine_similarity(query_vec, self.corpus_tfidf_matrix)[0][indices]
+            best = int(np.argmax(sims))
+            match = corpus[indices[best]]
+            max_sim = min(1.0, float(sims[best]))
 
             details["checked"] = True
             details["max_similarity"] = round(max_sim, 4)
-            details["matched_listing_id"] = self.corpus_listings[max_idx].get("room_id")
-            details["matched_title"] = self.corpus_listings[max_idx].get("title")
+            details["matched_listing_id"] = match.get("room_id")
+            details["matched_title"] = match.get("title")
 
             duplicate_score = 0.0
             if max_sim >= 0.88:
@@ -269,7 +281,7 @@ class FraudDetectionService:
 
         # 2. Kiểm tra trùng lặp nội dung
         dup_score, dup_reasons, dup_details = self._check_duplicate_content(
-            title=req.title, description=req.description
+            title=req.title, description=req.description, room_id=req.room_id, references=req.reference_listings
         )
         all_reasons.extend(dup_reasons)
 
@@ -326,22 +338,14 @@ class FraudDetectionService:
             self.corpus_source = "observed"
         elif self.corpus_source == "synthetic":
             self.corpus_source = "mixed"
-        self.corpus_listings.append({
-            "room_id": item.room_id,
-            "title": item.title,
-            "description": item.description,
-            "price": item.price,
-            "district": item.district,
-            "area": item.area
-        })
+        self.corpus_listings = [row for row in self.corpus_listings if str(row["room_id"]) != str(item.room_id)]
+        self.corpus_listings.append(item.model_dump())
 
         # Cập nhật lại TF-IDF matrix trên toàn bộ corpus
         texts = [f"{x['title']} {x['description']}" for x in self.corpus_listings]
-        if self.tfidf_vectorizer is not None:
-            try:
-                self.corpus_tfidf_matrix = self.tfidf_vectorizer.fit_transform(texts)
-            except Exception:
-                self.corpus_tfidf_matrix = self.tfidf_vectorizer.transform(texts)
+        if self.tfidf_vectorizer is None:
+            self.tfidf_vectorizer = TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5))
+        self.corpus_tfidf_matrix = self.tfidf_vectorizer.fit_transform(texts)
 
         return len(self.corpus_listings)
 

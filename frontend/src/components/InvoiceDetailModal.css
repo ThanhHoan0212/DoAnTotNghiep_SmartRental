@@ -143,6 +143,8 @@
 .invoice-badge-DRAFT { background: #f1f5f9; color: #475569; }
 .invoice-badge-ISSUED { background: #fef3c7; color: #b45309; }
 .invoice-badge-PAID { background: #dcfce7; color: #15803d; }
+.invoice-badge-REVIEW, .invoice-review { background: #fff7ed; color: #9a3412; }
+.invoice-review { padding: 12px 16px; border-radius: 10px; line-height: 1.6; margin-bottom: 16px; }
 .invoice-badge-OVERDUE { background: #fee2e2; color: #b91c1c; }
 .invoice-badge-CANCELLED { background: #f1f5f9; color: #94a3b8; text-decoration: line-through; }
 

@@ -14,7 +14,9 @@ function DistributionChart({ title, items, prices = false }: { title: string; it
 function exportCsv(report: Analytics) {
   const rows = [['Từ ngày', report.from, 'Đến ngày', report.to],
     ['Tháng','Tài khoản mới','Tin đăng mới','Hợp đồng tạo mới','Tiền cọc VNPay thành công (VNĐ)'],
-    ...report.monthly.map(m => [m.month, m.users, m.rooms, m.contracts, m.depositCollected])];
+    ...report.monthly.map(m => [m.month, m.users, m.rooms, m.contracts, m.depositCollected]),
+    [], ['Tháng', 'Quận', 'Lượt xem', 'Lần lưu', 'Lượt tìm đã ghi nhận'],
+    ...(report.demand || []).map(d => [d.month, /^[=+@-]/.test(d.district.trim()) ? "'" + d.district : d.district, d.views, d.saves, d.searches])];
   const csv = rows.map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\r\n');
   const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8;' }));
   const link = document.createElement('a'); link.href = url; link.download = `bao-cao-${report.from}-${report.to}.csv`; link.click();
@@ -44,6 +46,17 @@ export default function AdminAnalytics({ overview = false }: { overview?: boolea
         <div className="admin-month-chart" role="img" aria-label="Biểu đồ tăng trưởng theo tháng, số liệu chi tiết ở bảng bên dưới">{data.monthly.map(m => <div className="admin-month" key={m.month}><div className="admin-month-bars">{(['users','rooms','contracts'] as const).map(key => <span key={key} className={`month-${key}`} title={`${m.month}: ${m[key]}`} style={{ height: `${m[key] / max * 140}px`, minHeight: m[key] ? 3 : 0 }} />)}</div><small>{m.month}</small></div>)}</div>
         <div className="admin-table-wrap"><table><thead><tr><th>Tháng</th><th>Tài khoản mới</th><th>Tin đăng mới</th><th>Hợp đồng tạo mới</th><th>Tiền cọc VNPay thành công</th></tr></thead><tbody>{data.monthly.map(m => <tr key={m.month}><td>{m.month}</td><td>{m.users}</td><td>{m.rooms}</td><td>{m.contracts}</td><td>{money(m.depositCollected)}</td></tr>)}</tbody><tfoot><tr><th>Tổng</th><th>{data.monthly.reduce((s, m) => s + m.users, 0)}</th><th>{data.monthly.reduce((s, m) => s + m.rooms, 0)}</th><th>{data.monthly.reduce((s, m) => s + m.contracts, 0)}</th><th>{money(data.monthly.reduce((s, m) => s + m.depositCollected, 0))}</th></tr></tfoot></table></div>
         <p className="admin-note">Tiền cọc tính theo giao dịch VNPay thành công tại thời điểm hoàn tất; đây là tiền cọc thu hộ, không phải doanh thu của nền tảng. Giá thuê trung bình tính trên phòng đã duyệt, đang giữ chỗ và đã cho thuê.</p>
+      </section>
+      <section className="admin-panel">
+        <h2>Nhu cầu theo tháng và quận</h2>
+        <p className="admin-note">Hiện có {data.snapshot.savedNow} lượt yêu thích còn lưu trên toàn hệ thống. Bảng đếm từng lần lưu và từng lần ghi lịch sử tìm kiếm, kể cả tìm lặp. Lượt xem cùng phòng trong 30 phút chỉ tính một lần. Số liệu bắt đầu từ khi bật thống kê.</p>
+        <div className="admin-table-wrap"><table>
+          <thead><tr><th>Tháng</th><th>Quận</th><th>Lượt xem</th><th>Lần lưu</th><th>Lần tìm</th></tr></thead>
+          <tbody>{data.demand?.map(row => <tr key={row.month + row.district}>
+            <td>{row.month}</td><td>{row.district}</td><td>{row.views}</td><td>{row.saves}</td><td>{row.searches}</td>
+          </tr>)}</tbody>
+        </table></div>
+        {!data.demand?.length && <p>Chưa ghi nhận hoạt động trong kỳ này.</p>}
       </section>
       <div className="admin-chart-grid"><DistributionChart title="Trạng thái tin đăng · hiện tại" items={data.roomStatuses} /><DistributionChart title="Cơ cấu tài khoản · hiện tại" items={data.userRoles} /><DistributionChart title="Nguồn cung theo quận · hiện tại" items={data.districts} prices /><DistributionChart title="Trạng thái hợp đồng tạo trong kỳ" items={data.contractStatuses} /></div>
     </>}

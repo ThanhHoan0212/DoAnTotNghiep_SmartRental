@@ -10,6 +10,7 @@ class ChatbotRoom(BaseModel):
     area: float = Field(gt=0)
     address: Optional[str] = None
     amenities: List[str] = Field(default_factory=list)
+    amenity_aliases: List[str] = Field(default_factory=list)
 
 
 class ChatbotContext(BaseModel):

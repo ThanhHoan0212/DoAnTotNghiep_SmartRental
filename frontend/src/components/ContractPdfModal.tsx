@@ -8,14 +8,12 @@ import {
   Printer,
   X,
   FileText,
-  ShieldCheck,
-  CheckCircle2,
-  AlertCircle,
   Eye,
   Loader2
 } from 'lucide-react';
 import type { Contract } from '../types/contract';
 import './ContractPdfModal.css';
+import ContractSignatures from './ContractSignatures';
 import ContractSignedDocument from './ContractSignedDocument';
 
 interface ContractPdfModalProps {
@@ -162,7 +160,7 @@ export default function ContractPdfModal({ contract: c, onClose }: ContractPdfMo
               }}
             >
               {isBothSigned
-                ? c.tenantSignatureSandbox || c.landlordSignatureSandbox ? 'Đã hoàn tất ký · có ký thử nghiệm' : 'Đã ghi nhận chữ ký hai bên'
+                ? pdfInfo?.mode === 'SMARTCA_UAT' || pdfInfo?.mode === 'SANDBOX' || c.tenantSignatureSandbox || c.landlordSignatureSandbox ? 'Đã hoàn tất ký · có ký thử nghiệm' : 'Đã ghi nhận chữ ký hai bên'
                 : c.depositPaidAt
                 ? 'Đã đặt cọc - Chờ ký số'
                 : 'Chờ thanh toán cọc'}
@@ -170,19 +168,20 @@ export default function ContractPdfModal({ contract: c, onClose }: ContractPdfMo
           </div>
 
           <div className="contract-pdf-actions">
-            <button
+            {c.documentContent && <button
               className="contract-pdf-btn"
               onClick={() => setShowRawText(!showRawText)}
               title="Xem văn bản niêm phong thô"
             >
               <Eye size={15} />
-              {showRawText ? 'Xem định dạng A4' : 'Xem mã niêm phong'}
-            </button>
+              {showRawText ? 'Xem định dạng A4' : 'Xem văn bản gốc'}
+            </button>}
 
             <button
               className="contract-pdf-btn"
               onClick={handlePrint}
-              title="In hoặc lưu PDF qua trình duyệt"
+              disabled={showRawText}
+              title={showRawText ? 'Chọn định dạng A4 để in kèm chữ ký' : 'In hoặc lưu PDF qua trình duyệt'}
             >
               <Printer size={15} />
               In / Lưu PDF
@@ -206,8 +205,11 @@ export default function ContractPdfModal({ contract: c, onClose }: ContractPdfMo
 
         {pdfError && <p role="alert" style={{padding:'12px 20px',color:'#b42318'}}>{pdfError}</p>}
         {pdfInfo && <p role="status" style={{padding:'12px 20px',margin:0}}>
-          {pdfInfo.mode === 'SANDBOX' ? 'Bản mô phỏng, không chứa chữ ký số thật.' : pdfInfo.mode === 'LEGACY' ? 'Hợp đồng cũ chỉ có lịch sử ký; chưa có PDF chứa chữ ký số để kiểm tra.' : pdfInfo.integrityVerified ? `PDF có ${pdfInfo.signatureCount} chữ ký số vượt qua kiểm tra tính toàn vẹn.` : 'PDF hiện chưa có chữ ký số.'}
-          {' '}Nút Tải file PDF giữ nguyên bản PDF trên máy chủ. Bản in từ trình duyệt dùng để đọc và không giữ chữ ký số.
+          {pdfInfo.mode === 'SANDBOX' ? 'Bản mô phỏng, không chứa chữ ký số thật.'
+            : pdfInfo.mode === 'LEGACY' ? 'Hợp đồng cũ chỉ có lịch sử ký. Chưa có PDF chứa chữ ký số để kiểm tra.'
+            : pdfInfo.integrityVerified ? `PDF có ${pdfInfo.signatureCount} chữ ký số vượt qua kiểm tra tính toàn vẹn.`
+            : pdfInfo.signatureCount ? 'Chưa xác minh được đầy đủ chữ ký trong PDF.' : 'PDF hiện chưa có chữ ký số.'}
+          {' '}Bản in từ trình duyệt chỉ dùng để đọc. Chọn “Tải file PDF” để lấy tài liệu từ máy chủ.
         </p>}
         {/* Khung cuộn tài liệu */}
         <div className="contract-pdf-scroll-container">
@@ -228,7 +230,7 @@ export default function ContractPdfModal({ contract: c, onClose }: ContractPdfMo
             >
               {c.documentContent || 'Chưa có nội dung văn bản ký số.'}
             </div>
-          ) : c.documentContent ? <ContractSignedDocument contract={c} /> : (
+          ) : c.documentContent ? <ContractSignedDocument contract={c} mode={pdfInfo?.mode} /> : (
             <div id="contract-pdf-render-area" className="contract-pages-stack">
               {/* TRANG 1: TIÊU NGỮ, PHÁP LÝ, THÔNG TIN HAI BÊN, ĐIỀU 1 */}
               <div className="contract-a4-page">
@@ -245,7 +247,7 @@ export default function ContractPdfModal({ contract: c, onClose }: ContractPdfMo
                     <div className="national-motto-independence">Độc lập – Tự do – Hạnh phúc</div>
                     <div className="national-motto-divider" />
                     <h1 className="contract-document-title">HỢP ĐỒNG THUÊ NHÀ Ở (PHÒNG TRỌ)</h1>
-                    <div className="contract-document-code">Mã hợp đồng điện tử: <strong>{code}</strong> · {formatDate(c.createdAt || c.formalizedAt)}</div>
+                    <div className="contract-document-code">Mã hợp đồng điện tử: <strong>{code}</strong> · {formatDate(c.formalizedAt ?? c.createdAt)}</div>
 
                     <div style={{ fontSize: '11.5px', fontStyle: 'italic', textAlign: 'left', lineHeight: 1.45, color: '#475569', margin: '8px 0', background: '#f8fafc', padding: '8px 12px', borderRadius: '6px', borderLeft: '3px solid #167c5a' }}>
                       <div>- Căn cứ Bộ luật Dân sự ngày 24 tháng 11 năm 2015;</div>
@@ -256,7 +258,7 @@ export default function ContractPdfModal({ contract: c, onClose }: ContractPdfMo
                     </div>
 
                     <p className="contract-preamble" style={{ margin: '6px 0 10px' }}>
-                      Hôm nay, {formatDate(c.createdAt || c.formalizedAt)}, tại Nền tảng quản lý và giao dịch thuê trọ thông minh SmartRental, chúng tôi gồm có các bên ký kết:
+                      Hôm nay, {formatDate(c.formalizedAt ?? c.createdAt)}, tại Nền tảng quản lý và giao dịch thuê trọ thông minh SmartRental, chúng tôi gồm có các bên ký kết:
                     </p>
                   </div>
 
@@ -470,80 +472,13 @@ export default function ContractPdfModal({ contract: c, onClose }: ContractPdfMo
                     3. Hợp đồng có hiệu lực pháp lý kể từ thời điểm cả Bên cho thuê và Bên thuê hoàn tất ký số điện tử trên hệ thống SmartRental.
                   </div>
 
-                  {/* Khung con dấu chữ ký số điện tử */}
-                  <div className="contract-signatures-container">
-                    {/* Chữ ký Bên A (Chủ nhà) */}
-                    <div className="contract-signature-column">
-                      <div className="signature-role-title">ĐẠI DIỆN BÊN CHO THUÊ (BÊN A)</div>
-                      <div className="signature-role-subtitle">(Ký số qua VNPT SmartCA)</div>
-
-                      {c.landlordSignedAt ? (
-                        <div className="vnpt-smartca-stamp">
-                          <div className="vnpt-stamp-header">
-                            <CheckCircle2 size={15} />
-                            <span>ĐÃ KÝ SỐ ĐIỆN TỬ</span>
-                          </div>
-                          <div className="vnpt-stamp-signer">Ký bởi: {c.landlordName || c.landlord?.fullName}</div>
-                          <div className="vnpt-stamp-detail">Dịch vụ: VNPT SmartCA Remote Signing</div>
-                          {c.landlordCertSerial && (
-                            <div className="vnpt-stamp-detail">Serial CTS: {c.landlordCertSerial}</div>
-                          )}
-                          {c.landlordSignTxnId && (
-                            <div className="vnpt-stamp-detail">Mã GD ký: {c.landlordSignTxnId}</div>
-                          )}
-                          <div className="vnpt-stamp-detail">Thời gian: {formatDateTime(c.landlordSignedAt)}</div>
-                          <div className="vnpt-stamp-footer">
-                            <ShieldCheck size={13} />
-                            <span>CHỨNG THỰC BỞI VNPT-CA</span>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="unsigned-stamp-placeholder">
-                          <AlertCircle size={20} style={{ margin: '0 auto 6px', display: 'block' }} />
-                          Chưa hoàn tất ký số điện tử
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Chữ ký Bên B (Người thuê) */}
-                    <div className="contract-signature-column">
-                      <div className="signature-role-title">ĐẠI DIỆN BÊN THUÊ (BÊN B)</div>
-                      <div className="signature-role-subtitle">(Ký số qua VNPT SmartCA)</div>
-
-                      {c.tenantSignedAt ? (
-                        <div className="vnpt-smartca-stamp">
-                          <div className="vnpt-stamp-header">
-                            <CheckCircle2 size={15} />
-                            <span>ĐÃ KÝ SỐ ĐIỆN TỬ</span>
-                          </div>
-                          <div className="vnpt-stamp-signer">Ký bởi: {c.tenantName || c.tenant?.fullName}</div>
-                          <div className="vnpt-stamp-detail">Dịch vụ: VNPT SmartCA Remote Signing</div>
-                          {c.tenantCertSerial && (
-                            <div className="vnpt-stamp-detail">Serial CTS: {c.tenantCertSerial}</div>
-                          )}
-                          {c.tenantSignTxnId && (
-                            <div className="vnpt-stamp-detail">Mã GD ký: {c.tenantSignTxnId}</div>
-                          )}
-                          <div className="vnpt-stamp-detail">Thời gian: {formatDateTime(c.tenantSignedAt)}</div>
-                          <div className="vnpt-stamp-footer">
-                            <ShieldCheck size={13} />
-                            <span>CHỨNG THỰC BỞI VNPT-CA</span>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="unsigned-stamp-placeholder">
-                          <AlertCircle size={20} style={{ margin: '0 auto 6px', display: 'block' }} />
-                          Chưa hoàn tất ký số điện tử
-                        </div>
-                      )}
-                    </div>
-                  </div>
+                  <ContractSignatures contract={c} mode={pdfInfo?.mode} />
                 </div>
 
                 <div className="contract-page-footer">
                   <span>Mã HĐ: <strong>{code}</strong></span>
-                  <span>SmartRental · Hợp đồng điện tử xác thực số VNPT SmartCA</span>
-                  <span><strong>Trang 3 / 3 (Hoàn tất)</strong></span>
+                  <span>SmartRental · Hợp đồng thuê phòng</span>
+                  <span><strong>Trang 3 / 3</strong></span>
                 </div>
               </div>
             </div>

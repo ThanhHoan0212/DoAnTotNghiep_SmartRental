@@ -1,4 +1,6 @@
 import logging
+from collections import Counter
+from math import hypot, sqrt
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 import joblib
@@ -6,7 +8,6 @@ import numpy as np
 from sklearn.metrics.pairwise import cosine_similarity
 
 from app.core.config import settings
-from app.models.recommender import RoomFeatureEncoder
 from app.schemas.recommendation import (
     PersonalizedRecommendRequest,
     RecommendationItem,
@@ -16,6 +17,37 @@ from app.schemas.recommendation import (
 )
 
 logger = logging.getLogger("ai_service.recommendation")
+
+
+def _profile_scores(rooms, references, reference_price, reference_area):
+    """Score against the renter's history, independent of unrelated listings in the pool."""
+    district_weights = Counter()
+    amenities = Counter()
+    for ref, weight in references:
+        district_weights[ref["district"].strip().casefold()] += weight
+        for name in set(ref["amenities"]):
+            amenities[name] += weight
+
+    total = sum(district_weights.values())
+    profile_norm = sqrt(sum(w * w for w in amenities.values()))
+    scores = []
+    for room in rooms:
+        district = district_weights[room["district"].strip().casefold()] / total
+        # Relative distances keep a large or expensive outlier from rescaling the whole list.
+        # Rent has a little more influence than size. Neither is a hard cutoff here.
+        distance = hypot(3 * (room["price"] / reference_price - 1),
+                         2 * (room["area"] / reference_area - 1))
+        proximity = 1 / (1 + distance)
+        # Cosine of binary listing amenities and the weighted preference vector.
+        features = set(room["amenities"])
+        if profile_norm and features:
+            overlap = sum(amenities[name] for name in features)
+            amenity_score = overlap / (profile_norm * sqrt(len(features)))
+        else:
+            amenity_score = 0.0
+        score = 0.45 * district + 0.45 * proximity + 0.10 * amenity_score
+        scores.append(score if profile_norm else score / 0.90)
+    return np.asarray(scores)
 
 
 class RecommendationService:
@@ -287,27 +319,32 @@ class RecommendationService:
             return RecommendationResponse(user_id=req.user_id, recommended_room_ids=[], strategy=strategy,
                                           items=[], recommendations=[])
 
+        def search_score(room):
+            labels = room["search_matches"]
+            return (len(labels) + ("khu vực" in labels)) / 5
+
+        has_search = any(room["search_matches"] for room in eligible)
         if not references:
+            if has_search:
+                strategy = "recent_search"
+                eligible.sort(key=search_score, reverse=True)
             items = [RecommendationItem(
                 room_id=room["room_id"], title=room["title"], district=room["district"],
-                price=room["price"], area=room["area"], score=0.0,
-                reason="Phòng còn trống trong danh sách hiện tại. Chưa có đủ lịch sử để cá nhân hóa gợi ý.",
-                match_factors={"personalized": False},
+                price=room["price"], area=room["area"], score=search_score(room),
+                reason=("Khớp " + ", ".join(room["search_matches"]) + " bạn vừa tìm."
+                        if room["search_matches"] else
+                        "Phòng còn trống trong danh sách hiện tại. Chưa có đủ lịch sử để cá nhân hóa gợi ý."),
+                match_factors={"personalized": bool(room["search_matches"])},
             ) for room in eligible[:req.limit]]
         else:
-            all_rooms = list(room_lookup.values())
-            encoder = RoomFeatureEncoder(
-                districts=list({room["district"] for room in all_rooms}),
-                amenities=list({amenity for room in all_rooms for amenity in room["amenities"]}),
-            ).fit(all_rooms)
             total_weight = sum(weight for _, weight in references)
-            user_vector = sum(encoder.transform_single(room) * weight for room, weight in references) / total_weight
-            matrix = encoder.transform_all(eligible)
-            similarities = cosine_similarity([user_vector], matrix)[0]
-            order = np.argsort(-similarities, kind="stable")[:req.limit]
-
             reference_price = sum(room["price"] * weight for room, weight in references) / total_weight
             reference_area = sum(room["area"] * weight for room, weight in references) / total_weight
+            similarities = _profile_scores(eligible, references, reference_price, reference_area)
+            if has_search:
+                similarities = 0.7 * similarities + 0.3 * np.array([search_score(room) for room in eligible])
+            order = np.argsort(-similarities, kind="stable")[:req.limit]
+
             reference_districts = {room["district"].strip().casefold() for room, _ in references}
             reference_amenities = {amenity for room, _ in references for amenity in room["amenities"]}
             items = []
@@ -318,6 +355,8 @@ class RecommendationService:
                 price_delta = (room["price"] - reference_price) / reference_price * 100
                 area_delta = (room["area"] - reference_area) / reference_area * 100
                 reasons = []
+                if room["search_matches"]:
+                    reasons.append("khớp " + ", ".join(room["search_matches"]) + " bạn vừa tìm")
                 if same_district:
                     reasons.append(f"cùng khu vực {room['district']} với phòng bạn quan tâm")
                 if abs(price_delta) <= 20:

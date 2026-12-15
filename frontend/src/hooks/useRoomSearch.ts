@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { watchRoomList } from '../utils/roomLists';
 import { roomService } from '../services/roomService';
 import type { RoomSearchRequest } from '../types/room';
 import { loadRoomSearchPage, type RoomSearchResult } from '../utils/roomSearch';
@@ -11,8 +12,8 @@ interface SearchOutcome {
   error?: string;
 }
 
-export function useRoomSearch(filters: RoomSearchRequest) {
-  const [nlpQuery, setNlpQuery] = useState('');
+export function useRoomSearch(filters: RoomSearchRequest, initialAi = '') {
+  const [nlpQuery, setNlpQuery] = useState(initialAi);
   const [selection, setSelection] = useState<{ searchKey: string; page: number } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [outcome, setOutcome] = useState<SearchOutcome | null>(null);
@@ -23,24 +24,22 @@ export function useRoomSearch(filters: RoomSearchRequest) {
   const requestKey = JSON.stringify([searchKey, pageNumber, attempt]);
 
   useEffect(() => {
-    let active = true;
-    loadRoomSearchPage(roomService, JSON.parse(filtersJson), nlpQuery, pageNumber, PAGE_SIZE)
-      .then(result => {
-        if (!active) return;
-        // Data can shrink while the user is on a later page.
-        if (result.page.totalPages > 0 && pageNumber >= result.page.totalPages) {
-          setSelection({ searchKey, page: result.page.totalPages - 1 });
+    let previous: RoomSearchResult | undefined;
+    // Refresh without generating another search-history entry or parsing the same query again.
+    return watchRoomList(
+      () => loadRoomSearchPage(roomService, JSON.parse(filtersJson), nlpQuery, pageNumber, PAGE_SIZE, previous),
+      result => {
+        const lastPage = Math.max(0, result.page.totalPages - 1);
+        if (pageNumber > lastPage) {
+          setSelection({ searchKey, page: lastPage });
           return;
         }
+        previous = result;
         setOutcome({ requestKey, searchKey, result });
-      })
-      .catch((error: unknown) => {
-        if (!active) return;
-        setOutcome({ requestKey, searchKey, error: error instanceof Error
-          ? error.message : 'Không thể tải kết quả tìm kiếm. Vui lòng thử lại.' });
-      });
-    // Superseded requests never replace the current page, filters or error state.
-    return () => { active = false; };
+      },
+      error => setOutcome({ requestKey, searchKey, error: error instanceof Error
+        ? error.message : 'Không thể tải kết quả tìm kiếm. Vui lòng thử lại.' }),
+    );
   }, [filtersJson, nlpQuery, pageNumber, requestKey, searchKey]);
 
   const current = outcome?.requestKey === requestKey ? outcome : null;

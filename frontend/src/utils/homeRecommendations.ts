@@ -10,10 +10,15 @@ export interface HomeRecommendations {
 }
 
 export function getRecommendationPresentation(strategy: string) {
+  if (strategy === 'recent_search') return {
+    heading: 'Phòng gần với nhu cầu vừa tìm',
+    label: 'Gợi ý theo tìm kiếm',
+    description: 'Ưu tiên các điều kiện đã ghi nhận trong lần tìm gần nhất. Mỗi phòng có thể chỉ khớp một phần.',
+  };
   if (strategy === 'content_based') return {
     heading: 'Phòng phù hợp với bạn',
     label: 'Gợi ý AI theo sở thích',
-    description: 'Dựa trên đặc điểm các phòng bạn đã lưu hoặc xem. Bạn có thể làm mới sau khi thay đổi danh sách yêu thích.',
+    description: 'Dựa trên các phòng bạn đã lưu hoặc xem và các tiêu chí tìm gần đây.',
   };
   return {
     heading: 'Gợi ý phòng đang còn trống',

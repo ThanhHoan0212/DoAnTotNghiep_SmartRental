@@ -4,12 +4,23 @@ import type { RoomDetail, RoomSummary } from '../types/room';
 
 interface RoomLocationProps {
   room: RoomSummary | RoomDetail;
-  variant?: 'card' | 'detail';
+  variant?: 'card' | 'detail' | 'search';
 }
 
 export default function RoomLocation({ room, variant = 'card' }: RoomLocationProps) {
   const address = formatRoomAddress(room);
   const mapsUrl = getGoogleMapsUrl(room);
+
+  if (variant === 'search' && mapsUrl) {
+    return (
+      <a className="room-location room-location-search" href={mapsUrl} target="_blank" rel="noopener noreferrer"
+        title="Xem trên Google Maps" aria-label={`Xem ${address || room.title} trên Google Maps (mở tab mới)`}>
+        <MapPin size={16} aria-hidden="true" />
+        <span>{address || 'Xem trên Google Maps'}</span>
+        <ExternalLink size={14} aria-hidden="true" />
+      </a>
+    );
+  }
 
   return (
     <div className={`room-location room-location-${variant}`}>

@@ -6,6 +6,7 @@ import com.phongtro.backend.dto.response.RoomSummaryResponse;
 import com.phongtro.backend.dto.response.ToggleFavoriteResponse;
 import com.phongtro.backend.entity.Favorite;
 import com.phongtro.backend.entity.Room;
+import com.phongtro.backend.entity.RoomStatus;
 import com.phongtro.backend.entity.User;
 import com.phongtro.backend.exception.AppException;
 import com.phongtro.backend.exception.ErrorCode;
@@ -39,7 +40,7 @@ public class FavoriteServiceImpl implements FavoriteService {
     @Transactional
     public ToggleFavoriteResponse toggleFavorite(UUID roomId, String userEmail) {
         User user = getUserByEmail(userEmail);
-        Room room = getRoomById(roomId);
+        Room room = getPublicRoom(roomId);
 
         Optional<Favorite> existingFavorite = favoriteRepository.findByUserAndRoom(user, room);
         boolean isFavorited;
@@ -74,7 +75,7 @@ public class FavoriteServiceImpl implements FavoriteService {
     @Override
     @Transactional(readOnly = true)
     public FavoriteStatusResponse checkFavoriteStatus(UUID roomId, String userEmail) {
-        Room room = getRoomById(roomId);
+        Room room = getPublicRoom(roomId);
         boolean isFavorited = false;
 
         if (userEmail != null && !userEmail.isBlank()) {
@@ -102,7 +103,7 @@ public class FavoriteServiceImpl implements FavoriteService {
         int pageSize = size > 0 ? size : 10;
         Pageable pageable = PageRequest.of(pageNumber, pageSize);
 
-        Page<Room> favoriteRooms = favoriteRepository.findFavoriteRoomsByUser(user, pageable);
+        Page<Room> favoriteRooms = favoriteRepository.findFavoriteRoomsByUser(user, RoomStatus.PUBLIC_STATUSES, pageable);
         Page<RoomSummaryResponse> responsePage = favoriteRooms.map(roomMapper::toRoomSummaryResponse);
 
         return PageResponse.from(responsePage);
@@ -112,7 +113,7 @@ public class FavoriteServiceImpl implements FavoriteService {
     @Transactional(readOnly = true)
     public java.util.List<UUID> getMyFavoriteRoomIds(String userEmail) {
         User user = getUserByEmail(userEmail);
-        return favoriteRepository.findFavoriteRoomIdsByUser(user);
+        return favoriteRepository.findFavoriteRoomIdsByUser(user, RoomStatus.PUBLIC_STATUSES);
     }
 
     @Override
@@ -128,6 +129,14 @@ public class FavoriteServiceImpl implements FavoriteService {
     private User getUserByEmail(String email) {
         return userRepository.findByEmail(email)
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
+    }
+
+    private Room getPublicRoom(UUID roomId) {
+        Room room = getRoomById(roomId);
+        if (!RoomStatus.PUBLIC_STATUSES.contains(room.getStatus())) {
+            throw new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Tin đăng chưa được công khai hoặc đã bị ẩn");
+        }
+        return room;
     }
 
     private Room getRoomById(UUID roomId) {

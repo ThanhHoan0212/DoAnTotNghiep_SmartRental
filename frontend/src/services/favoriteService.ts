@@ -32,12 +32,8 @@ export const favoriteService = {
    * Lấy danh sách ID các phòng trọ tôi đã lưu yêu thích
    */
   async getMyFavoriteRoomIds(): Promise<string[]> {
-    try {
-      const res = await api.get<string[]>('/favorites/my-favorite-ids');
-      return res.data || [];
-    } catch {
-      return [];
-    }
+    const res = await api.get<string[]>('/favorites/my-favorite-ids');
+    return res.data || [];
   },
 
   /**

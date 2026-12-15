@@ -1,51 +1,63 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { Heart, Trash2, MapPin, Maximize2, ArrowRight } from "lucide-react";
 import { favoriteService } from "../services/favoriteService";
 import type { RoomSummary } from "../types/room";
+import type { PageResponse } from "../services/roomService";
+import { useAuth } from "../hooks/useAuth";
+import { RoomAvailability } from "../components/RoomCard";
+import { loadFavoritePage, watchRoomList } from "../utils/roomLists";
 
 export default function FavoritesPage() {
-  const [rooms, setRooms] = useState<RoomSummary[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [totalElements, setTotalElements] = useState<number>(0);
-  const [currentPage, setCurrentPage] = useState<number>(0);
-  const [totalPages, setTotalPages] = useState<number>(1);
-  const [removingId, setRemovingId] = useState<string | null>(null);
+  const { user } = useAuth();
+  return user ? <SavedRooms key={user.id} /> : null;
+}
 
-  const fetchFavorites = useCallback(async (page = 0) => {
-    setIsLoading(true);
-    try {
-      const res = await favoriteService.getMyFavoriteRooms(page, 12);
-      setRooms(res.content || []);
-      setTotalElements(res.totalElements || 0);
-      setTotalPages(res.totalPages || 1);
-      setCurrentPage(res.pageNumber || 0);
-    } catch (error) {
-      console.error("Lỗi khi tải danh sách yêu thích:", error);
-      setRooms([]);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+function SavedRooms() {
+  const [result, setResult] = useState<PageResponse<RoomSummary> | null>(null);
+  const [page, setPage] = useState(0);
+  const [revision, setRevision] = useState(0);
+  const [error, setError] = useState('');
+  const [removeError, setRemoveError] = useState('');
+  const [removing, setRemoving] = useState(false);
+  const { content: rooms = [], totalElements = 0, pageNumber: currentPage = 0, totalPages = 0 } = result ?? {};
+  const isLoading = !result && !error;
 
   useEffect(() => {
-    fetchFavorites(0);
-  }, [fetchFavorites]);
+    // Keep the new last page after a deletion, including subsequent automatic refreshes.
+    let target = page;
+    return watchRoomList(
+      () => loadFavoritePage(favoriteService.getMyFavoriteRooms, target),
+      response => {
+        target = response.pageNumber;
+        setResult(response);
+        setError('');
+      },
+      () => {
+        setResult(null);
+        setError('Chưa tải được danh sách yêu thích. Vui lòng thử lại.');
+      },
+    );
+  }, [page, revision]);
 
-  const handleRemoveFavorite = async (roomId: string, e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
+  const fetchFavorites = (target: number) => {
+    setError('');
+    setRemoveError('');
+    setResult(null);
+    setPage(target);
+    setRevision(value => value + 1);
+  };
 
-    setRemovingId(roomId);
+  const handleRemoveFavorite = async (roomId: string) => {
+    if (removing) return;
+    setRemoving(true);
     try {
       await favoriteService.removeFavorite(roomId);
-      // Cập nhật state danh sách ngay lập tức
-      setRooms((prev) => prev.filter((r) => r.id !== roomId));
-      setTotalElements((prev) => Math.max(0, prev - 1));
-    } catch (error) {
-      console.error("Lỗi khi xóa khỏi yêu thích:", error);
+      fetchFavorites(rooms.length === 1 ? Math.max(0, currentPage - 1) : currentPage);
+    } catch {
+      setRemoveError('Chưa bỏ lưu được phòng. Vui lòng thử lại.');
     } finally {
-      setRemovingId(null);
+      setRemoving(false);
     }
   };
 
@@ -83,7 +95,7 @@ export default function FavoritesPage() {
             <h1 style={{ fontSize: "28px", fontWeight: 800, margin: 0 }}>Phòng trọ yêu thích</h1>
           </div>
           <p style={{ margin: 0, opacity: 0.9, fontSize: "15px", maxWidth: "650px" }}>
-            Danh sách các phòng trọ bạn đã lưu để tiện so sánh, theo dõi giá và liên hệ với chủ nhà khi sẵn sàng thuê.
+            Bạn có thể theo dõi giá và tình trạng phòng đã lưu. Tin tạm ẩn sẽ xuất hiện lại khi được công khai.
           </p>
           <div
             style={{
@@ -97,12 +109,18 @@ export default function FavoritesPage() {
               width: "fit-content",
             }}
           >
-            Đang lưu {totalElements} phòng trọ
+            {result ? `${totalElements} tin đã lưu đang hiển thị` : 'Phòng đã lưu'}
           </div>
         </div>
 
         {/* Content Area */}
-        {isLoading ? (
+        {removeError && <p className="inline-action-error" role="alert">{removeError}</p>}
+        {error ? (
+          <div className="home-room-state" role="alert">
+            <p>{error}</p>
+            <button type="button" className="btn btn-outline" onClick={() => fetchFavorites(page)}>Thử lại</button>
+          </div>
+        ) : isLoading ? (
           <div
             style={{
               textAlign: "center",
@@ -149,10 +167,10 @@ export default function FavoritesPage() {
               <Heart size={36} color="#ef4444" />
             </div>
             <h3 style={{ fontSize: "20px", fontWeight: 700, color: "#1e293b", marginBottom: "8px" }}>
-              Chưa có phòng trọ yêu thích
+              Chưa có phòng đã lưu nào đang hiển thị
             </h3>
             <p style={{ color: "#738174", fontSize: "14px", lineHeight: "1.6", marginBottom: "24px" }}>
-              Bạn chưa lưu phòng trọ nào vào danh sách yêu thích. Hãy bấm vào biểu tượng trái tim trên các thẻ phòng để lưu lại và theo dõi thuận tiện hơn!
+              Bấm vào biểu tượng trái tim trên tin đăng để lưu phòng và theo dõi tình trạng cho thuê.
             </p>
             <Link
               to="/rooms"
@@ -213,8 +231,8 @@ export default function FavoritesPage() {
                       {/* Remove Favorite Button */}
                       <button
                         type="button"
-                        onClick={(e) => handleRemoveFavorite(room.id, e)}
-                        disabled={removingId === room.id}
+                        onClick={() => handleRemoveFavorite(room.id)}
+                        disabled={removing}
                         title="Bỏ lưu yêu thích"
                         style={{
                           position: "absolute",
@@ -246,6 +264,7 @@ export default function FavoritesPage() {
                     </div>
 
                     <div className="room-card-body" style={{ padding: "16px", flex: 1, display: "flex", flexDirection: "column" }}>
+                      <div><RoomAvailability status={room.status} /></div>
                       <Link
                         to={`/rooms/${room.id}`}
                         style={{
@@ -315,7 +334,8 @@ export default function FavoritesPage() {
                         </Link>
                         <button
                           type="button"
-                          onClick={(e) => handleRemoveFavorite(room.id, e)}
+                          onClick={() => handleRemoveFavorite(room.id)}
+                          disabled={removing}
                           title="Xóa khỏi yêu thích"
                           style={{
                             padding: "8px 12px",
@@ -350,7 +370,7 @@ export default function FavoritesPage() {
               >
                 <button
                   type="button"
-                  disabled={currentPage === 0}
+                  disabled={removing || currentPage === 0}
                   onClick={() => fetchFavorites(currentPage - 1)}
                   style={{
                     padding: "8px 16px",
@@ -368,7 +388,7 @@ export default function FavoritesPage() {
                 </span>
                 <button
                   type="button"
-                  disabled={currentPage >= totalPages - 1}
+                  disabled={removing || currentPage >= totalPages - 1}
                   onClick={() => fetchFavorites(currentPage + 1)}
                   style={{
                     padding: "8px 16px",

@@ -12,10 +12,13 @@ const require = createRequire(import.meta.url);
 const source = readFileSync(new URL('../src/pages/RoomsPage.tsx', import.meta.url), 'utf8')
   .replace(/import RoomCard from .*?;/, 'const RoomCard = () => null;')
   .replace(/import \{ (roomService|searchHistoryService|favoriteService) \} from .*?;/g, (_, name) => `const ${name} = {};`)
+  .replace(/import \{ useFavoriteRoomIds \} from .*?;/, 'const useFavoriteRoomIds = () => ({ favoriteRoomIds: new Set() });')
   .replace(/import \{ useAuth \} from .*?;/, 'const useAuth = () => ({ isAuthenticated: false, user: null });')
-  .replace(/import \{ useRoomSearch \} from .*?;/, `const useRoomSearch = () => ({
+  .replace(/import \{ useRoomSearch \} from .*?;/, `const useRoomSearch = (_, nlpQuery) => ({
     rooms: [], totalElements: 0, totalPages: 0, pageSize: 24, pageNumber: 0,
-    isLoading: false, isNlpLoading: false, error: '', nlpQuery: '', parsedQuery: null,
+    isLoading: false, isNlpLoading: false, error: '', nlpQuery,
+    parsedQuery: nlpQuery ? { district: 'Gò Vấp', maxPrice: 2500000, maxArea: 25,
+      excludedAmenities: ['máy lạnh'] } : null,
     retry() {}, goToPage() {}, searchByNlp() {}, clearNlpSearch() {},
   });`)
   .replace(/import ['"][^'"]+\.css['"];?/g, '');
@@ -47,4 +50,26 @@ test('a district deep link keeps all filter controls and their accessible labels
   assert.match(html, /Tiện ích cần có/);
   assert.doesNotMatch(html, /AND logic|FastAPI|Regex Engine/);
   assert.doesNotMatch(html, /<button[^>]*class="filter-toggle"[^>]*>(?:(?!<\/button>).)*<button/s);
+});
+
+test('sort and layout controls stay available with the filters closed', () => {
+  const html = render('/rooms');
+  assert.match(html, /<select id="room-sort"/);
+  assert.match(html, /Giá thấp đến cao/);
+  assert.match(html, /Giá cao đến thấp/);
+  assert.match(html, /aria-label="Dạng lưới"[^>]*aria-pressed="true"/);
+  assert.match(html, /aria-label="Dạng danh sách"[^>]*aria-pressed="false"/);
+  assert.match(html, /Chưa có phòng trống/);
+  assert.doesNotMatch(html, /Xem tất cả phòng/);
+});
+
+test('AI criteria show decimal prices, upper area limits and exclusions with a way out of empty results', () => {
+  const query = 'phòng Gò Vấp dưới 2,5 triệu, tối đa 25 m² k có máy lạnh';
+  const html = render('/rooms?ai=' + encodeURIComponent(query));
+  assert.match(html, /Đến 2,5 triệu/);
+  assert.match(html, /Đến 25 m²/);
+  assert.match(html, /Không có máy lạnh/);
+  assert.match(html, /Xóa tìm kiếm/);
+  assert.match(html, /Xem tất cả phòng/);
+  assert.doesNotMatch(html, /Gợi ý tìm kiếm/);
 });

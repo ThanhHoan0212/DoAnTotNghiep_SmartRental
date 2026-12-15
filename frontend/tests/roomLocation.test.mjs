@@ -63,6 +63,17 @@ test('missing location has no misleading Maps link', () => {
   assert.doesNotMatch(html, /href=/);
 });
 
+test('search cards link the address to Maps once, including coordinates-only listings', () => {
+  const html = renderToStaticMarkup(createElement(RoomLocation, { room, variant: 'search' }));
+  assert.equal(html.match(/<a /g)?.length, 1);
+  assert.ok(html.includes(formatRoomAddress(room)));
+  assert.match(html, /target="_blank" rel="noopener noreferrer"/);
+  const coordinatesOnly = { title: room.title, latitude: 10, longitude: 106 };
+  const link = renderToStaticMarkup(createElement(RoomLocation, { room: coordinatesOnly, variant: 'search' }));
+  assert.match(link, /query=10%2C106/);
+  assert.match(link, /Xem trên Google Maps/);
+});
+
 test('card and detail show full address with a safe, accessible external Maps link', () => {
   for (const variant of ['card', 'detail']) {
     const html = renderToStaticMarkup(createElement(RoomLocation, { room, variant }));

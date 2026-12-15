@@ -1,4 +1,10 @@
-export type InvoiceStatus = 'DRAFT' | 'ISSUED' | 'PAID' | 'OVERDUE' | 'CANCELLED';
+export type InvoiceStatus = 'DRAFT' | 'ISSUED' | 'PAID' | 'OVERDUE' | 'CANCELLED' | 'REVIEW';
+
+export type InvoiceTotals = Partial<Record<InvoiceStatus, {
+  count: number;
+  billed: number;
+  received: number;
+}>>;
 
 export type WaterCalculationType = 'BY_METER' | 'PER_PERSON' | 'FIXED_ROOM';
 
@@ -30,6 +36,7 @@ export interface InvoiceSummary {
   paymentMethod?: InvoicePaymentMethod;
   paymentMethodDisplayName?: string;
   paidAt?: string;
+  paidAmount?: number | null;
   landlordName: string;
   tenantName: string;
   createdAt: string;
@@ -101,7 +108,7 @@ export interface InvoiceDetail {
   paymentMethodDisplayName?: string;
   paymentReference?: string;
   paidAt?: string;
-  paidAmount?: number;
+  paidAmount?: number | null;
   paymentNotes?: string;
 
   notes?: string;
@@ -180,8 +187,8 @@ export interface UpdateInvoicePayload {
 }
 
 export interface ConfirmPaymentPayload {
-  paymentMethod: InvoicePaymentMethod;
-  paidAmount?: number;
+  paymentMethod: 'CASH' | 'BANK_TRANSFER';
+  paidAmount: number;
   paymentNotes?: string;
 }
 

@@ -13,4 +13,6 @@ public class ChatbotRoomDto {
     private Double area;
     private String address;
     private List<String> amenities;
+    @JsonProperty("amenity_aliases")
+    private List<String> amenityAliases;
 }

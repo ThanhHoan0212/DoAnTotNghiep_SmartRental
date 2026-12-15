@@ -9,11 +9,12 @@ import {
   AlertTriangle,
   Eye,
 } from 'lucide-react';
-import { invoiceService } from '../services/invoiceService';
+import { summarizeInvoices } from '../utils/invoiceBilling';
+import { invoiceService, type InvoicePage } from '../services/invoiceService';
 import { contractService } from '../services/contractService';
 import type { Contract } from '../types/contract';
 import { useAuth } from '../context/AuthContext';
-import type { InvoiceSummary, InvoiceDetail, InvoiceStatus } from '../types/invoice';
+import type { InvoiceDetail, InvoiceStatus } from '../types/invoice';
 import { InvoiceDetailModal } from '../components/InvoiceDetailModal';
 import { CreateInvoiceModal } from '../components/CreateInvoiceModal';
 import { notificationService } from '../services/notificationService';
@@ -23,7 +24,7 @@ export const InvoicesPage: React.FC = () => {
   const { showNotice } = useAppDialog();
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialContractId = searchParams.get('contractId') || '';
+  const selectedContractId = searchParams.get('contractId') || '';
 
   useEffect(() => {
     notificationService.markTypeAsRead('INVOICE').then(() => {
@@ -31,67 +32,64 @@ export const InvoicesPage: React.FC = () => {
     }).catch(() => {});
   }, []);
 
-  const [invoices, setInvoices] = useState<InvoiceSummary[]>([]);
   const [contracts, setContracts] = useState<Contract[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  // Filters
-  const [selectedContractId, setSelectedContractId] = useState<string>(initialContractId);
+  const [contractError, setContractError] = useState(false);
   const [selectedStatus, setSelectedStatus] = useState<InvoiceStatus | ''>('');
   const [selectedMonth, setSelectedMonth] = useState<number | ''>('');
   const [selectedYear, setSelectedYear] = useState<number | ''>('');
-
-  // Modals
+  const [page, setPage] = useState(0);
+  const [refresh, setRefresh] = useState(0);
+  const [result, setResult] = useState<{ key: string; data?: InvoicePage; error?: string }>();
+  const role = user?.role;
+  const isLandlord = role === 'LANDLORD' || role === 'ADMIN';
   const [activeInvoiceDetail, setActiveInvoiceDetail] = useState<InvoiceDetail | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingInvoice, setEditingInvoice] = useState<InvoiceDetail | null>(null);
 
-  const isLandlord = user?.role === 'LANDLORD' || user?.role === 'ADMIN';
+  const key = JSON.stringify([user?.id, role, selectedContractId, selectedMonth, selectedYear, selectedStatus, page, refresh]);
+  const loading = result?.key !== key;
+  const data = loading ? undefined : result?.data;
+  const error = loading ? undefined : result?.error;
+  const invoices = data?.content ?? [];
 
-  const fetchInvoices = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const res = await invoiceService.getMyInvoices(
-        0,
-        50,
-        selectedContractId || undefined,
-        selectedStatus || undefined,
-        selectedMonth !== '' ? selectedMonth : undefined,
-        selectedYear !== '' ? selectedYear : undefined
-      );
-      setInvoices(res.content || []);
-    } catch (err: any) {
-      setError(err.message || 'Không thể tải danh sách hóa đơn.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const fetchContracts = async () => {
-    try {
-      if (user?.role === 'LANDLORD') {
-        const res = await contractService.getMyLandlordContracts(0, 50, 'ACTIVE');
-        setContracts(res.content || []);
-      } else if (user?.role === 'ADMIN') {
-        const res = await contractService.getAllContractsAdmin(0, 50, 'ACTIVE');
-        setContracts(res.content || []);
+  useEffect(() => {
+    let current = true;
+    invoiceService.getMyInvoices(
+      page, 20, selectedContractId || undefined, selectedStatus || undefined,
+      selectedMonth || undefined, selectedYear || undefined
+    ).then(response => {
+      if (!current) return;
+      if (page > 0 && page >= response.totalPages) {
+        setPage(Math.max(0, response.totalPages - 1));
+        return;
       }
-    } catch (err) {
-      console.log('Error fetching active contracts:', err);
-    }
-  };
+      setResult({ key, data: response });
+    }).catch((err: unknown) => {
+      if (current) setResult({ key, error: err instanceof Error ? err.message : 'Không thể tải danh sách hóa đơn.' });
+    });
+    return () => { current = false; };
+  }, [key, page, selectedContractId, selectedStatus, selectedMonth, selectedYear]);
 
   useEffect(() => {
-    fetchInvoices();
-  }, [selectedContractId, selectedStatus, selectedMonth, selectedYear]);
-
-  useEffect(() => {
-    if (isLandlord) {
-      fetchContracts();
+    if (!role) return;
+    let current = true;
+    const fetchPage = role === 'ADMIN' ? contractService.getAllContractsAdmin
+      : role === 'LANDLORD' ? contractService.getMyLandlordContracts : contractService.getMyTenantContracts;
+    async function loadContracts() {
+      const items: Contract[] = [];
+      for (let index = 0; current; index++) {
+        const response = await fetchPage(index, 50, 'ACTIVE');
+        items.push(...response.content);
+        if (index + 1 >= response.totalPages || !response.content.length) break;
+      }
+      if (current) {
+        setContracts(items);
+        setContractError(false);
+      }
     }
-  }, [user]);
+    loadContracts().catch(() => { if (current) setContractError(true); });
+    return () => { current = false; };
+  }, [role, user?.id]);
 
   const handleOpenDetail = async (id: string) => {
     try {
@@ -108,14 +106,15 @@ export const InvoicesPage: React.FC = () => {
     setShowCreateModal(true);
   };
 
-  // Calculations for Stats
-  const totalInvoicesCount = invoices.length;
-  const pendingInvoices = invoices.filter((i) => i.status === 'ISSUED');
-  const paidInvoices = invoices.filter((i) => i.status === 'PAID');
-  const overdueInvoices = invoices.filter((i) => i.status === 'OVERDUE');
-
-  const pendingAmount = pendingInvoices.reduce((sum, i) => sum + i.totalAmount, 0);
-  const paidAmount = paidInvoices.reduce((sum, i) => sum + i.totalAmount, 0);
+  const totals = data?.totals;
+  const { count, pendingAmount, receivedAmount } = summarizeInvoices(totals);
+  const tabs: [InvoiceStatus | '', string][] = [
+    ['', 'Tất cả'], ['ISSUED', 'Chờ thanh toán'], ['PAID', 'Đã thanh toán'], ['OVERDUE', 'Quá hạn'],
+  ];
+  if (totals?.REVIEW || selectedStatus === 'REVIEW') tabs.push(['REVIEW', 'Cần đối soát']);
+  if (isLandlord) tabs.push(['DRAFT', 'Bản nháp']);
+  tabs.push(['CANCELLED', 'Đã hủy']);
+  const latestYear = new Date().getFullYear() + 1;
 
   const formatVND = (num: number) => num.toLocaleString('vi-VN') + ' ₫';
 
@@ -151,15 +150,19 @@ export const InvoicesPage: React.FC = () => {
         </div>
       )}
 
-      {/* Stats Cards */}
+      {totals?.REVIEW && (
+        <div className="invoice-review" role="status">
+          {totals.REVIEW.count} hóa đơn cần đối soát. Tổng đã thu chỉ cộng số tiền thực tế đã ghi nhận.
+        </div>
+      )}
       <div className="invoices-stats-grid">
         <div className="invoices-stat-card">
           <div className="invoices-stat-icon pending">
             <Clock size={24} />
           </div>
           <div>
-            <div className="invoices-stat-val">{formatVND(pendingAmount)}</div>
-            <div className="invoices-stat-label">Chờ thanh toán ({pendingInvoices.length} hóa đơn)</div>
+            <div className="invoices-stat-val">{totals ? formatVND(pendingAmount) : '—'}</div>
+            <div className="invoices-stat-label">Chờ thanh toán</div>
           </div>
         </div>
 
@@ -168,8 +171,8 @@ export const InvoicesPage: React.FC = () => {
             <CheckCircle size={24} />
           </div>
           <div>
-            <div className="invoices-stat-val">{formatVND(paidAmount)}</div>
-            <div className="invoices-stat-label">Đã thu / đã nộp ({paidInvoices.length} hóa đơn)</div>
+            <div className="invoices-stat-val">{totals ? formatVND(receivedAmount) : '—'}</div>
+            <div className="invoices-stat-label">{isLandlord ? 'Đã thu' : 'Đã nộp'}</div>
           </div>
         </div>
 
@@ -178,7 +181,7 @@ export const InvoicesPage: React.FC = () => {
             <AlertTriangle size={24} />
           </div>
           <div>
-            <div className="invoices-stat-val">{overdueInvoices.length}</div>
+            <div className="invoices-stat-val">{totals ? totals.OVERDUE?.count ?? 0 : '—'}</div>
             <div className="invoices-stat-label">Hóa đơn quá hạn đóng tiền</div>
           </div>
         </div>
@@ -188,8 +191,8 @@ export const InvoicesPage: React.FC = () => {
             <FileText size={24} />
           </div>
           <div>
-            <div className="invoices-stat-val">{totalInvoicesCount}</div>
-            <div className="invoices-stat-label">Tổng số hóa đơn lưu vết</div>
+            <div className="invoices-stat-val">{totals ? count : '—'}</div>
+            <div className="invoices-stat-label">Tổng số hóa đơn</div>
           </div>
         </div>
       </div>
@@ -197,54 +200,29 @@ export const InvoicesPage: React.FC = () => {
       {/* Filter bar */}
       <div className="invoices-filter-bar">
         <div className="invoices-tabs">
-          <button
-            className={`invoices-tab-btn ${selectedStatus === '' ? 'active' : ''}`}
-            onClick={() => setSelectedStatus('')}
-          >
-            Tất cả
-          </button>
-          <button
-            className={`invoices-tab-btn ${selectedStatus === 'ISSUED' ? 'active' : ''}`}
-            onClick={() => setSelectedStatus('ISSUED')}
-          >
-            Chờ thanh toán ({pendingInvoices.length})
-          </button>
-          <button
-            className={`invoices-tab-btn ${selectedStatus === 'PAID' ? 'active' : ''}`}
-            onClick={() => setSelectedStatus('PAID')}
-          >
-            Đã thanh toán ({paidInvoices.length})
-          </button>
-          <button
-            className={`invoices-tab-btn ${selectedStatus === 'OVERDUE' ? 'active' : ''}`}
-            onClick={() => setSelectedStatus('OVERDUE')}
-          >
-            Quá hạn ({overdueInvoices.length})
-          </button>
-          {isLandlord && (
+          {tabs.map(([status, label]) => (
             <button
-              className={`invoices-tab-btn ${selectedStatus === 'DRAFT' ? 'active' : ''}`}
-              onClick={() => setSelectedStatus('DRAFT')}
+              type="button"
+              key={status}
+              className={selectedStatus === status ? 'invoices-tab-btn active' : 'invoices-tab-btn'}
+              aria-pressed={selectedStatus === status}
+              onClick={() => { setSelectedStatus(status); setPage(0); }}
             >
-              Bản nháp
+              {label}{totals && status && ` (${totals[status]?.count ?? 0})`}
             </button>
-          )}
-          <button
-            className={`invoices-tab-btn ${selectedStatus === 'CANCELLED' ? 'active' : ''}`}
-            onClick={() => setSelectedStatus('CANCELLED')}
-          >
-            Đã hủy
-          </button>
+          ))}
         </div>
 
+        {contractError && <span role="alert">Chưa tải được danh sách hợp đồng.</span>}
         <div className="invoices-date-filters">
-          {contracts.length > 0 && (
+          {(contracts.length > 0 || selectedContractId) && (
             <select
               className="invoices-date-select"
+              aria-label="Lọc theo hợp đồng"
               value={selectedContractId}
               onChange={(e) => {
                 const val = e.target.value;
-                setSelectedContractId(val);
+                setPage(0);
                 if (val) {
                   setSearchParams({ contractId: val });
                 } else {
@@ -254,9 +232,14 @@ export const InvoicesPage: React.FC = () => {
               style={{ minWidth: 200, maxWidth: 280 }}
             >
               <option value="">Tất cả hợp đồng / phòng</option>
+              {selectedContractId && !contracts.some(c => c.id === selectedContractId) && (
+                <option value={selectedContractId}>Hợp đồng đang xem</option>
+              )}
               {contracts.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.room?.title || c.contractCode} ({c.tenant?.fullName || 'Khách thuê'})
+                  {[c.roomTitle || c.room?.title, c.contractCode, isLandlord
+                    ? c.tenantName || c.tenant?.fullName
+                    : c.landlordName || c.landlord?.fullName].filter(Boolean).join(' · ')}
                 </option>
               ))}
             </select>
@@ -264,8 +247,9 @@ export const InvoicesPage: React.FC = () => {
 
           <select
             className="invoices-date-select"
+            aria-label="Lọc theo tháng"
             value={selectedMonth}
-            onChange={(e) => setSelectedMonth(e.target.value === '' ? '' : Number(e.target.value))}
+            onChange={(e) => { setPage(0); setSelectedMonth(e.target.value ? Number(e.target.value) : ''); }}
           >
             <option value="">Tất cả các tháng</option>
             {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
@@ -275,12 +259,14 @@ export const InvoicesPage: React.FC = () => {
 
           <select
             className="invoices-date-select"
+            aria-label="Lọc theo năm"
             value={selectedYear}
-            onChange={(e) => setSelectedYear(e.target.value === '' ? '' : Number(e.target.value))}
+            onChange={(e) => { setPage(0); setSelectedYear(e.target.value ? Number(e.target.value) : ''); }}
           >
             <option value="">Tất cả năm</option>
-            <option value="2026">Năm 2026</option>
-            <option value="2025">Năm 2025</option>
+            {Array.from({ length: latestYear - 2019 }, (_, i) => latestYear - i).map(year => (
+              <option key={year} value={year}>Năm {year}</option>
+            ))}
           </select>
         </div>
       </div>
@@ -291,6 +277,8 @@ export const InvoicesPage: React.FC = () => {
           <div style={{ textAlign: 'center', padding: '40px 20px', color: '#64748b' }}>
             Đang tải dữ liệu hóa đơn...
           </div>
+        ) : error ? (
+          <button className="btn btn-outline" onClick={() => setRefresh(n => n + 1)}>Thử tải lại</button>
         ) : invoices.length === 0 ? (
           <div className="invoices-empty-state">
             <div className="invoices-empty-icon">
@@ -298,9 +286,7 @@ export const InvoicesPage: React.FC = () => {
             </div>
             <h3 style={{ margin: '0 0 6px 0', color: '#1e293b' }}>Chưa có hóa đơn nào</h3>
             <p style={{ margin: 0, fontSize: '0.88rem' }}>
-              {isLandlord
-                ? 'Nhấn vào "+ Lập hóa đơn mới" ở góc phải để tạo phiếu thu tiền phòng đầu tiên.'
-                : 'Hiện tại bạn chưa có hóa đơn tiền trọ nào cần thanh toán.'}
+              Không tìm thấy hóa đơn phù hợp với bộ lọc hiện tại.
             </p>
           </div>
         ) : (
@@ -366,6 +352,16 @@ export const InvoicesPage: React.FC = () => {
         )}
       </div>
 
+      {data && data.totalPages > 1 && (
+        <nav aria-label="Phân trang hóa đơn" className="invoices-pagination">
+          <button className="btn btn-outline" type="button" disabled={page === 0}
+            onClick={() => setPage(page - 1)}>Trang trước</button>
+          <span aria-live="polite">Trang {page + 1} / {data.totalPages} · {data.totalElements} hóa đơn</span>
+          <button className="btn btn-outline" type="button" disabled={page + 1 >= data.totalPages}
+            onClick={() => setPage(page + 1)}>Trang sau</button>
+        </nav>
+      )}
+
       {/* Detail Modal */}
       {activeInvoiceDetail && (
         <InvoiceDetailModal
@@ -373,12 +369,9 @@ export const InvoicesPage: React.FC = () => {
           currentUserRole={user?.role}
           currentUserId={user?.id}
           onClose={() => setActiveInvoiceDetail(null)}
-          onRefresh={async () => {
-            await fetchInvoices();
-            if (activeInvoiceDetail) {
-              const updated = await invoiceService.getInvoiceDetail(activeInvoiceDetail.id);
-              setActiveInvoiceDetail(updated);
-            }
+          onRefresh={(updated) => {
+            setActiveInvoiceDetail(current => current?.id === updated.id ? updated : current);
+            setRefresh(n => n + 1);
           }}
           onEdit={handleEditInvoice}
         />
@@ -388,6 +381,7 @@ export const InvoicesPage: React.FC = () => {
       {showCreateModal && (
         <CreateInvoiceModal
           contracts={contracts}
+          initialContractId={contracts.find(c => c.id === selectedContractId)?.id}
           editInvoice={editingInvoice}
           onClose={() => {
             setShowCreateModal(false);
@@ -396,7 +390,8 @@ export const InvoicesPage: React.FC = () => {
           onSuccess={async (created) => {
             setShowCreateModal(false);
             setEditingInvoice(null);
-            await fetchInvoices();
+            setPage(0);
+            setRefresh(n => n + 1);
             setActiveInvoiceDetail(created);
           }}
         />

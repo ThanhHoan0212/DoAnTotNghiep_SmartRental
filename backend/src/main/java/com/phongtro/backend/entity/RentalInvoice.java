@@ -157,6 +157,24 @@ public class RentalInvoice {
     @Builder.Default
     private InvoiceStatus status = InvoiceStatus.DRAFT;
 
+    @Column(name = "cancelled_as_draft", nullable = false)
+    private boolean cancelledAsDraft;
+
+    public boolean visibleToTenant() {
+        return status != InvoiceStatus.DRAFT && !cancelledAsDraft;
+    }
+
+    // Virtual states. Keep historical payment records intact and derive lateness at read time.
+    public InvoiceStatus displayStatus(LocalDate today) {
+        if (status == InvoiceStatus.PAID && (paidAmount == null || !paidAmount.equals(totalAmount))) {
+            return InvoiceStatus.REVIEW;
+        }
+        if (status == InvoiceStatus.ISSUED || status == InvoiceStatus.OVERDUE) {
+            return dueDate != null && dueDate.isBefore(today) ? InvoiceStatus.OVERDUE : InvoiceStatus.ISSUED;
+        }
+        return status;
+    }
+
     @Enumerated(EnumType.STRING)
     @Column(name = "payment_method", length = 32)
     private InvoicePaymentMethod paymentMethod;

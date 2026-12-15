@@ -59,7 +59,7 @@ public class RoomSearchServiceImpl implements RoomSearchService {
                 ? Sort.Direction.ASC
                 : Sort.Direction.DESC;
 
-        Pageable pageable = PageRequest.of(page, size, Sort.by(direction, sortBy));
+        Pageable pageable = PageRequest.of(page, size, Sort.by(direction, sortBy).and(Sort.by("id")));
 
         // 2. Thực hiện truy vấn với JPA Criteria Specification
         Page<Room> roomPage = roomRepository.findAll(
@@ -82,15 +82,18 @@ public class RoomSearchServiceImpl implements RoomSearchService {
 
         // 2. Chuyển đổi thông tin đã trích xuất thành RoomSearchRequest
         RoomSearchRequest searchRequest = RoomSearchRequest.builder()
-                .keyword(parsed.getKeyword())
+                .keyword("phòng trọ".equalsIgnoreCase(parsed.getKeyword()) ? null : parsed.getKeyword())
+                .districts(parsed.getDistricts())
+                .amenityIdGroups(parsed.getAmenityIdGroups())
                 .district(parsed.getDistrict())
                 .minPrice(parsed.getMinPrice())
                 .maxPrice(parsed.getMaxPrice())
                 .minArea(parsed.getMinArea())
                 .maxArea(parsed.getMaxArea())
                 .amenityIds(parsed.getAmenityIds() != null ? parsed.getAmenityIds() : Collections.emptyList())
-                .sortBy("createdAt")
-                .sortDirection("desc")
+                .excludedAmenityIds(parsed.getExcludedAmenityIds())
+                .sortBy(request.getSortBy())
+                .sortDirection(request.getSortDirection())
                 .page(request.getPage())
                 .size(request.getSize())
                 .build();
@@ -100,6 +103,7 @@ public class RoomSearchServiceImpl implements RoomSearchService {
 
         return NlpSearchResponse.builder()
                 .parsedQuery(parsed)
+                .appliedFilters(searchRequest)
                 .results(searchResults)
                 .build();
     }
@@ -115,6 +119,17 @@ public class RoomSearchServiceImpl implements RoomSearchService {
 
         // Ưu tiên gọi AI Service (Python FastAPI), nếu lỗi hoặc timeout thì fallback sang RuleBasedQueryParser
         return aiServiceClient.parseNaturalLanguageQuery(queryText)
+                .map(parsed -> {
+                    // Only the backend knows the IDs in the current database, including for /search/parse.
+                    ruleBasedQueryParser.includeCatalogTerms(queryText, parsed);
+                    parsed.setAmenityIds(ruleBasedQueryParser.resolveAmenityIds(parsed.getDetectedAmenities()));
+                    parsed.setExcludedAmenityIds(ruleBasedQueryParser.resolveAmenityIds(parsed.getExcludedAmenities()));
+                    if (parsed.getAmenityGroups() != null) {
+                        parsed.setAmenityIdGroups(parsed.getAmenityGroups().stream()
+                                .map(ruleBasedQueryParser::resolveAlternativeIds).toList());
+                    }
+                    return parsed;
+                })
                 .orElseGet(() -> ruleBasedQueryParser.parse(queryText));
     }
 

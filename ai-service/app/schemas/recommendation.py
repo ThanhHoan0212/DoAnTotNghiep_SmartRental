@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 
 class RecommendationItem(BaseModel):
     room_id: Union[str, int] = Field(..., examples=["b0000000-0000-0000-0000-000000000001", 45])
-    score: float = Field(..., ge=0.0, le=1.0, examples=[0.92], description="Độ tương đồng Cosine (0.0 - 1.0)")
+    score: float = Field(..., ge=0.0, le=1.0, examples=[0.92], description="Điểm phù hợp từ 0 đến 1 dùng để xếp hạng phòng")
     title: Optional[str] = Field(default=None, examples=["Phòng trọ cao cấp Bình Thạnh"])
     district: Optional[str] = Field(default=None, examples=["Bình Thạnh"])
     price: Optional[float] = Field(default=None, examples=[3800000.0])
@@ -26,7 +26,7 @@ class RecommendationResponse(BaseModel):
     strategy: str = Field(
         ...,
         examples=["content_based"],
-        description="Chiến lược gợi ý: 'content_based' (dựa trên lịch sử) hoặc 'cold_start_popular' (người dùng mới)"
+        description="Cách xếp hạng theo lịch sử xem và lưu phòng, lần tìm gần đây hoặc danh sách phòng còn trống"
     )
     items: Optional[List[RecommendationItem]] = Field(
         default=[],
@@ -49,6 +49,7 @@ class UserInteractionSync(BaseModel):
 
 
 class RoomFeatureItem(BaseModel):
+    search_matches: List[str] = Field(default_factory=list)
     room_id: Union[str, int] = Field(..., examples=["b0000000-0000-0000-0000-000000000001", 45])
     title: str = Field(..., examples=["Phòng trọ cao cấp Bình Thạnh"])
     district: str = Field(..., examples=["Bình Thạnh"])

@@ -30,6 +30,13 @@ public class SearchHistoryResponse {
 
     @Schema(description = "Mức giá tối đa", example = "4000000")
     private Double maxPrice;
+    private Double minArea;
+    private Double maxArea;
+    private Long[] amenityIds;
+    private Long[] excludedAmenityIds;
+    private String mode;
+    private String sortBy;
+    private String sortDirection;
 
     @Schema(description = "Thời điểm tìm kiếm")
     private Instant searchedAt;

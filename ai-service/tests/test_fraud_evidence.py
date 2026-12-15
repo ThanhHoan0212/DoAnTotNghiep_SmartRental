@@ -1,5 +1,5 @@
 import pytest
-from app.schemas.fraud import FraudCheckRequest
+from app.schemas.fraud import FraudCheckRequest, ListingSyncItem
 from app.services.fraud_service import FraudDetectionService
 
 
@@ -104,6 +104,33 @@ def test_duplicate_alone_requests_review_without_claiming_high_risk():
     assert result.risk_level.value == "MEDIUM"
     assert result.fraud_score == .35
     assert not any("giả mạo" in reason for reason in result.reasons)
+
+
+def test_public_references_survive_a_cold_start_and_exclude_the_current_uuid():
+    original = "11111111-0000-4000-8000-000000000000"
+    current = "22222222-0000-4000-8000-000000000000"
+    listing = {"title": "Nhà cạnh đường hoa lan xanh", "description": "Sân thượng nhìn ra vườn dừa."}
+    refs = [dict(listing, room_id=key) for key in (current, original)]
+    result = service().check_listing(request(**listing, room_id=current, reference_listings=refs))
+    evidence = result.details["duplicate_analysis"]
+    assert evidence["reference_source"] == "observed"
+    assert evidence["corpus_count"] == 1
+    assert evidence["matched_listing_id"] == original
+    assert evidence["max_similarity"] == 1
+    assert evidence["duplicate_score"] > 0 and result.is_fraud
+
+
+def test_current_snapshot_takes_precedence_over_cached_or_hidden_listings():
+    instance = service()
+    req = request(room_id="22222222-0000-4000-8000-000000000000")
+    ref = ListingSyncItem.model_validate(req.model_dump())
+    assert instance.sync_listing(ref) == 1
+    assert instance.sync_listing(ref.model_copy(update={"title": "Đã sửa"})) == 1
+    assert instance.corpus_listings[0]["title"] == "Đã sửa"
+    for refs in ([], [ref]):
+        details = instance.check_listing(request(room_id=req.room_id, reference_listings=refs)).details
+        assert details["duplicate_analysis"]["corpus_count"] == 0
+        assert details["duplicate_analysis"]["matched_listing_id"] is None
 
 
 @pytest.mark.parametrize("price,description", [(4000000, "Phòng có cửa sổ"), (3000000, "Phòng đẹp"),

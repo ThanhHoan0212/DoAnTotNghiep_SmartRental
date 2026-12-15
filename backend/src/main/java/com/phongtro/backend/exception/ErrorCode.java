@@ -40,6 +40,8 @@ public enum ErrorCode {
 
     // Business & Contract errors
     OPERATION_NOT_ALLOWED("BIZ_001", "Thao tác không được phép thực hiện", HttpStatus.BAD_REQUEST),
+    RENTAL_REQUEST_OPEN("CON_002", "Phòng này đã có yêu cầu của bạn đang xử lý", HttpStatus.CONFLICT),
+    RENTAL_REQUEST_LIMIT("CON_003", "Mỗi tài khoản chỉ được gửi một yêu cầu cho cùng phòng trong 24 giờ", HttpStatus.TOO_MANY_REQUESTS),
     CONTRACT_NOT_FOUND("CON_001", "Không tìm thấy thông tin hợp đồng yêu cầu", HttpStatus.NOT_FOUND),
 
     // eKYC errors

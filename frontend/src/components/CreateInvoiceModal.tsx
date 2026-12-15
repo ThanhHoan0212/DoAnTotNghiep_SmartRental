@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { CreateInvoicePayload, InvoiceDetail, WaterCalculationType } from '../types/invoice';
 import type { Contract } from '../types/contract';
+import { billingLabel, billingWindow, defaultInvoiceDueDate } from '../utils/invoiceBilling';
 import { invoiceService } from '../services/invoiceService';
 import './CreateInvoiceModal.css';
 import ImageUploader from './ImageUploader';
@@ -23,35 +24,31 @@ interface CreateInvoiceModalProps {
   onSuccess: (created: InvoiceDetail) => void;
 }
 
-export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
-  contracts,
-  initialContractId,
-  editInvoice,
-  onClose,
-  onSuccess,
-}) => {
-  const currentDate = new Date();
-  const currentMonth = currentDate.getMonth() + 1;
-  const currentYear = currentDate.getFullYear();
+export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = (props) => {
+  const active = props.contracts.filter(c => c.status === 'ACTIVE');
+  const [selected, setSelected] = useState(props.editInvoice?.contractId || props.initialContractId);
+  const selectedContractId = selected || active[0]?.id || '';
+  // Keep meter readings and attachments scoped to one contract, even during a slow lookup.
+  return <InvoiceForm key={selectedContractId} {...props} contracts={active}
+    selectedContractId={selectedContractId} onSelectContract={setSelected} />;
+};
 
-  // Active contracts only
-  const activeContracts = contracts.filter((c) => c.status === 'ACTIVE');
-
-  const [selectedContractId, setSelectedContractId] = useState<string>(
-    editInvoice?.contractId || initialContractId || activeContracts[0]?.id || ''
-  );
-
-  const [billingMonth, setBillingMonth] = useState<number>(editInvoice?.billingMonth || currentMonth);
-  const [billingYear, setBillingYear] = useState<number>(editInvoice?.billingYear || currentYear);
+function InvoiceForm({
+  contracts: activeContracts, selectedContractId, onSelectContract, editInvoice, onClose, onSuccess,
+}: CreateInvoiceModalProps & { selectedContractId: string; onSelectContract: (id: string) => void }) {
+  const contract = activeContracts.find(c => c.id === selectedContractId);
+  const { first, last, periods, minDate, maxDate } = billingWindow(contract?.formalizedAt ?? contract?.createdAt);
+  const [period, setPeriod] = useState(editInvoice
+    ? `${editInvoice.billingYear}-${String(editInvoice.billingMonth).padStart(2, '0')}` : last);
+  const [billingYear, billingMonth] = period.split('-').map(Number);
   const [periodStartDate, setPeriodStartDate] = useState<string>(editInvoice?.periodStartDate || '');
   const [periodEndDate, setPeriodEndDate] = useState<string>(editInvoice?.periodEndDate || '');
 
-  // Default due date: 5th of next month
-  const defaultDueDate = new Date(currentYear, currentMonth, 5).toISOString().split('T')[0];
-  const [dueDate, setDueDate] = useState<string>(editInvoice?.dueDate || defaultDueDate);
+  const [customDueDate, setDueDate] = useState(editInvoice?.dueDate);
+  const dueDate = customDueDate ?? defaultInvoiceDueDate(billingYear, billingMonth, contract?.paymentDueDay);
 
   // 1. Tiền phòng
-  const [roomRentAmount, setRoomRentAmount] = useState<number>(editInvoice?.roomRentAmount || 0);
+  const [roomRentAmount, setRoomRentAmount] = useState(editInvoice?.roomRentAmount ?? contract?.monthlyRent ?? 0);
 
   // 2. Điện
   const [electricityOldIndex, setElectricityOldIndex] = useState<number | ''>(editInvoice?.electricityOldIndex ?? '');
@@ -92,15 +89,12 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
   useEffect(() => {
     if (!selectedContractId || editInvoice) return;
 
-    const chosen = activeContracts.find((c) => c.id === selectedContractId);
-    if (chosen && chosen.monthlyRent) {
-      setRoomRentAmount(chosen.monthlyRent);
-    }
-
+    let current = true;
     // Fetch previous meter indexes
     invoiceService
       .getPreviousMeterIndexes(selectedContractId)
       .then((prev) => {
+        if (!current) return;
         if (prev.electricityIndex != null) setElectricityOldIndex(prev.electricityIndex);
         if (prev.electricityUnitPrice != null) setElectricityUnitPrice(prev.electricityUnitPrice);
         if (prev.waterIndex != null) setWaterOldIndex(prev.waterIndex);
@@ -111,7 +105,8 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
         if (prev.serviceAmount != null) setServiceAmount(prev.serviceAmount);
       })
       .catch((err) => console.log('Previous indexes not available:', err));
-  }, [selectedContractId]);
+    return () => { current = false; };
+  }, [selectedContractId, editInvoice]);
 
   // Calculations
   const electricityUsage =
@@ -121,7 +116,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
   const electricityAmount = electricityUsage * (electricityUnitPrice || 0);
 
   let waterCalcUsage = 0;
-  let waterAmount = 0;
+  let waterAmount: number;
   if (waterCalculationType === 'BY_METER') {
     waterCalcUsage =
       waterOldIndex !== '' && waterNewIndex !== '' && Number(waterNewIndex) >= Number(waterOldIndex)
@@ -129,14 +124,14 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
         : 0;
     waterAmount = waterCalcUsage * (waterUnitPrice || 0);
   } else if (waterCalculationType === 'PER_PERSON') {
-    waterCalcUsage = waterUsage !== '' ? Number(waterUsage) : 1;
+    waterCalcUsage = Number(waterUsage) > 0 ? Number(waterUsage) : 1;
     waterAmount = waterCalcUsage * (waterUnitPrice || 0);
   } else {
     waterAmount = waterUnitPrice || 0;
   }
 
   const parkingAmount = parkingCount * parkingUnitPrice;
-  const totalAmount = Math.max(
+  const totalAmount = Math.round(Math.max(
     0,
     roomRentAmount +
       electricityAmount +
@@ -147,12 +142,25 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
       serviceAmount +
       otherAmount -
       discountAmount
-  );
+  ));
+
+  const periodError = !periods.length
+    ? 'Chưa có kỳ tính tiền hợp lệ cho hợp đồng này.'
+    : !periods.includes(period)
+      ? 'Kỳ hóa đơn nằm ngoài khoảng cho phép.'
+      : [periodStartDate, periodEndDate].some(date => date && (date < minDate || date > maxDate))
+        ? 'Ngày tính tiền phải thuộc khoảng từ tháng tạo hợp đồng đến hết tháng hiện tại.'
+        : periodStartDate && periodEndDate && periodStartDate > periodEndDate
+          ? 'Ngày bắt đầu kỳ tính tiền phải trước hoặc bằng ngày kết thúc.' : '';
 
   const handleSubmit = async (isIssued: boolean) => {
     if (loading || uploadingElectricity || uploadingWater) return;
     if (!selectedContractId) {
       setError('Vui lòng chọn hợp đồng thuê phòng.');
+      return;
+    }
+    if (periodError) {
+      setError(periodError);
       return;
     }
     if (!dueDate) {
@@ -210,8 +218,8 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
         result = await invoiceService.createInvoice(payload);
       }
       onSuccess(result);
-    } catch (err: any) {
-      setError(err.message || 'Không thể lưu hóa đơn. Vui lòng kiểm tra lại dữ liệu.');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Không thể lưu hóa đơn. Vui lòng kiểm tra lại dữ liệu.');
     } finally {
       setLoading(false);
     }
@@ -258,13 +266,13 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
               <Calendar size={18} color="#2563eb" /> Thông tin hợp đồng & Kỳ hóa đơn
             </h4>
             <div className="cinv-form-row">
-              <div className="cinv-form-group" style={{ gridColumn: 'span 2' }}>
+              <div className="cinv-form-group" style={{ gridColumn: '1 / -1' }}>
                 <label>Hợp đồng phòng trọ (*):</label>
                 <select
                   className="cinv-select"
                   value={selectedContractId}
-                  onChange={(e) => (setSelectedContractId(e.target.value), setElectricityMeterImageUrl(''), setWaterMeterImageUrl(''))}
-                  disabled={!!editInvoice || uploadingElectricity || uploadingWater}
+                  onChange={(e) => onSelectContract(e.target.value)}
+                  disabled={!!editInvoice || loading || uploadingElectricity || uploadingWater}
                 >
                   {activeContracts.length === 0 ? (
                     <option value="">Không có hợp đồng đang hoạt động</option>
@@ -281,28 +289,19 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
 
             <div className="cinv-form-row">
               <div className="cinv-form-group">
-                <label>Kỳ hóa đơn (Tháng):</label>
+                <label htmlFor="invoice-period">Kỳ hóa đơn (tháng/năm)</label>
                 <select
+                  id="invoice-period"
                   className="cinv-select"
-                  value={billingMonth}
-                  onChange={(e) => setBillingMonth(Number(e.target.value))}
-                  disabled={!!editInvoice || uploadingElectricity || uploadingWater}
+                  value={period}
+                  onChange={e => setPeriod(e.target.value)}
+                  disabled={!!editInvoice || loading || uploadingElectricity || uploadingWater || !periods.length}
                 >
-                  {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
-                    <option key={m} value={m}>Tháng {m}</option>
-                  ))}
+                  {!periods.includes(period) && <option value={period} disabled>{editInvoice ? billingLabel(period) : 'Chưa có kỳ hợp lệ'}</option>}
+                  {periods.map(value => <option key={value} value={value}>{billingLabel(value)}</option>)}
                 </select>
-              </div>
-
-              <div className="cinv-form-group">
-                <label>Năm:</label>
-                <input
-                  type="number"
-                  className="cinv-input"
-                  value={billingYear}
-                  onChange={(e) => setBillingYear(Number(e.target.value))}
-                  disabled={!!editInvoice || uploadingElectricity || uploadingWater}
-                />
+                {periods.length > 0 && <small>{first === last ? `Chỉ có thể lập hóa đơn tháng ${billingLabel(last)}.`
+                  : `Từ tháng ${billingLabel(first)} đến tháng ${billingLabel(last)}.`}</small>}
               </div>
 
               <div className="cinv-form-group">
@@ -332,6 +331,8 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                 <input
                   type="date"
                   className="cinv-input"
+                  min={minDate}
+                  max={periodEndDate || maxDate}
                   value={periodStartDate}
                   onChange={(e) => setPeriodStartDate(e.target.value)}
                 />
@@ -342,6 +343,8 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
                 <input
                   type="date"
                   className="cinv-input"
+                  min={periodStartDate || minDate}
+                  max={maxDate}
                   value={periodEndDate}
                   onChange={(e) => setPeriodEndDate(e.target.value)}
                 />
@@ -611,6 +614,7 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
           </div>
         </div>
 
+        {periodError && <div role="alert" className="cinv-period-error">{periodError}</div>}
         {/* Footer */}
         <div className="cinv-modal-footer">
           <button className="btn btn-secondary" onClick={onClose} disabled={loading || uploadingElectricity || uploadingWater}>
@@ -620,14 +624,14 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
             <button
               className="btn btn-outline"
               onClick={() => handleSubmit(false)}
-              disabled={loading || uploadingElectricity || uploadingWater}
+              disabled={!!periodError || loading || uploadingElectricity || uploadingWater}
             >
               {loading ? 'Đang lưu...' : 'Lưu bản nháp (DRAFT)'}
             </button>
             <button
               className="btn btn-primary"
               onClick={() => handleSubmit(true)}
-              disabled={loading || uploadingElectricity || uploadingWater}
+              disabled={!!periodError || loading || uploadingElectricity || uploadingWater}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
             >
               <CheckCircle size={16} />
@@ -638,4 +642,4 @@ export const CreateInvoiceModal: React.FC<CreateInvoiceModalProps> = ({
       </div>
     </div>
   );
-};
+}

@@ -120,10 +120,14 @@ class RoomSearchServiceTest {
                 .maxPrice(4000000.0)
                 .detectedAmenities(List.of("Điều hòa nhiệt độ"))
                 .amenityIds(List.of(1L))
+                .excludedAmenities(List.of("máy giặt"))
+                .excludedAmenityIds(List.of(2L))
                 .source("AI_SERVICE")
                 .build();
 
         when(aiServiceClient.parseNaturalLanguageQuery(query)).thenReturn(Optional.of(aiParsed));
+        when(ruleBasedQueryParser.resolveAmenityIds(List.of("Điều hòa nhiệt độ"))).thenReturn(List.of(42L));
+        when(ruleBasedQueryParser.resolveAmenityIds(List.of("máy giặt"))).thenReturn(List.of(17L));
 
         Page<Room> page = new PageImpl<>(List.of(sampleRoom));
         when(roomRepository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(page);
@@ -133,9 +137,15 @@ class RoomSearchServiceTest {
 
         assertNotNull(response);
         assertEquals("AI_SERVICE", response.getParsedQuery().getSource());
+        assertEquals(List.of(42L), response.getParsedQuery().getAmenityIds());
+        assertEquals(List.of(17L), response.getParsedQuery().getExcludedAmenityIds());
         assertEquals("Bình Thạnh", response.getParsedQuery().getDistrict());
         assertEquals(4000000.0, response.getParsedQuery().getMaxPrice());
         assertEquals(1, response.getResults().getTotalElements());
+        assertEquals(List.of(42L), response.getAppliedFilters().getAmenityIds());
+        assertEquals(List.of(17L), response.getAppliedFilters().getExcludedAmenityIds());
+        assertEquals("Bình Thạnh", response.getAppliedFilters().getDistrict());
+        assertEquals(4000000.0, response.getAppliedFilters().getMaxPrice());
         verify(aiServiceClient, times(1)).parseNaturalLanguageQuery(query);
         verify(ruleBasedQueryParser, never()).parse(any());
     }
@@ -169,6 +179,7 @@ class RoomSearchServiceTest {
 
         assertNotNull(response);
         assertEquals("RULE_BASED_FALLBACK", response.getParsedQuery().getSource());
+        assertEquals("Bình Thạnh", response.getAppliedFilters().getDistrict());
         assertEquals("Bình Thạnh", response.getParsedQuery().getDistrict());
         verify(aiServiceClient, times(1)).parseNaturalLanguageQuery(query);
         verify(ruleBasedQueryParser, times(1)).parse(query);

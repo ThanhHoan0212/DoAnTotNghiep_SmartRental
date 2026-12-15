@@ -8,7 +8,7 @@ const { outputText } = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 });
 const { loadRoomSearchPage } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
-const page = { content: [{ id: 'room-25' }], pageNumber: 1, pageSize: 24, totalElements: 35, totalPages: 2, isLast: true };
+const page = { content: [{ id: 'room-25', status: 'APPROVED' }], pageNumber: 1, pageSize: 24, totalElements: 35, totalPages: 2, isLast: true };
 
 test('manual pagination preserves every filter and uses the selected page', async () => {
   const filters = { district: 'Bình Thạnh', keyword: 'ban công', minPrice: 2000000, maxPrice: 5000000, minArea: 20, amenityIds: [1, 8], sortBy: 'price', sortDirection: 'asc' };
@@ -45,4 +45,46 @@ test('a failed manual search is distinct from a successful empty result', async 
   const result = await loadRoomSearchPage({ ...client, searchRooms: async () => empty }, {}, '', 0, 24);
   assert.equal(result.page.totalElements, 0);
   assert.deepEqual(result.page.content, []);
+});
+
+test('sorting AI results preserves the original phrase and page', async () => {
+  const phrase = 'phòng trọ Gò Vấp không có máy lạnh';
+  const sort = { sortBy: 'price', sortDirection: 'asc' };
+  const result = await loadRoomSearchPage({
+    searchByNlp: async (...args) => {
+      assert.deepEqual(args, [phrase, 1, 24, sort]);
+      return { results: page, parsedQuery: { originalQuery: phrase } };
+    },
+  }, sort, phrase, 1, 24);
+  assert.equal(result.page, page);
+});
+
+test('manual and NLP searches never display unavailable listings from a mixed page', async () => {
+  const mixed = { ...page, pageNumber: 0, totalElements: 4, totalPages: 1, isLast: true,
+    content: ['RESERVED', 'APPROVED', 'RENTED', 'HIDDEN'].map(status => ({ id: status, status })) };
+  const client = { searchRooms: async () => mixed, searchByNlp: async () => ({ results: mixed, parsedQuery: {} }) };
+  for (const phrase of ['', 'phòng Gò Vấp']) {
+    const result = await loadRoomSearchPage(client, {}, phrase, 0, 24);
+    assert.deepEqual(result.page.content.map(r => r.id), ['APPROVED']);
+    assert.equal(result.page.totalElements, 1);
+  }
+});
+
+test('an open NLP page refreshes with the exact applied filters and drops a newly reserved room', async () => {
+  const phrase = 'phòng Quận 1 hoặc Quận 3 không có máy lạnh';
+  const appliedFilters = { districts: ['Quận 1', 'Quận 3'], excludedAmenityIds: [2], sortBy: 'price', sortDirection: 'asc' };
+  let parses = 0;
+  const client = {
+    searchByNlp: async () => { parses++; return { results: page, parsedQuery: { originalQuery: phrase }, appliedFilters }; },
+    searchRooms: async filters => {
+      assert.deepEqual(filters, { ...appliedFilters, page: 1, size: 24 });
+      return { ...page, content: [], totalElements: 24, totalPages: 1 };
+    },
+  };
+  const first = await loadRoomSearchPage(client, {}, phrase, 1, 24);
+  const fresh = await loadRoomSearchPage(client, {}, phrase, 1, 24, first);
+  assert.equal(parses, 1);
+  assert.equal(fresh.parsedQuery.originalQuery, phrase);
+  assert.deepEqual(fresh.page.content, []);
+  assert.equal(fresh.page.totalPages, 1);
 });

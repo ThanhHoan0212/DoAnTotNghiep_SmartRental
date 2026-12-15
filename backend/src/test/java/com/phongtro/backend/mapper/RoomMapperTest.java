@@ -1,6 +1,8 @@
 package com.phongtro.backend.mapper;
 
 import com.phongtro.backend.dto.response.RoomSummaryResponse;
+import com.phongtro.backend.dto.request.CreateRoomRequest;
+import com.phongtro.backend.dto.request.UpdateRoomRequest;
 import com.phongtro.backend.entity.Room;
 import com.phongtro.backend.entity.RoomImage;
 import org.junit.jupiter.api.Test;
@@ -14,6 +16,19 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 class RoomMapperTest {
 
     private final RoomMapper mapper = new RoomMapper(new UserMapper());
+
+    @Test
+    void changingAddressWithoutCoordinatesDiscardsStaleLocation() {
+        var request = CreateRoomRequest.builder().title("Phòng").address("123 Điện Biên Phủ")
+                .district("Bình Thạnh").latitude(10.8).longitude(106.7).build();
+        Room room = mapper.toEntity(request, null);
+        mapper.updateEntity(room, UpdateRoomRequest.builder().title("Tin mới").address("123 Điện Biên Phủ").build());
+        assertEquals(10.8, mapper.toRoomResponse(room).getLatitude());
+        assertEquals(106.7, mapper.toRoomSummaryResponse(room).getLongitude());
+        mapper.updateEntity(room, UpdateRoomRequest.builder().ward("Phường 25").build());
+        assertNull(room.getLatitude());
+        assertNull(room.getLongitude());
+    }
 
     @Test
     void roomDetailDoesNotRepeatGalleryImagesWhenAmenitiesMultiplyFetchRows() {

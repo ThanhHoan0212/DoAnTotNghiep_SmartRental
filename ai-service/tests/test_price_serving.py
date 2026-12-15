@@ -1,3 +1,4 @@
+from datetime import date
 from unittest.mock import Mock
 
 import pytest
@@ -26,7 +27,7 @@ def service():
 
 
 def test_serving_uses_observed_segment_lags_and_explicit_forecast_period(service):
-    result = service.predict_price_trend("q7", "phòng trọ")
+    result = service.predict_price_trend("q7", "phòng trọ", as_of=date(2025, 12, 31))
     features = service.encoder.transform_single.call_args.kwargs
     assert features["lag_1_price"] == 3150000
     assert features["lag_change_rate"] == pytest.approx(.05)
@@ -34,8 +35,23 @@ def test_serving_uses_observed_segment_lags_and_explicit_forecast_period(service
     assert result.observed_month == "2025-12"
     assert result.forecast_month == "2026-01"
     assert result.current_avg_price == 3150000
+    assert result.comparison_price == result.current_avg_price
+    assert result.comparison_month == result.observed_month
+    assert result.forecast_horizon_months == 1
     assert result.data_source == "synthetic"
     assert any("mô phỏng" in factor for factor in result.factors)
+
+
+def test_legacy_model_advances_each_missing_month_without_altering_observations(service):
+    service.regressor.predict.side_effect = [[3200000], [3250000], [3400000]]
+    result = service.predict_price_trend("q7", as_of=date(2026, 2, 28))
+    assert [call.kwargs["month"] for call in service.encoder.transform_single.call_args_list] == [1, 2, 3]
+    assert result.comparison_price == 3250000
+    assert result.predicted_next_month == 3400000
+    assert result.forecast_month == "2026-03"
+    assert result.observed_month == "2025-12"
+    assert result.confidence_interval == []
+    assert len(service.recent_observations) == 3
 
 
 @pytest.mark.parametrize("missing", ["regressor", "encoder"])

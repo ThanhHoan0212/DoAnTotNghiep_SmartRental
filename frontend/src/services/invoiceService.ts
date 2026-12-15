@@ -9,10 +9,13 @@ import type {
   PreviousMeterIndexes,
   VnpayInvoicePaymentResponse,
   InvoiceStatus,
+  InvoiceTotals,
 } from '../types/invoice';
 import type { PageResponse } from './roomService';
 
 export type { InvoiceDetail, InvoiceSummary, InvoiceStatus } from '../types/invoice';
+
+export type InvoicePage = PageResponse<InvoiceSummary> & { totals: InvoiceTotals };
 
 export const invoiceService = {
   async createInvoice(payload: CreateInvoicePayload): Promise<InvoiceDetail> {
@@ -52,13 +55,13 @@ export const invoiceService = {
     status?: InvoiceStatus,
     month?: number,
     year?: number
-  ): Promise<PageResponse<InvoiceSummary>> {
+  ): Promise<InvoicePage> {
     let url = `/invoices/mine?page=${page}&size=${size}`;
     if (contractId) url += `&contractId=${contractId}`;
     if (status) url += `&status=${status}`;
     if (month) url += `&month=${month}`;
     if (year) url += `&year=${year}`;
-    const res = await api.get<PageResponse<InvoiceSummary>>(url);
+    const res = await api.get<InvoicePage>(url);
     return res.data;
   },
 
@@ -69,13 +72,13 @@ export const invoiceService = {
     status?: InvoiceStatus,
     month?: number,
     year?: number
-  ): Promise<PageResponse<InvoiceSummary>> {
+  ): Promise<InvoicePage> {
     let url = `/invoices/admin/all?page=${page}&size=${size}`;
     if (contractId) url += `&contractId=${contractId}`;
     if (status) url += `&status=${status}`;
     if (month) url += `&month=${month}`;
     if (year) url += `&year=${year}`;
-    const res = await api.get<PageResponse<InvoiceSummary>>(url);
+    const res = await api.get<InvoicePage>(url);
     return res.data;
   },
 

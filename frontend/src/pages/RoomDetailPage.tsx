@@ -4,9 +4,12 @@ import { ArrowLeft, Check, Eye, Heart, Maximize2, Phone, Mail, FileText, CheckCi
 import { Link, useParams, useNavigate } from "react-router-dom";
 import { roomService } from "../services/roomService";
 import { chatService } from "../services/chatService";
+import { watchRoomList } from '../utils/roomLists';
 import { favoriteService } from "../services/favoriteService";
 import { useAuth } from "../context/AuthContext";
 import { RentalRequestModal } from "../components/RentalRequestModal";
+import ListingReport from "../components/ListingReport";
+import DistrictTrend from "../components/DistrictTrend";
 import PriceTrendWidget from "../components/PriceTrendWidget";
 import RoomLocation from "../components/RoomLocation";
 import type { RoomDetail } from "../types/room";
@@ -14,7 +17,8 @@ import type { Contract } from "../types/contract";
 
 export default function RoomDetailPage() {
   const { id } = useParams<{ id: string }>();
-  return <RoomDetailContent key={id} />;
+  const { user } = useAuth();
+  return <RoomDetailContent key={id + ':' + (user?.id || 'guest')} />;
 }
 
 function RoomDetailContent() {
@@ -45,6 +49,7 @@ function RoomDetailContent() {
 
   // Trạng thái yêu thích
   const [isFavorited, setIsFavorited] = useState<boolean>(false);
+  const [favoriteError, setFavoriteError] = useState('');
   const [totalFavorites, setTotalFavorites] = useState<number>(0);
   const [isTogglingFav, setIsTogglingFav] = useState<boolean>(false);
 
@@ -88,18 +93,61 @@ function RoomDetailContent() {
         if (active) setIsLoading(false);
       });
 
-    // Tải trạng thái yêu thích nếu có id
-    favoriteService.checkFavoriteStatus(id)
-      .then((status) => {
-        if (!active) return;
-        setIsFavorited(status.isFavorited || status.favorited || false);
-        setTotalFavorites(status.totalFavorites || 0);
-      })
-      .catch((err) => {
-        console.warn("Không thể kiểm tra trạng thái yêu thích:", err);
-      });
     return () => { active = false; };
   }, [id, isAuthLoading, user?.id, user?.role]);
+
+  const publicRoom = !!room && ['APPROVED', 'RESERVED', 'RENTED'].includes(room.status);
+  useEffect(() => {
+    if (!id || isAuthLoading || !publicRoom || error || isTogglingFav) return;
+    return watchRoomList(
+      () => favoriteService.checkFavoriteStatus(id),
+      status => {
+        setIsFavorited(status.isFavorited ?? status.favorited ?? false);
+        setTotalFavorites(status.totalFavorites);
+      },
+      () => { /* Do not lose the last known state on a temporary network error. */ },
+    );
+  }, [id, isAuthLoading, publicRoom, error, isTogglingFav]);
+
+  useEffect(() => {
+    if (!id || room?.id !== id || isAuthLoading) return;
+    let active = true;
+    let busy = false;
+    const refresh = async () => {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        const next = await roomService.getRoomDetail(id);
+        if (!active) return;
+        setRoom(next);
+        setError(null);
+        setSelectedImage(current => {
+          if (next.images?.some(image => image.imageUrl === current)) return current;
+          return (next.images?.find(image => image.isPrimary) ?? next.images?.[0])?.imageUrl
+            || "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&w=800&q=80";
+        });
+        if (next.status !== 'APPROVED' || next.myRentalRequest) setIsRentalModalOpen(false);
+      } catch (err) {
+        if (active && err && typeof err === 'object' && 'status' in err && [403, 404].includes(Number(err.status))) {
+          setIsRentalModalOpen(false);
+          setError("Tin đăng không còn được công khai.");
+        }
+      } finally { busy = false; }
+    };
+    const retryAt = room.myRentalRequest?.retryAt;
+    const delay = retryAt ? Date.parse(retryAt) - Date.now() : 0;
+    const retryTimer = delay > 0 ? window.setTimeout(refresh, delay + 100) : undefined;
+    const timer = window.setInterval(refresh, 15000);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      clearTimeout(retryTimer);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [id, room?.id, room?.myRentalRequest?.retryAt, isAuthLoading, user?.id, createdContract?.id]);
 
   const handleToggleFavorite = async () => {
     if (!room) return;
@@ -113,13 +161,14 @@ function RoomDetailContent() {
     }
 
     try {
+      setFavoriteError('');
       setIsTogglingFav(true);
       const res = await favoriteService.toggleFavorite(room.id);
       const nextState = res.isFavorited !== undefined ? res.isFavorited : (res.favorited ?? !isFavorited);
       setIsFavorited(nextState);
       setTotalFavorites(res.totalFavorites);
     } catch (err) {
-      console.error("Lỗi lưu yêu thích:", err);
+      setFavoriteError(err instanceof Error ? err.message : 'Chưa cập nhật được yêu thích. Vui lòng thử lại.');
     } finally {
       setIsTogglingFav(false);
     }
@@ -134,12 +183,16 @@ function RoomDetailContent() {
       })) navigate("/login");
       return;
     }
-    setIsRentalModalOpen(true);
+    if (room?.status === 'APPROVED' && !room.myRentalRequest) setIsRentalModalOpen(true);
   };
 
   const handleRentalSuccess = (contract: Contract) => {
     setIsRentalModalOpen(false);
     setCreatedContract(contract);
+    setRoom(current => current && ({
+      ...current,
+      myRentalRequest: { id: contract.id, status: contract.status, createdAt: contract.createdAt },
+    }));
   };
 
   if (isLoading) {
@@ -167,6 +220,7 @@ function RoomDetailContent() {
     );
   }
 
+  const request = room.myRentalRequest;
   const isOwner = user?.id === room.landlord?.id;
   const isRented = room.status === "RENTED" || room.status === "RESERVED";
 
@@ -179,7 +233,7 @@ function RoomDetailContent() {
         </Link>
 
         {/* Thông báo gửi yêu cầu thuê phòng thành công */}
-        {createdContract && (
+        {createdContract && request?.id === createdContract.id && request.status === 'PENDING' && (
           <div
             style={{
               background: '#ecfdf5',
@@ -285,7 +339,7 @@ function RoomDetailContent() {
               </span>
               {viewNotice && <small style={{ width: '100%', color: '#64748b' }}>{viewNotice}</small>}
 
-              {totalFavorites > 0 && (
+              {publicRoom && totalFavorites > 0 && (
                 <span style={{ fontSize: '13px', color: '#e11d48', display: 'flex', alignItems: 'center', gap: '4px' }}>
                   <Heart size={15} fill="#e11d48" /> {totalFavorites} người quan tâm
                 </span>
@@ -383,6 +437,19 @@ function RoomDetailContent() {
               </div>
             ) : !['APPROVED', 'RESERVED', 'RENTED'].includes(room.status) ? (
               <p>Tin chưa được công khai, chưa thể gửi yêu cầu thuê.</p>
+            ) : request && (!request.retryAt || !isRented) ? (
+              <div role="status" style={{ marginBottom: 16, padding: 14, borderRadius: 10, background: '#f0f6f2' }}>
+                <strong>{request.retryAt ? 'Đã gửi yêu cầu trong 24 giờ qua'
+                  : request.status === 'PENDING' ? 'Đã gửi yêu cầu · Chờ chủ nhà mở cọc'
+                  : request.status === 'AWAITING_DEPOSIT' ? 'Chủ nhà đã mở thanh toán cọc'
+                  : 'Bạn đã có hợp đồng cho phòng này'}</strong>
+                {request.retryAt && <p style={{ marginBlock: 8 }}>Bạn có thể gửi lại từ{' '}
+                  <time dateTime={request.retryAt}>{new Date(request.retryAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</time> (giờ Việt Nam).
+                </p>}
+                <Link to={`/contracts/${request.id}`} className="btn btn-outline btn-full" style={{ marginTop: 10 }}>
+                  {request.status === 'AWAITING_DEPOSIT' ? 'Xem và thanh toán cọc' : 'Xem yêu cầu đã gửi'}
+                </Link>
+              </div>
             ) : isRented ? (
               <button
                 type="button"
@@ -444,7 +511,8 @@ function RoomDetailContent() {
               </a>
             )}
 
-            <button
+            {publicRoom && favoriteError && <p role="alert" className="inline-action-error">{favoriteError}</p>}
+            {publicRoom && <button
               className="btn btn-outline btn-full"
               type="button"
               onClick={handleToggleFavorite}
@@ -465,16 +533,20 @@ function RoomDetailContent() {
                 fill={isFavorited ? '#e11d48' : 'none'}
               />
               {isFavorited ? "Đã quan tâm tin này" : "Lưu tin đăng"}
-            </button>
+            </button>}
           </aside>
         </div>
+        {isAuthenticated && !isOwner && ['APPROVED','RESERVED','RENTED'].includes(room.status) &&
+          <ListingReport key={room.id} roomId={room.id} />}
         <PriceTrendWidget room={room} />
+        <DistrictTrend key={room.district} district={room.district} />
       </div>
 
       {/* Modal gửi yêu cầu thuê phòng */}
       <RentalRequestModal
         room={room}
-        isOpen={isRentalModalOpen}
+        isOpen={isRentalModalOpen && !request && room.status === 'APPROVED'}
+        onBlocked={next => { setRoom(next); setIsRentalModalOpen(false); }}
         onClose={() => setIsRentalModalOpen(false)}
         onSuccess={handleRentalSuccess}
       />

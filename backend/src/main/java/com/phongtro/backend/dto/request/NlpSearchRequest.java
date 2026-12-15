@@ -17,6 +17,8 @@ public class NlpSearchRequest {
     @NotBlank(message = "Câu truy vấn tìm kiếm không được để trống")
     @Schema(description = "Câu tìm kiếm tự nhiên của người dùng", example = "tìm phòng trọ khép kín ở Bình Thạnh dưới 4 triệu có điều hòa và máy giặt")
     private String queryText;
+    private String sortBy;
+    private String sortDirection;
 
     @Schema(description = "Số trang (bắt đầu từ 0)", example = "0", defaultValue = "0")
     @Builder.Default

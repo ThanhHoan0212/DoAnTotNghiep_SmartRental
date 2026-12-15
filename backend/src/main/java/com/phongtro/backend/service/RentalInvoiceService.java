@@ -1,6 +1,5 @@
 package com.phongtro.backend.service;
 
-import com.phongtro.backend.common.PageResponse;
 import com.phongtro.backend.dto.invoice.InvoiceDtos.*;
 import com.phongtro.backend.entity.InvoiceStatus;
 import org.springframework.web.multipart.MultipartFile;
@@ -24,9 +23,9 @@ public interface RentalInvoiceService {
 
     List<InvoiceSummaryResponse> getInvoicesByContract(UUID contractId, String email);
 
-    PageResponse<InvoiceSummaryResponse> getMyInvoices(int page, int size, UUID contractId, InvoiceStatus status, Integer month, Integer year, String email);
+    InvoicePage getMyInvoices(int page, int size, UUID contractId, InvoiceStatus status, Integer month, Integer year, String email);
 
-    PageResponse<InvoiceSummaryResponse> getAllInvoicesAdmin(int page, int size, UUID contractId, InvoiceStatus status, Integer month, Integer year, String email);
+    InvoicePage getAllInvoicesAdmin(int page, int size, UUID contractId, InvoiceStatus status, Integer month, Integer year, String email);
 
     PreviousMeterIndexesResponse getPreviousMeterIndexes(UUID contractId, String email);
 

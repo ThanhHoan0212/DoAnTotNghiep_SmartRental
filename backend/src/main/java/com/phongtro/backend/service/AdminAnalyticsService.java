@@ -18,7 +18,7 @@ public class AdminAnalyticsService {
     public record Report(LocalDate from, LocalDate to, Map<String, Object> snapshot,
             List<Map<String, Object>> monthly, List<Map<String, Object>> roomStatuses,
             List<Map<String, Object>> userRoles, List<Map<String, Object>> districts,
-            List<Map<String, Object>> contractStatuses) {}
+            List<Map<String, Object>> contractStatuses, List<Map<String, Object>> demand) {}
 
     @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public Report report(LocalDate from, LocalDate to) {
@@ -30,7 +30,8 @@ public class AdminAnalyticsService {
         Timestamp since = Timestamp.from(start.atStartOfDay(ZONE).toInstant());
         Timestamp until = Timestamp.from(end.plusDays(1).atStartOfDay(ZONE).toInstant());
         Map<String, Object> snapshot = jdbc.queryForMap("""
-            SELECT (SELECT COUNT(*) FROM users) AS "totalUsers",
+            SELECT (SELECT COUNT(*) FROM favorites) AS "savedNow",
+              (SELECT COUNT(*) FROM users) AS "totalUsers",
               (SELECT COUNT(*) FROM users WHERE status = 'ACTIVE') AS "activeUsers",
               (SELECT COUNT(*) FROM rooms) AS "totalRooms",
               (SELECT COUNT(*) FROM rooms WHERE status = 'PENDING') AS "pendingRooms",
@@ -70,6 +71,12 @@ public class AdminAnalyticsService {
                   FROM rooms WHERE status IN ('APPROVED','RESERVED','RENTED')
                   GROUP BY district ORDER BY count DESC, district LIMIT 10
                   """),
-                jdbc.queryForList("SELECT status AS label, COUNT(*) AS count FROM contracts WHERE created_at >= ? AND created_at < ? GROUP BY status ORDER BY count DESC", since, until));
+                jdbc.queryForList("SELECT status AS label, COUNT(*) AS count FROM contracts WHERE created_at >= ? AND created_at < ? GROUP BY status ORDER BY count DESC", since, until),
+                jdbc.queryForList("""
+                    SELECT to_char(day,'YYYY-MM') AS month, district, sum(views) AS views,
+                           sum(saves) AS saves, sum(searches) AS searches
+                    FROM rental_demand_daily WHERE day BETWEEN ? AND ?
+                    GROUP BY 1,2 ORDER BY 1 DESC,2
+                    """, start, end));
     }
 }

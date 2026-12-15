@@ -84,6 +84,23 @@ class ContractWorkflowRegressionTest {
         assertEquals(3,summary.totalInvoicesCount());
         assertEquals(2,summary.unpaidInvoicesCount());
     }
+    @Test void debtUsesRecordedReceiptsWithoutOffsettingAnotherInvoice() {
+        c.setDepositPaidAt(null);
+        c.setStatus(ContractStatus.PENDING);
+        RentalInvoiceService invoices = mock(RentalInvoiceService.class);
+        var shortPaid = InvoiceSummaryResponse.builder().status(InvoiceStatus.REVIEW)
+                .totalAmount(2450000.).paidAmount(1000000.).build();
+        var overPaid = InvoiceSummaryResponse.builder().status(InvoiceStatus.REVIEW)
+                .totalAmount(500000.).paidAmount(600000.).build();
+        when(invoices.getInvoicesByContract(c.getId(),tenant.getEmail())).thenReturn(List.of(
+                invoice(InvoiceStatus.OVERDUE,2450000.), shortPaid, overPaid));
+        var summary = new ContractActivityLogServiceImpl(mock(ContractActivityLogRepository.class),contracts,users,
+                mock(RentalInvoiceRepository.class),invoices).getFinancialSummary(c.getId(),tenant.getEmail());
+        assertEquals(1600000.,summary.totalPaidInvoiceAmount());
+        assertEquals(3900000.,summary.totalRemainingInvoiceAmount());
+        assertEquals(3900000.,summary.totalDebt());
+        assertEquals(2,summary.unpaidInvoicesCount());
+    }
     @Test void depositMustBeWholeVndWithinPaymentGatewayRange() {
         room.setStatus(RoomStatus.APPROVED);
         for (double amount : new double[]{0,4999,5000.5,10000000000.,Double.NaN,Double.POSITIVE_INFINITY}) {
@@ -96,6 +113,7 @@ class ContractWorkflowRegressionTest {
         assertEquals(5,created.getPaymentDueDay());
     }
     private InvoiceSummaryResponse invoice(InvoiceStatus status, double amount) {
-        return InvoiceSummaryResponse.builder().id(UUID.randomUUID()).status(status).totalAmount(amount).build();
+        return InvoiceSummaryResponse.builder().id(UUID.randomUUID()).status(status).totalAmount(amount)
+                .paidAmount(status == InvoiceStatus.PAID ? amount : null).build();
     }
 }

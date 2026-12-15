@@ -73,7 +73,7 @@ public class SmartCaServiceImpl implements SmartCaService {
                     || SigningCertificateValidator.normalizeSerial(cert.getSerialNumber()).equals(SigningCertificateValidator.normalizeSerial(requested))).findFirst()
                     .orElseThrow(()->invalid("Chưa có chứng thư số phù hợp. Vui lòng cấp và kích hoạt chứng thư trên SmartCA trước khi ký."));
             var cert=certificates.validate(selected.getCertificatePem(),selected.getChainPem(),selected.getSerialNumber(),identity);
-            var prepared=pdf.prepare(document.getPdfData(),cert,txn.getRequestedAt());
+            var prepared=pdf.prepare(document.getPdfData(),cert,txn.getRequestedAt(),tenant,user.getFullName(),txn.getId(),hostedUat);
             txn.setPreparedPdf(prepared.pdf()); txn.setSignedAttributes(prepared.attributes()); dataHash=prepared.hash();
             txn.setCertificatePem(selected.getCertificatePem()); txn.setChainPem(selected.getChainPem());
             txn.setCertificateSerial(selected.getSerialNumber()); txn.setCertificateSubject(cert.getSubjectX500Principal().getName());
@@ -176,9 +176,15 @@ public class SmartCaServiceImpl implements SmartCaService {
         var doc=documents.findById(id).orElse(null);
         if (doc==null) {
             if (c.getDocumentContent()==null || c.getDocumentContent().isBlank()) throw invalid("Hợp đồng chưa có văn bản đã thống nhất.");
+            if (c.getTenantSignedAt()!=null || c.getLandlordSignedAt()!=null) {
+                if (c.getDocumentHash()!=null && !c.getDocumentHash().equals(ContractDocument.hash(c.getDocumentContent())))
+                    throw invalid("Nội dung hợp đồng không khớp hồ sơ đã ký.");
+                return pdf.renderReceipt(c, Boolean.TRUE.equals(c.getTenantSignatureSandbox()) || Boolean.TRUE.equals(c.getLandlordSignatureSandbox()));
+            }
             return pdf.render(c.getContractCode(),c.getDocumentContent(),false,signingConfig.isHostedUat());
         }
         if (!doc.getContentHash().equals(ContractDocument.hash(c.getDocumentContent()))) throw invalid("Nội dung hợp đồng không khớp PDF đã lưu.");
+        if (doc.isSandbox() && (c.getTenantSignedAt()!=null || c.getLandlordSignedAt()!=null)) return pdf.renderReceipt(c, true);
         if (!doc.isSandbox() && doc.getRevision()>0 && pdf.verifyAll(doc.getPdfData())!=doc.getRevision()) throw invalid("Số chữ ký trong PDF không khớp hồ sơ.");
         return doc.getPdfData();
     }

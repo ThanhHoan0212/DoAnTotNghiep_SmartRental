@@ -1,5 +1,7 @@
 import { validDeposit } from '../utils/contractWorkflow';
-import React, { useState } from 'react';
+import { ApiError } from '../services/apiResponse';
+import { roomService } from '../services/roomService';
+import React, { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Calendar, DollarSign, FileText, AlertCircle, CheckCircle2, X, ShieldAlert } from 'lucide-react';
 import type { RoomDetail } from '../types/room';
@@ -12,6 +14,7 @@ interface RentalRequestModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: (contract: Contract) => void;
+  onBlocked: (current: RoomDetail) => void;
 }
 
 export const RentalRequestModal: React.FC<RentalRequestModalProps> = ({
@@ -19,6 +22,7 @@ export const RentalRequestModal: React.FC<RentalRequestModalProps> = ({
   isOpen,
   onClose,
   onSuccess,
+  onBlocked,
 }) => {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -46,6 +50,7 @@ export const RentalRequestModal: React.FC<RentalRequestModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
+  const submitting = useRef(false);
   if (!isOpen) return null;
 
   // Cập nhật ngày kết thúc khi thay đổi thời hạn
@@ -66,6 +71,7 @@ export const RentalRequestModal: React.FC<RentalRequestModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting.current || room.myRentalRequest || room.status !== 'APPROVED') return;
     setError(null);
 
     if (!isVerified) {
@@ -89,6 +95,7 @@ export const RentalRequestModal: React.FC<RentalRequestModalProps> = ({
     }
 
     try {
+      submitting.current = true;
       setIsSubmitting(true);
       const contract = await contractService.createContract({
         roomId: room.id,
@@ -99,10 +106,14 @@ export const RentalRequestModal: React.FC<RentalRequestModalProps> = ({
       });
       onSuccess(contract);
     } catch (err: unknown) {
-      console.error('Lỗi khi gửi yêu cầu thuê phòng:', err);
+      if (err instanceof ApiError && (err.status === 409 || err.status === 429)) {
+        const latest = await roomService.getRoomDetail(room.id).catch(() => null);
+        if (latest?.myRentalRequest) return onBlocked(latest);
+      }
       const msg = err instanceof Error ? err.message : 'Không thể tạo yêu cầu thuê phòng. Vui lòng thử lại sau.';
       setError(msg);
     } finally {
+      submitting.current = false;
       setIsSubmitting(false);
     }
   };
@@ -283,6 +294,10 @@ export const RentalRequestModal: React.FC<RentalRequestModalProps> = ({
               </div>
             </div>
 
+            <p style={{ fontSize: 14, lineHeight: 1.5 }}>
+              Mỗi tài khoản chỉ được gửi một yêu cầu cho phòng này trong 24 giờ, kể cả khi hủy hoặc bị từ chối.
+              Bạn vẫn có thể yêu cầu phòng khác.
+            </p>
             {/* Tiền đặt cọc đề xuất */}
             <div style={{ marginBottom: '18px' }}>
               <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '8px' }}>

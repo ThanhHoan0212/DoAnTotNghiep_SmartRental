@@ -1,12 +1,16 @@
-import { useState, useEffect, useCallback, useRef } from "react";
-import { useSearchParams } from "react-router-dom";
-import { SlidersHorizontal, ChevronDown } from 'lucide-react';
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
+import { useNavigationType, useSearchParams } from "react-router-dom";
+import {
+  ArrowDownUp, ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, CircleAlert,
+  History, LayoutGrid, List, LoaderCircle, Search, SearchX, SlidersHorizontal, Sparkles, X,
+} from 'lucide-react';
 import RoomCard from "../components/RoomCard";
 import { roomService } from "../services/roomService";
 import { searchHistoryService } from "../services/searchHistoryService";
-import { favoriteService } from "../services/favoriteService";
+import { useFavoriteRoomIds } from "../hooks/useFavoriteRoomIds";
 import { useAuth } from "../hooks/useAuth";
 import { useRoomSearch } from "../hooks/useRoomSearch";
+import '../components/RoomResults.css';
 import './RoomsPage.css';
 import type { SearchHistoryItem } from "../types/favorite";
 import type {
@@ -16,36 +20,77 @@ import type {
 } from "../types/room";
 
 const PROMPT_SUGGESTIONS = [
-  "Bình Thạnh dưới 4 triệu có điều hòa và máy giặt",
+  "Gò Vấp dưới 3 triệu",
+  "Bình Thạnh có máy lạnh",
   "Studio Quận 1 có ban công",
-  "Phòng trọ khép kín Thủ Đức dưới 5tr",
-  "Gò Vấp tầm 3 triệu có tủ lạnh",
+  "Thủ Đức từ 25 m²",
 ];
+
+const SORT_OPTIONS = [
+  { sortBy: 'createdAt', sortDirection: 'desc', label: 'Mới nhất' },
+  { sortBy: 'createdAt', sortDirection: 'asc', label: 'Cũ nhất' },
+  { sortBy: 'price', sortDirection: 'asc', label: 'Giá thấp đến cao' },
+  { sortBy: 'price', sortDirection: 'desc', label: 'Giá cao đến thấp' },
+  { sortBy: 'area', sortDirection: 'desc', label: 'Diện tích lớn nhất' },
+  { sortBy: 'area', sortDirection: 'asc', label: 'Diện tích nhỏ nhất' },
+  { sortBy: 'viewCount', sortDirection: 'desc', label: 'Xem nhiều nhất' },
+  { sortBy: 'viewCount', sortDirection: 'asc', label: 'Xem ít nhất' },
+] as const;
+
+const DEFAULT_DISTRICTS = [
+  'Quận 1', 'Quận 3', 'Quận 4', 'Quận 5', 'Quận 7', 'Quận 10', 'Bình Thạnh',
+  'Gò Vấp', 'Phú Nhuận', 'Tân Bình', 'Tân Phú', 'Thủ Đức', 'Bình Tân', 'Quận 8', 'Quận 12',
+];
+
+const formatMillions = (price: number) =>
+  (price / 1_000_000).toLocaleString("vi-VN", { maximumFractionDigits: 6 });
 
 const PRICE_PRESETS = [
   { label: "Tất cả", min: undefined, max: undefined },
-  { label: "Dưới 3 triệu", min: undefined, max: 3000000 },
-  { label: "3 - 5 triệu", min: 3000000, max: 5000000 },
-  { label: "5 - 8 triệu", min: 5000000, max: 8000000 },
-  { label: "Trên 8 triệu", min: 8000000, max: undefined },
+  { label: "Đến 3 triệu", min: undefined, max: 3000000 },
+  { label: "3 – 5 triệu", min: 3000000, max: 5000000 },
+  { label: "5 – 8 triệu", min: 5000000, max: 8000000 },
+  { label: "Từ 8 triệu", min: 8000000, max: undefined },
 ];
 
 const AREA_PRESETS = [
   { label: "Tất cả", min: undefined, max: undefined },
-  { label: "Dưới 20m²", min: undefined, max: 20 },
-  { label: "20 - 30m²", min: 20, max: 30 },
-  { label: "30 - 45m²", min: 30, max: 45 },
-  { label: "Trên 45m²", min: 45, max: undefined },
+  { label: "Đến 20 m²", min: undefined, max: 20 },
+  { label: "20 – 30 m²", min: 20, max: 30 },
+  { label: "30 – 45 m²", min: 30, max: 45 },
+  { label: "Từ 45 m²", min: 45, max: undefined },
 ];
 
-export default function RoomsPage() {
-  const [searchParams] = useSearchParams();
-  const urlDistrict = searchParams.get("district") || "";
-  const urlKeyword = searchParams.get("q") || searchParams.get("keyword") || "";
-  return <RoomsSearch key={searchParams.toString()} urlDistrict={urlDistrict} urlKeyword={urlKeyword} />;
+function rangeLabel(min: number | undefined, max: number | undefined, unit: 'triệu' | 'm²') {
+  const format = unit === 'triệu' ? formatMillions : (value: number) => value.toLocaleString('vi-VN');
+  if (min != null && max != null) return min === max
+    ? `${format(min)} ${unit}` : `${format(min)} – ${format(max)} ${unit}`;
+  if (min != null) return `Từ ${format(min)} ${unit}`;
+  if (max != null) return `Đến ${format(max)} ${unit}`;
+  return '';
 }
 
-function RoomsSearch({ urlDistrict, urlKeyword }: { urlDistrict: string; urlKeyword: string }) {
+type RoomsPageProps = { assistantSlot?: (node: HTMLDivElement | null) => void };
+
+export default function RoomsPage({ assistantSlot }: RoomsPageProps) {
+  const [searchParams] = useSearchParams();
+  const navigationType = useNavigationType();
+  useLayoutEffect(() => {
+    if (navigationType === 'PUSH') window.scrollTo(0, 0);
+  }, [navigationType, searchParams]);
+  const urlDistrict = searchParams.get("district") || "";
+  const urlKeyword = searchParams.get("q") || searchParams.get("keyword") || "";
+  return <RoomsSearch assistantSlot={assistantSlot} initialAi={searchParams.get("ai") || ""} key={searchParams.toString()} urlDistrict={urlDistrict} urlKeyword={urlKeyword} />;
+}
+
+function RoomsSearch({ assistantSlot, initialAi, urlDistrict, urlKeyword }: RoomsPageProps & {
+  initialAi: string; urlDistrict: string; urlKeyword: string;
+}) {
+  const [layout, setLayout] = useState<'grid' | 'list'>('grid');
+  const resultsClass = `room-grid room-results ${layout === 'grid' ? 'room-results-grid' : 'find-list'}`;
+  const [showHistory, setShowHistory] = useState(false);
+  const resultsRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const [amenities, setAmenities] = useState<Amenity[]>([]);
   const [districtCounts, setDistrictCounts] = useState<DistrictCountResponse[]>([]);
   const [catalogAttempt, setCatalogAttempt] = useState(0);
@@ -54,7 +99,7 @@ function RoomsSearch({ urlDistrict, urlKeyword }: { urlDistrict: string; urlKeyw
   const catalogFailed = !catalogLoading && catalogOutcome?.failed;
 
   // AI NLP Search state
-  const [nlpQuery, setNlpQuery] = useState("");
+  const [nlpQuery, setNlpQuery] = useState(initialAi);
 
   // Advanced Filters State
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(Boolean(urlDistrict || urlKeyword));
@@ -65,23 +110,22 @@ function RoomsSearch({ urlDistrict, urlKeyword }: { urlDistrict: string; urlKeyw
   const selectedDistrict = filters.district || '';
   const { minPrice, maxPrice, minArea, maxArea, sortBy, sortDirection } = filters;
   const selectedAmenityIds = filters.amenityIds || [];
+  const excludedAmenityIds = filters.excludedAmenityIds || [];
   const {
     rooms, isLoading, isNlpLoading, parsedQuery, error: searchError,
     pageNumber, totalElements, totalPages, pageSize, retry, goToPage,
     searchByNlp, clearNlpSearch, nlpQuery: activeNlpQuery, requestKey,
-  } = useRoomSearch(filters);
+  } = useRoomSearch(filters, initialAi);
   const updateFilters = (patch: Partial<RoomSearchRequest>) => {
+    if (activeNlpQuery) setNlpQuery('');
     clearNlpSearch();
     setFilters(previous => ({ ...previous, ...patch }));
   };
-  const setKeyword = (keyword: string) => updateFilters({ keyword });
-  const setSelectedDistrict = (district: string) => updateFilters({ district });
-  const setMinPrice = (minPrice?: number) => updateFilters({ minPrice });
-  const setMaxPrice = (maxPrice?: number) => updateFilters({ maxPrice });
-  const setMinArea = (minArea?: number) => updateFilters({ minArea });
-  const setMaxArea = (maxArea?: number) => updateFilters({ maxArea });
-  const setSortBy = (sortBy: RoomSearchRequest['sortBy']) => updateFilters({ sortBy });
-  const setSortDirection = (sortDirection: RoomSearchRequest['sortDirection']) => updateFilters({ sortDirection });
+  const sortIndex = SORT_OPTIONS.findIndex(option => option.sortBy === sortBy && option.sortDirection === sortDirection);
+  const changeSort = (index: number) => {
+    const { sortBy, sortDirection } = SORT_OPTIONS[index];
+    setFilters(prev => ({ ...prev, sortBy, sortDirection }));
+  };
 
   // Search History State
   const { isAuthenticated, user } = useAuth();
@@ -109,19 +153,7 @@ function RoomsSearch({ urlDistrict, urlKeyword }: { urlDistrict: string; urlKeyw
     return () => { active = false; };
   }, [isAuthenticated, owner]);
 
-  // Favorite Rooms State: theo dõi các phòng người dùng đã lưu để hiển thị tim đỏ
-  const [favorites, setFavorites] = useState<{ owner: string; ids: Set<string> }>({ owner, ids: new Set() });
-  const favoriteRoomIds = isAuthenticated && favorites.owner === owner ? favorites.ids : new Set<string>();
-
-  useEffect(() => {
-    let active = true;
-    if (isAuthenticated) {
-      favoriteService.getMyFavoriteRoomIds()
-        .then((ids) => { if (active) setFavorites({ owner, ids: new Set(ids) }); })
-        .catch((err) => console.warn("Lỗi tải danh sách ID phòng yêu thích:", err));
-    }
-    return () => { active = false; };
-  }, [isAuthenticated, owner]);
+  const { favoriteRoomIds, updateFavorite } = useFavoriteRoomIds(isAuthenticated ? owner : undefined);
 
   const handleDeleteHistoryItem = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -144,12 +176,17 @@ function RoomsSearch({ urlDistrict, urlKeyword }: { urlDistrict: string; urlKeyw
   };
 
   const handleApplyHistory = (item: SearchHistoryItem) => {
-    if (item.queryText) {
-      setNlpQuery(item.queryText);
+    setShowHistory(false);
+    const sorting = { sortBy: item.sortBy || 'createdAt', sortDirection: item.sortDirection || 'desc' } as const;
+    if (item.queryText && item.mode !== 'MANUAL') {
+      setFilters(sorting);
       handleNlpSearch(item.queryText);
     } else {
-      updateFilters({ keyword: '', district: item.district || '', minPrice: item.minPrice,
-        maxPrice: item.maxPrice, minArea: undefined, maxArea: undefined, amenityIds: [] });
+      setNlpQuery('');
+      updateFilters({ ...sorting, keyword: item.queryText || '', district: item.district || '',
+        minPrice: item.minPrice ?? undefined, maxPrice: item.maxPrice ?? undefined,
+        minArea: item.minArea ?? undefined, maxArea: item.maxArea ?? undefined,
+        amenityIds: item.amenityIds ?? [], excludedAmenityIds: item.excludedAmenityIds ?? [] });
       setShowAdvancedFilters(true);
     }
   };
@@ -168,563 +205,326 @@ function RoomsSearch({ urlDistrict, urlKeyword }: { urlDistrict: string; urlKeyw
     return () => { active = false; };
   }, [catalogAttempt]);
 
+  // Keep counts in the expanded district selector in sync with the current stock.
+  useEffect(() => {
+    if (!showAdvancedFilters || isLoading || searchError) return;
+    let active = true;
+    roomService.getDistrictRoomCounts()
+      .then(counts => { if (active) setDistrictCounts(counts); })
+      .catch(() => { /* Keep the last successful summary until the next refresh. */ });
+    return () => { active = false; };
+  }, [showAdvancedFilters, rooms, isLoading, searchError]);
+
   // Save criteria once after a successful first page, not again on every page change.
   const savedHistoryKey = useRef('');
   useEffect(() => {
     const historyKey = JSON.stringify([owner, requestKey]);
     if (isLoading || searchError || !isAuthenticated || pageNumber !== 0 || savedHistoryKey.current === historyKey) return;
-    if (!(activeNlpQuery || keyword.trim() || selectedDistrict || minPrice !== undefined || maxPrice !== undefined)) return;
+    if (!(activeNlpQuery || keyword.trim() || selectedDistrict || minPrice != null || maxPrice != null ||
+      minArea != null || maxArea != null || filters.amenityIds?.length || filters.excludedAmenityIds?.length)) return;
     savedHistoryKey.current = historyKey;
-    searchHistoryService.saveSearchHistory(activeNlpQuery ? { queryText: activeNlpQuery } : {
-      queryText: keyword.trim() || undefined, district: selectedDistrict || undefined, minPrice, maxPrice,
+    const criteria = activeNlpQuery ? parsedQuery : filters;
+    searchHistoryService.saveSearchHistory({
+      mode: activeNlpQuery ? 'AI' : 'MANUAL', queryText: activeNlpQuery || keyword.trim() || undefined,
+      district: parsedQuery?.districts && parsedQuery.districts.length > 1 ? undefined : criteria?.district || undefined,
+      minPrice: criteria?.minPrice, maxPrice: criteria?.maxPrice, minArea: criteria?.minArea, maxArea: criteria?.maxArea,
+      amenityIds: criteria?.amenityIds, excludedAmenityIds: criteria?.excludedAmenityIds, sortBy, sortDirection,
     }).then(() => loadRecentSearches()).catch(() => {});
   }, [isLoading, searchError, isAuthenticated, pageNumber, requestKey, owner, activeNlpQuery, keyword,
-    selectedDistrict, minPrice, maxPrice, loadRecentSearches]);
+    selectedDistrict, minPrice, maxPrice, minArea, maxArea, filters, parsedQuery, sortBy, sortDirection, loadRecentSearches]);
 
   // Execute AI NLP Search
   const handleNlpSearch = (queryTextToRun?: string) => {
     const query = (queryTextToRun || nlpQuery).trim();
     if (!query) return;
 
+    setShowHistory(false);
+    setShowAdvancedFilters(false);
     setNlpQuery(query);
     searchByNlp(query);
   };
 
   // Clear AI search and return to standard filter
   const handleClearAiSearch = () => {
-    clearNlpSearch();
+    if (activeNlpQuery) clearNlpSearch();
     setNlpQuery("");
+    inputRef.current?.focus();
   };
 
   // Toggle single amenity ID
   const handleAmenityToggle = (id: number) => {
     updateFilters({ amenityIds: selectedAmenityIds.includes(id)
-      ? selectedAmenityIds.filter(item => item !== id) : [...selectedAmenityIds, id] });
+      ? selectedAmenityIds.filter(item => item !== id) : [...selectedAmenityIds, id],
+      excludedAmenityIds: excludedAmenityIds.filter(item => item !== id) });
+  };
+  const toggleExcluded = (id: number) => {
+    updateFilters({ excludedAmenityIds: excludedAmenityIds.includes(id)
+      ? excludedAmenityIds.filter(item => item !== id) : [...excludedAmenityIds, id],
+      amenityIds: selectedAmenityIds.filter(item => item !== id) });
   };
 
   // Reset all manual filters
   const handleResetFilters = () => {
     updateFilters({ keyword: '', district: '', minPrice: undefined, maxPrice: undefined,
-      minArea: undefined, maxArea: undefined, amenityIds: [], sortBy: 'createdAt', sortDirection: 'desc' });
+      minArea: undefined, maxArea: undefined, amenityIds: [], excludedAmenityIds: [], sortBy: 'createdAt', sortDirection: 'desc' });
     setNlpQuery("");
   };
 
-  // Count active manual filters
-  const activeFilterCount =
-    (keyword ? 1 : 0) +
-    (selectedDistrict ? 1 : 0) +
-    (minPrice || maxPrice ? 1 : 0) +
-    (minArea || maxArea ? 1 : 0) +
-    selectedAmenityIds.length;
+  const amenityName = (id: number) => amenities.find(item => item.id === id)?.name || `Tiện ích #${id}`;
+  const priceIndex = PRICE_PRESETS.findIndex(p => p.min === minPrice && p.max === maxPrice);
+  const areaIndex = AREA_PRESETS.findIndex(p => p.min === minArea && p.max === maxArea);
+  const priceLabel = rangeLabel(minPrice, maxPrice, 'triệu');
+  const areaLabel = rangeLabel(minArea, maxArea, 'm²');
+  const districtOptions = districtCounts.length
+    ? districtCounts.map(item => ({ district: item.district, label: `${item.district} (${item.count} phòng)` }))
+    : DEFAULT_DISTRICTS.map(district => ({ district, label: district }));
+
+  const manualTags = [
+    { label: keyword.trim() && `“${keyword.trim()}”`, remove: () => updateFilters({ keyword: '' }) },
+    { label: selectedDistrict, remove: () => updateFilters({ district: '' }) },
+    { label: priceLabel, remove: () => updateFilters({ minPrice: undefined, maxPrice: undefined }) },
+    { label: areaLabel, remove: () => updateFilters({ minArea: undefined, maxArea: undefined }) },
+    ...selectedAmenityIds.map(id => ({ label: amenityName(id), remove: () => handleAmenityToggle(id) })),
+    ...excludedAmenityIds.map(id => ({ label: 'Không có ' + amenityName(id), remove: () => toggleExcluded(id) })),
+  ].filter(tag => tag.label);
+  const aiTags = parsedQuery ? [
+    parsedQuery.districts?.join(' hoặc ') || parsedQuery.district,
+    rangeLabel(parsedQuery.minPrice, parsedQuery.maxPrice, 'triệu'),
+    rangeLabel(parsedQuery.minArea, parsedQuery.maxArea, 'm²'),
+    ...(parsedQuery.detectedAmenities ?? []),
+    ...(parsedQuery.amenityGroups ?? []).map(group => group.join(' hoặc ')),
+    ...(parsedQuery.excludedAmenities ?? []).map(name => 'Không có ' + name),
+    parsedQuery.keyword !== 'phòng trọ' && parsedQuery.keyword,
+  ].filter(Boolean) : [];
+
+  const focusResults = () => {
+    resultsRef.current?.focus({ preventScroll: true });
+    resultsRef.current?.scrollIntoView({ block: 'start' });
+  };
+  const changePage = (page: number) => {
+    goToPage(page);
+    focusResults();
+  };
 
   return (
     <main className="page rooms-page">
       <div className="container">
-        {/* Header Title */}
-        <div className="rooms-header" style={{ marginBottom: 20 }}>
-          <div>
-            <h1 style={{ margin: "8px 0" }}>Tìm phòng trọ</h1>
-            <p style={{ color: "#738174", margin: 0 }}>
-              Chọn khu vực, mức giá và tiện ích phù hợp với bạn.
-            </p>
-          </div>
+        <div className="find-heading">
+          <h1>Tìm phòng trọ</h1>
+          {recentSearches.length > 0 && (
+            <button type="button" className="btn btn-outline find-history-toggle" aria-label="Tìm kiếm gần đây"
+              aria-expanded={showHistory} aria-controls="find-history" onClick={() => setShowHistory(!showHistory)}>
+              <History size={18} aria-hidden="true" /><span>Gần đây</span>
+            </button>
+          )}
+          <div ref={assistantSlot} className="find-assistant" />
         </div>
 
-        {/* 1. AI SMART SEARCH BAR */}
-        <div className="ai-search-card">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <label className="ai-badge" htmlFor="room-ai-query">
-              Tìm theo nhu cầu
-            </label>
-          </div>
+        {showHistory && recentSearches.length > 0 && (
+          <section id="find-history" className="find-panel find-history" aria-label="Tìm kiếm gần đây">
+            <div className="find-panel-heading">
+              <strong>Tìm kiếm gần đây</strong>
+              <button type="button" onClick={handleClearAllHistory} className="find-clear">Xóa lịch sử</button>
+            </div>
+            {recentSearches.map(item => {
+              const sort = SORT_OPTIONS.find(option => option.sortBy === item.sortBy && option.sortDirection === item.sortDirection);
+              const label = [
+                item.queryText,
+                ...(item.mode === 'AI' && item.queryText ? [] : [
+                  item.district, rangeLabel(item.minPrice, item.maxPrice, 'triệu'),
+                  rangeLabel(item.minArea, item.maxArea, 'm²'),
+                  ...(item.amenityIds ?? []).map(amenityName),
+                  ...(item.excludedAmenityIds ?? []).map(id => 'Không có ' + amenityName(id)),
+                ]),
+                sort !== SORT_OPTIONS[0] && sort?.label,
+              ].filter(Boolean).join(' · ');
+              return <div key={item.id} className="find-history-row">
+                <button type="button" onClick={() => handleApplyHistory(item)}>
+                  <History size={16} aria-hidden="true" />{label || 'Tất cả phòng'}
+                </button>
+                <button type="button" aria-label={`Xóa “${label}” khỏi lịch sử`} onClick={e => handleDeleteHistoryItem(item.id, e)}>
+                  <X size={17} aria-hidden="true" />
+                </button>
+              </div>;
+            })}
+          </section>
+        )}
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleNlpSearch();
-            }}
-            className="ai-input-group"
-          >
-            <input
-              id="room-ai-query"
-              type="text"
-              aria-label="Nhu cầu tìm phòng"
-              placeholder="Ví dụ: Phòng Bình Thạnh dưới 4 triệu, có máy lạnh"
-              value={nlpQuery}
-              onChange={(e) => setNlpQuery(e.target.value)}
-            />
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={isNlpLoading || !nlpQuery.trim()}
-              style={{ minWidth: 140 }}
-            >
-              {isNlpLoading ? "Đang tìm…" : "Tìm phòng"}
+        <div className="find-tools">
+          <form role="search" className="find-form" onSubmit={e => {
+            e.preventDefault();
+            if (nlpQuery.trim()) handleNlpSearch();
+            else if (activeNlpQuery) handleClearAiSearch();
+            else if (inputRef.current) {
+              inputRef.current.setCustomValidity('Nhập khu vực, giá thuê hoặc tiện ích bạn cần.');
+              inputRef.current.reportValidity();
+              inputRef.current.setCustomValidity('');
+            }
+          }}>
+            <label className="find-query-icon" htmlFor="room-ai-query">
+              <Sparkles size={21} aria-hidden="true" /><span className="find-sr">Nhu cầu tìm phòng</span>
+            </label>
+            <input ref={inputRef} id="room-ai-query" aria-label="Nhu cầu tìm phòng" type="text"
+              placeholder="Tìm theo nhu cầu" enterKeyHint="search"
+              value={nlpQuery} onChange={e => setNlpQuery(e.target.value)} />
+            {!!nlpQuery && <button type="button" className="find-erase" aria-label="Xóa nội dung tìm kiếm"
+              onClick={handleClearAiSearch}><X size={18} aria-hidden="true" /></button>}
+            <button type="submit" className="btn btn-primary" aria-label="Tìm phòng" disabled={isNlpLoading}>
+              {isNlpLoading ? <LoaderCircle size={19} className="find-spin" aria-hidden="true" /> : <Search size={19} aria-hidden="true" />}
+              <span>{isNlpLoading ? 'Đang tìm…' : 'Tìm phòng'}</span>
             </button>
           </form>
+          <button type="button" className="filter-toggle" title="Bộ lọc" aria-expanded={showAdvancedFilters}
+            aria-controls="room-filter-fields" onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}>
+            <SlidersHorizontal size={19} aria-hidden="true" />
+            <span>Bộ lọc</span>
+            {!activeNlpQuery && manualTags.length > 0 && <span className="find-badge">{manualTags.length}</span>}
+            <ChevronDown size={16} aria-hidden="true" />
+          </button>
+        </div>
 
-          {/* Prompt chips suggestions */}
-          <div className="prompt-chips">
-            <span className="prompt-chips-label">Gợi ý tìm kiếm:</span>
-            {PROMPT_SUGGESTIONS.map((prompt) => (
-              <button
-                key={prompt}
-                type="button"
-                className="prompt-chip"
-                onClick={() => handleNlpSearch(prompt)}
-              >
-                {prompt}
+        {!activeNlpQuery && manualTags.length === 0 && !showAdvancedFilters && (
+          <div className="find-prompts" role="group" aria-label="Gợi ý tìm kiếm">
+            <span>Gợi ý</span>
+            {PROMPT_SUGGESTIONS.map(prompt => (
+              <button key={prompt} type="button" onClick={() => handleNlpSearch(prompt)}>
+                <ArrowUpRight size={15} aria-hidden="true" />{prompt}
               </button>
             ))}
           </div>
+        )}
 
-          {/* Recent Searches Bar */}
-          {isAuthenticated && recentSearches.length > 0 && (
-            <div
-              className="recent-searches-bar"
-              style={{
-                marginTop: "14px",
-                paddingTop: "12px",
-                borderTop: "1px dashed #dde5dc",
-                display: "flex",
-                flexWrap: "wrap",
-                alignItems: "center",
-                gap: "8px",
-              }}
-            >
-              <span
-                style={{
-                  fontSize: "13px",
-                  color: "#475569",
-                  fontWeight: 600,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "4px",
-                }}
-              >
-                Gần đây
-              </span>
+        {catalogFailed && <div className="rooms-catalog-notice" role="alert">
+          <p>Chưa tải đủ danh sách khu vực và tiện ích. Bạn vẫn có thể dùng các bộ lọc hiện có.</p>
+          <button type="button" className="btn btn-outline" onClick={() => setCatalogAttempt(value => value + 1)}>Thử lại bộ lọc</button>
+        </div>}
 
-              {recentSearches.map((item) => {
-                const displayText =
-                  item.queryText ||
-                  `${item.district || ""} ${
-                    item.maxPrice ? `dưới ${(item.maxPrice / 1000000).toFixed(0)}tr` : ""
-                  }`.trim();
+        {showAdvancedFilters && (
+          <div id="room-filter-fields" role="group" aria-label="Bộ lọc tìm phòng" className="find-panel">
+            {catalogLoading && <p className="find-note" role="status">Đang tải khu vực và tiện ích…</p>}
+            {activeNlpQuery && <p className="find-note">Thay đổi bộ lọc sẽ thay thế yêu cầu tìm kiếm bằng AI.</p>}
+            <div className="find-fields">
+              <label htmlFor="room-district">Khu vực
+                <select id="room-district" value={selectedDistrict} onChange={e => updateFilters({ district: e.target.value })}>
+                  <option value="">Tất cả quận, huyện</option>
+                  {selectedDistrict && !districtOptions.some(item => item.district === selectedDistrict) &&
+                    <option value={selectedDistrict}>{selectedDistrict}</option>}
+                  {districtOptions.map(item => <option key={item.district} value={item.district}>{item.label}</option>)}
+                </select>
+              </label>
+              <label htmlFor="room-price">Giá thuê mỗi tháng
+                <select id="room-price" value={priceIndex} onChange={e => {
+                  const preset = PRICE_PRESETS[Number(e.target.value)];
+                  updateFilters({ minPrice: preset.min, maxPrice: preset.max });
+                }}>
+                  {priceIndex < 0 && <option value="-1" disabled>{priceLabel}</option>}
+                  {PRICE_PRESETS.map((p, index) => <option key={p.label} value={index}>{p.label}</option>)}
+                </select>
+              </label>
+              <label htmlFor="room-area">Diện tích
+                <select id="room-area" value={areaIndex} onChange={e => {
+                  const preset = AREA_PRESETS[Number(e.target.value)];
+                  updateFilters({ minArea: preset.min, maxArea: preset.max });
+                }}>
+                  {areaIndex < 0 && <option value="-1" disabled>{areaLabel}</option>}
+                  {AREA_PRESETS.map((a, index) => <option key={a.label} value={index}>{a.label}</option>)}
+                </select>
+              </label>
+              <label htmlFor="room-keyword">Từ khóa
+                <input id="room-keyword" type="text" placeholder="Tên đường, địa chỉ…" value={keyword}
+                  onChange={e => updateFilters({ keyword: e.target.value })} />
+              </label>
+            </div>
 
-                if (!displayText) return null;
-
-                return (
-                  <span
-                    key={item.id}
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "6px",
-                      padding: "4px 10px",
-                      background: "#f1f5f9",
-                      borderRadius: "16px",
-                      fontSize: "12px",
-                      color: "#334155",
-                      cursor: "pointer",
-                      border: "1px solid #dde5dc",
-                      transition: "all 0.15s ease",
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.background = "#dde5dc";
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.background = "#f1f5f9";
-                    }}
-                    title="Bấm để tìm kiếm lại theo nội dung này"
-                  >
-                    <button type="button" className="recent-search-query" onClick={() => handleApplyHistory(item)}>{displayText}</button>
-                    <button
-                      type="button"
-                      onClick={(e) => handleDeleteHistoryItem(item.id, e)}
-                      style={{
-                        background: "none",
-                        border: "none",
-                        color: "#94a3b8",
-                        cursor: "pointer",
-                        padding: "0 2px",
-                        fontSize: "12px",
-                        lineHeight: 1,
-                        display: "inline-flex",
-                        alignItems: "center",
-                      }}
-                      title="Xóa khỏi lịch sử"
-                    >
-                      ✕
-                    </button>
-                  </span>
-                );
-              })}
-
-              <button
-                type="button"
-                onClick={handleClearAllHistory}
-                style={{
-                  background: "none",
-                  border: "none",
-                  color: "#94a3b8",
-                  fontSize: "12px",
-                  cursor: "pointer",
-                  textDecoration: "underline",
-                  marginLeft: "auto",
-                  padding: "4px 6px",
-                }}
-                title="Xóa toàn bộ lịch sử tìm kiếm"
-              >
-                Xóa tất cả
+            <h3>Tiện ích cần có</h3>
+            {amenities.length > 0 && <div className="find-options">
+              {amenities.map(item => (
+                <label key={item.id}>
+                  <input type="checkbox" checked={selectedAmenityIds.includes(item.id)}
+                    onChange={() => handleAmenityToggle(item.id)} />{item.name}
+                </label>
+              ))}
+            </div>}
+            <details className="find-exclusions" open={excludedAmenityIds.length > 0 || undefined}>
+              <summary>Loại phòng có tiện ích sau <ChevronDown size={17} aria-hidden="true" /></summary>
+              <div className="find-options">
+                {amenities.map(item => (
+                  <label key={item.id}>
+                    <input type="checkbox" aria-label={`Không có ${item.name}`} checked={excludedAmenityIds.includes(item.id)}
+                      onChange={() => toggleExcluded(item.id)} />{item.name}
+                  </label>
+                ))}
+              </div>
+            </details>
+            <div className="find-panel-actions">
+              {(manualTags.length > 0 || activeNlpQuery) &&
+                <button type="button" onClick={handleResetFilters} className="find-clear">Xóa bộ lọc</button>}
+              <button type="button" className="btn btn-primary" onClick={() => {
+                setShowAdvancedFilters(false);
+                resultsRef.current?.focus();
+              }}>
+                {isLoading || searchError || !totalElements ? 'Xem kết quả' : `Xem ${totalElements} phòng`}
               </button>
             </div>
-          )}
-        </div>
+          </div>
+        )}
 
-        {/* 2. AI INSIGHTS BANNER (IF AI SEARCH WAS TRIGGERED) */}
         {parsedQuery && (
-          <div className="ai-insights-banner">
-            <div className="ai-insights-header">
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span>
-                  Kết quả cho <strong>“{parsedQuery.originalQuery}”</strong>
-                </span>
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <button
-                  type="button"
-                  onClick={handleClearAiSearch}
-                  className="clear-filters-btn"
-                  title="Xóa yêu cầu tìm kiếm"
-                >
-                  Xóa tìm kiếm
-                </button>
-              </div>
-            </div>
-
-            <div className="ai-entities-list">
-              {parsedQuery.district && (
-                <span className="ai-entity-tag highlight">
-                  <strong>{parsedQuery.district}</strong>
-                </span>
-              )}
-              {parsedQuery.maxPrice && (
-                <span className="ai-entity-tag highlight">
-                  Đến <strong>{(parsedQuery.maxPrice / 1000000).toFixed(1)} triệu</strong>
-                </span>
-              )}
-              {parsedQuery.minPrice && (
-                <span className="ai-entity-tag highlight">
-                  Từ <strong>{(parsedQuery.minPrice / 1000000).toFixed(1)} triệu</strong>
-                </span>
-              )}
-              {parsedQuery.minArea && (
-                <span className="ai-entity-tag highlight">
-                  Diện tích từ <strong>{parsedQuery.minArea} m²</strong>
-                </span>
-              )}
-              {parsedQuery.detectedAmenities && parsedQuery.detectedAmenities.length > 0 && (
-                <span className="ai-entity-tag highlight">
-                  <strong>{parsedQuery.detectedAmenities.join(", ")}</strong>
-                </span>
-              )}
-              {parsedQuery.keyword && (
-                <span className="ai-entity-tag highlight">
-                  <strong>{parsedQuery.keyword}</strong>
-                </span>
-              )}
-            </div>
+          <div className="find-applied" role="group" aria-label="Tiêu chí tìm kiếm bằng AI">
+            <span className="find-applied-query">Kết quả cho <strong>“{activeNlpQuery}”</strong></span>
+            {aiTags.map((label, index) => <span key={index} className="find-tag">{label}</span>)}
+            <button type="button" onClick={handleClearAiSearch} className="find-clear">Xóa tìm kiếm</button>
+          </div>
+        )}
+        {!activeNlpQuery && manualTags.length > 0 && !showAdvancedFilters && (
+          <div className="find-applied" role="group" aria-label="Bộ lọc đang áp dụng">
+            {manualTags.map(({ label, remove }, index) => (
+              <button type="button" className="find-tag" key={index} aria-label={`Bỏ lọc ${label}`} onClick={remove}>
+                {label}<X size={15} aria-hidden="true" />
+              </button>
+            ))}
+            <button type="button" onClick={handleResetFilters} className="find-clear">Xóa bộ lọc</button>
           </div>
         )}
 
-        {/* 3. ADVANCED FILTER TOGGLE & PANEL */}
-        <div className="filter-panel">
-          <div className="filter-panel-header">
-            <button type="button" className="filter-toggle" aria-expanded={showAdvancedFilters}
-              aria-controls="room-filter-fields" onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}>
-              <span className="filter-toggle-label"><SlidersHorizontal size={20} aria-hidden="true" />Bộ lọc
-                {activeFilterCount > 0 && <span className="filter-toggle-count" aria-label={`${activeFilterCount} bộ lọc đang áp dụng`}>{activeFilterCount}</span>}
-              </span>
-              <span className="filter-toggle-state">{showAdvancedFilters ? 'Thu gọn' : 'Mở bộ lọc'}
-                <ChevronDown size={18} aria-hidden="true" style={{ transform: showAdvancedFilters ? 'rotate(180deg)' : undefined }} />
-              </span>
-            </button>
-            {activeFilterCount > 0 && <button type="button" onClick={handleResetFilters} className="clear-filters-btn">Xóa bộ lọc</button>}
+        <div ref={resultsRef} className="find-results" tabIndex={-1}>
+          <div role="status" aria-live="polite" className="find-count">
+            <h2>{isLoading ? 'Đang tìm phòng…' : searchError ? 'Kết quả tìm kiếm'
+              : <>{totalElements} phòng <span>{activeNlpQuery || manualTags.length ? 'phù hợp' : 'còn trống'}</span></>}</h2>
+            {sortIndex > 0 && <small>{SORT_OPTIONS[sortIndex].label}</small>}
+            {!isLoading && !searchError && totalPages > 1 && rooms.length > 0 && <span>
+              Hiển thị {pageNumber * pageSize + 1}–{pageNumber * pageSize + rooms.length}
+            </span>}
           </div>
-
-          {catalogFailed && <div className="rooms-catalog-notice" role="alert">
-            <p>Chưa tải đủ danh mục quận và tiện ích. Bạn vẫn có thể tìm phòng theo các tiêu chí hiện có.</p>
-            <button type="button" className="btn btn-outline" onClick={() => setCatalogAttempt(value => value + 1)}>Thử lại bộ lọc</button>
-          </div>}
-
-          {/* Collapsible Filter Body */}
-          {showAdvancedFilters && (
-            <div id="room-filter-fields" role="group" aria-label="Bộ lọc tìm phòng" style={{ marginTop: 16, paddingTop: 16, borderTop: "1px solid #dde5dc" }}>
-              {catalogLoading && <p className="rooms-mode-hint" role="status">Đang tải danh mục quận và tiện ích...</p>}
-              {activeNlpQuery && <p className="rooms-mode-hint">Thay đổi bộ lọc bên dưới sẽ chuyển sang tìm kiếm theo bộ lọc.</p>}
-              <div className="filter-grid">
-                {/* Từ khóa */}
-                <div className="filter-group">
-                  <label htmlFor="room-keyword">Từ khóa</label>
-                  <input
-                    id="room-keyword"
-                    type="text"
-                    placeholder="Tên đường, địa chỉ, gác lửng..."
-                    value={keyword}
-                    onChange={(e) => setKeyword(e.target.value)}
-                  />
-                </div>
-
-                {/* Quận / Huyện */}
-                <div className="filter-group">
-                  <label htmlFor="room-district">Quận / Huyện ({districtCounts.length})</label>
-                  <select
-                    id="room-district"
-                    value={selectedDistrict}
-                    onChange={(e) => setSelectedDistrict(e.target.value)}
-                  >
-                    <option value="">Tất cả quận / huyện</option>
-                    {districtCounts.length > 0
-                      ? districtCounts.map((d) => (
-                          <option key={d.district} value={d.district}>
-                            {d.district} ({d.count} phòng)
-                          </option>
-                        ))
-                      : [
-                          "Quận 1",
-                          "Quận 3",
-                          "Quận 4",
-                          "Quận 5",
-                          "Quận 7",
-                          "Quận 10",
-                          "Bình Thạnh",
-                          "Gò Vấp",
-                          "Phú Nhuận",
-                          "Tân Bình",
-                          "Tân Phú",
-                          "Thủ Đức",
-                          "Bình Tân",
-                          "Quận 8",
-                          "Quận 12",
-                        ].map((d) => (
-                          <option key={d} value={d}>
-                            {d}
-                          </option>
-                        ))}
-                  </select>
-                </div>
-
-                {/* Khoảng giá */}
-                <div className="filter-group">
-                  <label htmlFor="room-price">Mức giá thuê</label>
-                  <select
-                    id="room-price"
-                    value={
-                      PRICE_PRESETS.findIndex(
-                        (p) => p.min === minPrice && p.max === maxPrice
-                      ) !== -1
-                        ? PRICE_PRESETS.findIndex(
-                            (p) => p.min === minPrice && p.max === maxPrice
-                          )
-                        : ""
-                    }
-                    onChange={(e) => {
-                      const idx = parseInt(e.target.value, 10);
-                      if (!isNaN(idx) && PRICE_PRESETS[idx]) {
-                        setMinPrice(PRICE_PRESETS[idx].min);
-                        setMaxPrice(PRICE_PRESETS[idx].max);
-                      } else {
-                        setMinPrice(undefined);
-                        setMaxPrice(undefined);
-                      }
-                    }}
-                  >
-                    {PRICE_PRESETS.map((p, idx) => (
-                      <option key={p.label} value={idx}>
-                        {p.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Khoảng diện tích */}
-                <div className="filter-group">
-                  <label htmlFor="room-area">Diện tích (m²)</label>
-                  <select
-                    id="room-area"
-                    value={
-                      AREA_PRESETS.findIndex(
-                        (a) => a.min === minArea && a.max === maxArea
-                      ) !== -1
-                        ? AREA_PRESETS.findIndex(
-                            (a) => a.min === minArea && a.max === maxArea
-                          )
-                        : ""
-                    }
-                    onChange={(e) => {
-                      const idx = parseInt(e.target.value, 10);
-                      if (!isNaN(idx) && AREA_PRESETS[idx]) {
-                        setMinArea(AREA_PRESETS[idx].min);
-                        setMaxArea(AREA_PRESETS[idx].max);
-                      } else {
-                        setMinArea(undefined);
-                        setMaxArea(undefined);
-                      }
-                    }}
-                  >
-                    {AREA_PRESETS.map((a, idx) => (
-                      <option key={a.label} value={idx}>
-                        {a.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Sắp xếp */}
-                <div className="filter-group">
-                  <label htmlFor="room-sort">Sắp xếp theo</label>
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <select
-                      id="room-sort"
-                      value={sortBy}
-                      onChange={(e) => setSortBy(e.target.value as RoomSearchRequest['sortBy'])}
-                      style={{ flex: 1 }}
-                    >
-                      <option value="createdAt">Ngày đăng mới nhất</option>
-                      <option value="price">Giá thuê</option>
-                      <option value="area">Diện tích</option>
-                      <option value="viewCount">Lượt xem nhiều</option>
-                    </select>
-                    <button
-                      type="button"
-                      className="btn btn-outline"
-                      onClick={() => setSortDirection(sortDirection === "asc" ? "desc" : "asc")}
-                      title={sortDirection === "asc" ? "Tăng dần" : "Giảm dần"}
-                      style={{ minHeight: 40, padding: "0 12px" }}
-                    >
-                      {sortDirection === "asc" ? "↑ Tăng" : "↓ Giảm"}
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Lọc Tiện ích (AND logic) */}
-              <div style={{ marginTop: 20 }}>
-                <label style={{ fontSize: 12, fontWeight: 700, color: "#475569", textTransform: "uppercase" }}>
-                  Tiện ích cần có
-                </label>
-                <p className="rooms-mode-hint">Chỉ hiển thị phòng có đủ các tiện ích đã chọn.</p>
-                <div className="amenities-checkbox-grid">
-                  {amenities.map((amenity) => {
-                    const isChecked = selectedAmenityIds.includes(amenity.id);
-                    return (
-                      <label
-                        key={amenity.id}
-                        className={`amenity-checkbox-item ${isChecked ? "checked" : ""}`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={() => handleAmenityToggle(amenity.id)}
-                          style={{ cursor: "pointer" }}
-                        />
-                        <span className="amenity-label">{amenity.name}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          )}
+          <label htmlFor="room-sort" className="find-sort" title="Sắp xếp theo">
+            <ArrowDownUp size={17} aria-hidden="true" />
+            <span className="find-sr">Sắp xếp theo</span>
+            <span aria-hidden="true">{SORT_OPTIONS[sortIndex]?.label}</span>
+            <ChevronDown size={16} aria-hidden="true" />
+            <select id="room-sort" value={sortIndex} onChange={e => changeSort(Number(e.target.value))}>
+              {SORT_OPTIONS.map((option, index) => <option key={option.label} value={index}>{option.label}</option>)}
+            </select>
+          </label>
+          <div className="find-layout" role="group" aria-label="Kiểu hiển thị">
+            <button type="button" aria-label="Dạng lưới" title="Dạng lưới" aria-pressed={layout === 'grid'}
+              onClick={() => setLayout('grid')}><LayoutGrid size={18} aria-hidden="true" /></button>
+            <button type="button" aria-label="Dạng danh sách" title="Dạng danh sách" aria-pressed={layout === 'list'}
+              onClick={() => setLayout('list')}><List size={20} aria-hidden="true" /></button>
+          </div>
         </div>
 
-        {/* 4. ACTIVE FILTERS PILLS (IF ANY) */}
-        {activeFilterCount > 0 && !parsedQuery && (
-          <div className="active-filters-bar">
-            <span style={{ fontSize: 12, fontWeight: 600, color: "#738174" }}>
-              Đang lọc theo:
-            </span>
-            {keyword && (
-              <span className="active-filter-tag">
-                Từ khóa: "{keyword}"
-                <button type="button" onClick={() => setKeyword("")}>✕</button>
-              </span>
-            )}
-            {selectedDistrict && (
-              <span className="active-filter-tag">
-                Quận: {selectedDistrict}
-                <button type="button" onClick={() => setSelectedDistrict("")}>✕</button>
-              </span>
-            )}
-            {(minPrice || maxPrice) && (
-              <span className="active-filter-tag">
-                Giá: {minPrice ? `${minPrice / 1000000}tr` : "0"} - {maxPrice ? `${maxPrice / 1000000}tr` : "∞"}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMinPrice(undefined);
-                    setMaxPrice(undefined);
-                  }}
-                >
-                  ✕
-                </button>
-              </span>
-            )}
-            {(minArea || maxArea) && (
-              <span className="active-filter-tag">
-                Diện tích: {minArea ? `${minArea}m²` : "0"} - {maxArea ? `${maxArea}m²` : "∞"}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMinArea(undefined);
-                    setMaxArea(undefined);
-                  }}
-                >
-                  ✕
-                </button>
-              </span>
-            )}
-            {selectedAmenityIds.map((id) => {
-              const a = amenities.find((item) => item.id === id);
-              return (
-                <span key={id} className="active-filter-tag">
-                  {a?.name || `Tiện ích #${id}`}
-                  <button type="button" onClick={() => handleAmenityToggle(id)}>✕</button>
-                </span>
-              );
-            })}
-            <button
-              type="button"
-              className="clear-filters-btn"
-              onClick={handleResetFilters}
-            >
-              Xóa tất cả
-            </button>
-          </div>
-        )}
-
-        {/* 5. RESULTS HEADER */}
-        <div className="result-header rooms-result-header" style={{ marginBottom: 16 }}>
-          <strong role="status" aria-live="polite">
-            {isLoading
-              ? "Đang tìm kiếm phòng trọ..."
-              : searchError ? "Chưa tải được kết quả tìm kiếm"
-              : `${totalElements} phòng trọ phù hợp được tìm thấy`}
-          </strong>
-          {!isLoading && !searchError && rooms.length > 0 && <span>
-            Hiển thị {pageNumber * pageSize + 1}–{pageNumber * pageSize + rooms.length} / {totalElements} phòng
-          </span>}
-        </div>
-
-        {/* 6. ROOM CARDS GRID & EMPTY STATE */}
         {isLoading ? (
-          <div role="status" aria-live="polite" style={{ textAlign: "center", padding: "80px 0" }}>
-            <div style={{ fontSize: 32, marginBottom: 12 }}>⚡</div>
-            <p style={{ color: "#738174", fontWeight: 500 }}>Đang tải và lọc dữ liệu từ máy chủ...</p>
+          <div className={resultsClass} aria-hidden="true">
+            {Array.from({ length: 6 }, (_, i) => (
+              <div className="room-card find-skeleton" key={i}>
+                <div className="room-image-wrapper" />
+                <div className="room-card-body"><span /><span /><span /></div>
+              </div>
+            ))}
           </div>
         ) : searchError ? (
-          <div className="rooms-search-error" role="alert">
+          <div className="find-empty rooms-search-error" role="alert">
+            <CircleAlert size={34} aria-hidden="true" />
             <h3>{activeNlpQuery ? 'Chưa thực hiện được tìm kiếm AI' : 'Không thể tải danh sách phòng'}</h3>
             <p>{searchError}</p>
             <div className="rooms-error-actions">
@@ -732,65 +532,51 @@ function RoomsSearch({ urlDistrict, urlKeyword }: { urlDistrict: string; urlKeyw
                 retry();
                 if (catalogFailed) setCatalogAttempt(value => value + 1);
               }}>Thử lại tìm kiếm</button>
-              {activeNlpQuery && <button type="button" className="btn btn-outline" onClick={handleClearAiSearch}>Dùng bộ lọc thông thường</button>}
+              {activeNlpQuery && <button type="button" className="btn btn-outline" onClick={() => {
+                handleClearAiSearch();
+                setShowAdvancedFilters(true);
+              }}>Dùng bộ lọc thông thường</button>}
             </div>
           </div>
+        ) : rooms.length === 0 ? (
+          <div className="find-empty">
+            <SearchX size={36} aria-hidden="true" />
+            {activeNlpQuery || manualTags.length ? <>
+              <h3>Chưa có phòng phù hợp</h3>
+              <p>Thử chọn khu vực khác, tăng mức giá hoặc bỏ bớt tiện ích.</p>
+              <button type="button" className="btn btn-primary" onClick={handleResetFilters}>Xem tất cả phòng</button>
+            </> : <>
+              <h3>Chưa có phòng trống</h3>
+              <p>Bạn có thể quay lại sau để xem các tin mới.</p>
+              <button type="button" className="btn btn-outline" onClick={retry}>Tải lại</button>
+            </>}
+          </div>
         ) : (
-          <>
-            <div className="room-grid">
-              {rooms.map((room) => (
-                <RoomCard
-                  room={room}
-                  key={room.id}
-                  initialFavorited={favoriteRoomIds.has(room.id)}
-                  onFavoriteToggle={(id, favorited) => {
-                    setFavorites((prev) => {
-                      const next = new Set(prev.owner === owner ? prev.ids : []);
-                      if (favorited) next.add(id);
-                      else next.delete(id);
-                      return { owner, ids: next };
-                    });
-                  }}
-                />
-              ))}
+          <div className={resultsClass}>
+            {rooms.map(room => (
+              <RoomCard room={room} variant="search" key={`${owner}:${room.id}`}
+                initialFavorited={favoriteRoomIds.has(room.id)} onFavoriteToggle={updateFavorite} />
+            ))}
+          </div>
+        )}
+
+        {totalPages > 1 && (
+          <nav className="rooms-pagination" aria-label="Phân trang phòng trọ">
+            <button type="button" className="btn btn-outline" disabled={pageNumber === 0}
+              onClick={() => changePage(pageNumber - 1)} aria-label="Trang trước"><ChevronLeft size={18} aria-hidden="true" /><span>Trang trước</span></button>
+            <div className="rooms-page-numbers">
+              {Array.from({ length: Math.min(5, totalPages) }, (_, index) => {
+                const start = Math.max(0, Math.min(pageNumber - 2, totalPages - 5));
+                const page = start + index;
+                return <button key={page} type="button" className="rooms-page-number"
+                  aria-label={`Trang ${page + 1}`} aria-current={page === pageNumber ? 'page' : undefined}
+                  onClick={() => changePage(page)}>{page + 1}</button>;
+              })}
             </div>
-
-            {totalPages > 1 && (
-              <nav className="rooms-pagination" aria-label="Phân trang phòng trọ">
-                <button type="button" className="btn btn-outline" disabled={pageNumber === 0}
-                  onClick={() => goToPage(pageNumber - 1)}>Trang trước</button>
-                <div className="rooms-page-numbers">
-                  {Array.from({ length: Math.min(5, totalPages) }, (_, index) => {
-                    const start = Math.max(0, Math.min(pageNumber - 2, totalPages - 5));
-                    const page = start + index;
-                    return <button key={page} type="button" className="rooms-page-number"
-                      aria-label={`Trang ${page + 1}`} aria-current={page === pageNumber ? 'page' : undefined}
-                      onClick={() => goToPage(page)}>{page + 1}</button>;
-                  })}
-                </div>
-                <span className="rooms-page-indicator">Trang {pageNumber + 1} / {totalPages}</span>
-                <button type="button" className="btn btn-outline" disabled={pageNumber + 1 >= totalPages}
-                  onClick={() => goToPage(pageNumber + 1)}>Trang sau</button>
-              </nav>
-            )}
-
-            {rooms.length === 0 && (
-              <div className="empty-state" style={{ textAlign: "center", padding: "70px 20px" }}>
-                <div style={{ fontSize: 48, marginBottom: 16 }}>🏡</div>
-                <h3 style={{ fontSize: 20, marginBottom: 8 }}>Không tìm thấy phòng trọ phù hợp</h3>
-                <p style={{ color: "#738174", maxWidth: 450, margin: "0 auto 20px" }}>
-                  Hãy thử nới lỏng các tiêu chí lọc giá, diện tích, hoặc thử tìm kiếm bằng câu tự nhiên khác.
-                </p>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={handleResetFilters}
-                >
-                  Đặt lại bộ lọc
-                </button>
-              </div>
-            )}
-          </>
+            <span className="rooms-page-indicator">Trang {pageNumber + 1} / {totalPages}</span>
+            <button type="button" className="btn btn-outline" disabled={pageNumber + 1 >= totalPages}
+              onClick={() => changePage(pageNumber + 1)} aria-label="Trang sau"><span>Trang sau</span><ChevronRight size={18} aria-hidden="true" /></button>
+          </nav>
         )}
       </div>
     </main>

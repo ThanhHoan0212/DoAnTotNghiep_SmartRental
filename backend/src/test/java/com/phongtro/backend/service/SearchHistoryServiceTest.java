@@ -71,7 +71,8 @@ class SearchHistoryServiceTest {
         searchHistoryService.saveSearchHistory(request, sampleUser.getEmail());
 
         verify(jdbc).update(contains("ON CONFLICT (user_id, search_key)"), any(UUID.class), eq(sampleUser.getId()),
-                eq("phòng trọ giá rẻ có gác"), eq("Bình Thạnh"), eq(2000000.0), eq(5000000.0));
+                eq("phòng trọ giá rẻ có gác"), eq("Bình Thạnh"), eq(2000000.0), eq(5000000.0),
+                isNull(), isNull(), eq("{}"), eq("{}"), eq("AI"), eq("createdAt"), eq("desc"));
         verify(searchHistoryRepository, never()).save(any());
     }
 

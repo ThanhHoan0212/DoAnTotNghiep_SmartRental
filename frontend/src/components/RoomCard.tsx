@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Heart, Maximize2 } from "lucide-react";
+import { Heart, ImageOff, Maximize2 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import { favoriteService } from "../services/favoriteService";
@@ -8,11 +8,19 @@ import RoomLocation from "./RoomLocation";
 
 interface RoomCardProps {
   room: RoomSummary | RoomDetail;
+  variant?: "default" | "search";
   initialFavorited?: boolean;
   onFavoriteToggle?: (roomId: string, isFavorited: boolean) => void;
 }
 
-export default function RoomCard({ room, initialFavorited = false, onFavoriteToggle }: RoomCardProps) {
+export function RoomAvailability({ status }: { status: RoomSummary['status'] }) {
+  if (!['APPROVED', 'RESERVED', 'RENTED'].includes(status)) return null;
+  return <span className={`room-availability room-availability-${status.toLowerCase()}`}>
+    {status === 'RESERVED' ? 'Đang giữ chỗ' : status === 'RENTED' ? 'Đã cho thuê' : 'Còn trống'}
+  </span>;
+}
+
+export default function RoomCard({ room, variant = "default", initialFavorited = false, onFavoriteToggle }: RoomCardProps) {
   const { isAuthenticated } = useAuth();
   const navigate = useNavigate();
   const [favoriteState, setFavoriteState] = useState({ source: initialFavorited, value: initialFavorited });
@@ -24,11 +32,12 @@ export default function RoomCard({ room, initialFavorited = false, onFavoriteTog
   const [isToggling, setIsToggling] = useState<boolean>(false);
   const [favoriteError, setFavoriteError] = useState('');
 
-  const imageUrl =
-    (room as RoomSummary).primaryImageUrl ||
-    ((room as RoomDetail).images && (room as RoomDetail).images.length > 0
-      ? (room as RoomDetail).images.find((img) => img.isPrimary)?.imageUrl || (room as RoomDetail).images[0].imageUrl
-      : "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&w=800&q=80");
+  const isSearch = variant === "search";
+  const [failedImage, setFailedImage] = useState<string>();
+  const images = "images" in room ? room.images : undefined;
+  const imageUrl = ("primaryImageUrl" in room && room.primaryImageUrl) ||
+    images?.find(img => img.isPrimary)?.imageUrl || images?.[0]?.imageUrl ||
+    (isSearch ? "" : "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&w=800&q=80");
 
   const handleFavoriteClick = async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -73,7 +82,13 @@ export default function RoomCard({ room, initialFavorited = false, onFavoriteTog
   return (
     <article className="room-card">
       <div className="room-image-wrapper">
-        <img src={imageUrl} alt={room.title} className="room-image" width={640} height={480} loading="lazy" decoding="async" />
+        {isSearch && (!imageUrl || failedImage === imageUrl) ? (
+          <span className="room-missing-photo"><ImageOff size={24} aria-hidden="true" />Chưa có ảnh</span>
+        ) : (
+          <img src={imageUrl} alt={room.title} className="room-image" width={640} height={480}
+            loading="lazy" decoding="async" onError={isSearch ? () => setFailedImage(imageUrl) : undefined} />
+        )}
+        {isSearch && <RoomAvailability status={room.status} />}
 
         <button
           className={`favorite-button ${isFavorited ? "favorited" : ""}`}
@@ -95,19 +110,16 @@ export default function RoomCard({ room, initialFavorited = false, onFavoriteTog
 
       <div className="room-card-body">
         {favoriteError && <p role="alert" className="inline-action-error">{favoriteError}</p>}
-        {['APPROVED', 'RESERVED', 'RENTED'].includes(room.status) && <span
-          className={`room-availability room-availability-${room.status.toLowerCase()}`}>
-          {room.status === 'RESERVED' ? 'Đang giữ chỗ' : room.status === 'RENTED' ? 'Đã cho thuê' : 'Còn trống'}
-        </span>}
+        {!isSearch && <RoomAvailability status={room.status} />}
         <Link to={`/rooms/${room.id}`} className="room-title">
           {room.title}
         </Link>
 
         <p className="room-price">
-          {room.price ? room.price.toLocaleString("vi-VN") : 0} đ/tháng
+          {room.price ? room.price.toLocaleString("vi-VN") : 0} đ<span>/tháng</span>
         </p>
 
-        <RoomLocation room={room} />
+        <RoomLocation room={room} variant={isSearch ? "search" : "card"} />
         <div className="room-info">
           <span>
             <Maximize2 size={16} />

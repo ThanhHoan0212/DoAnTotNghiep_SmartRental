@@ -1,7 +1,7 @@
 import { api } from './api';
 import { getRoomViewerId } from '../utils/roomViews';
 import type {
-  Amenity,
+  Amenity, RoomSearchRequest,
   CreateRoomRequest,
   RoomDetail,
   RoomSummary,
@@ -119,9 +119,10 @@ export const roomService = {
   /**
    * Tìm kiếm thông minh bằng ngôn ngữ tự nhiên (POST /rooms/search/nlp)
    */
-  async searchByNlp(queryText: string, page = 0, size = 10): Promise<import('../types/room').NlpSearchResponse> {
+  async searchByNlp(queryText: string, page = 0, size = 10, sort?: Pick<RoomSearchRequest, 'sortBy' | 'sortDirection'>): Promise<import('../types/room').NlpSearchResponse> {
     const res = await api.post<import('../types/room').NlpSearchResponse>('/rooms/search/nlp', {
       queryText,
+      ...sort,
       page,
       size,
     });

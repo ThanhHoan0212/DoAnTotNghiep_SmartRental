@@ -11,7 +11,8 @@ export interface Complaint {
 export interface Distribution { label: string; count: number; averageRent?: number }
 export interface Analytics {
   from: string; to: string;
-  snapshot: { totalUsers: number; activeUsers: number; totalRooms: number; pendingRooms: number;
+  demand: { month: string; district: string; views: number; saves: number; searches: number }[];
+  snapshot: { savedNow: number; totalUsers: number; activeUsers: number; totalRooms: number; pendingRooms: number;
     rentedRooms: number; activeContracts: number; openComplaints: number; averageRent: number };
   monthly: { month: string; users: number; rooms: number; contracts: number; depositCollected: number }[];
   roomStatuses: Distribution[]; userRoles: Distribution[]; districts: Distribution[]; contractStatuses: Distribution[];

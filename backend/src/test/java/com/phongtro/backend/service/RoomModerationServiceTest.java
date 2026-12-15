@@ -3,6 +3,7 @@ package com.phongtro.backend.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.phongtro.backend.client.AiServiceClient;
 import com.phongtro.backend.dto.ai.FraudCheckResponse;
+import com.phongtro.backend.dto.ai.FraudReference;
 import com.phongtro.backend.dto.request.UpdateRoomStatusRequest;
 import com.phongtro.backend.entity.*;
 import com.phongtro.backend.exception.AppException;
@@ -64,12 +65,36 @@ class RoomModerationServiceTest {
         verify(ai).checkListingFraud(argThat(req -> room.getAddress().equals(req.getAddress())
                 && req.getImageUrls().equals(List.of("https://example.com/real-listing-photo.jpg"))));
     }
+    @Test void recheckExcludesItselfAndReadsCurrentPublicContent() {
+        var self = new FraudReference(room.getId(), room.getTitle(), room.getDescription());
+        var other = new FraudReference(UUID.randomUUID(), "Tin đã duyệt", "Phòng ở Gò Vấp");
+        when(rooms.findFraudReferences(Set.of(RoomStatus.APPROVED, RoomStatus.RESERVED, RoomStatus.RENTED)))
+                .thenReturn(List.of(self, other)).thenReturn(List.of(self));
+        service.assess(room);
+        verify(ai).checkListingFraud(argThat(req -> room.getId().equals(req.getRoomId())
+                && req.getReferenceListings().equals(List.of(other))));
+        service.assess(room);
+        verify(ai).checkListingFraud(argThat(req -> req.getReferenceListings().isEmpty()));
+    }
     @Test void invalidLegacyScoreIsNotDisplayedAsLowRisk() {
         when(ai.checkListingFraud(any())).thenReturn(Optional.of(FraudCheckResponse.builder().fraudScore(10.).riskLevel("low").build()));
         service.assess(room);
         assertEquals("UNAVAILABLE", room.getAiReviewStatus());
         assertNull(room.getAiReviewJson());
     }
+    @Test void approvalChecksAgainAndStopsForNewlyPublishedDuplicate() {
+        var duplicate = FraudCheckResponse.builder().fraudScore(.9).riskLevel("HIGH")
+                .details(java.util.Map.of("duplicate_analysis", java.util.Map.of(
+                        "duplicate_score", 1., "matched_listing_id", "first-room"))).build();
+        when(ai.checkListingFraud(any())).thenReturn(Optional.of(duplicate));
+        assertThrows(AppException.class, () -> service.decide(room.getId(),
+                decision(RoomStatus.APPROVED, 0, "Đã kiểm tra hồ sơ"), admin.getEmail()));
+        verify(rooms).lockPublication();
+        verify(rooms, never()).save(any());
+        assertEquals(RoomStatus.PENDING, room.getStatus());
+        assertEquals(0, room.getModerationVersion());
+    }
+
     @Test void decisionSavesActorReasonAiSnapshotAndNotification() {
         room.setAiReviewStatus("UNAVAILABLE");
         assertSame(room, service.decide(room.getId(), decision(RoomStatus.APPROVED, 0, "Đã kiểm tra địa chỉ và ảnh thực tế"), admin.getEmail()));

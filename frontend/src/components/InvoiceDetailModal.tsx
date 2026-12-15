@@ -26,7 +26,7 @@ interface InvoiceDetailModalProps {
   currentUserRole?: string;
   currentUserId?: string;
   onClose: () => void;
-  onRefresh: () => void;
+  onRefresh: (updated: InvoiceDetail) => void;
   onEdit?: (invoice: InvoiceDetail) => void;
 }
 
@@ -63,10 +63,10 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
     try {
       setLoading(true);
       setError(null);
-      await invoiceService.issueInvoice(invoice.id);
-      onRefresh();
-    } catch (err: any) {
-      setError(err.message || 'Không thể phát hành hóa đơn.');
+      const updated = await invoiceService.issueInvoice(invoice.id);
+      onRefresh(updated);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Không thể phát hành hóa đơn.');
     } finally {
       setLoading(false);
     }
@@ -86,10 +86,10 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
     try {
       setLoading(true);
       setError(null);
-      await invoiceService.cancelInvoice(invoice.id, reason);
-      onRefresh();
-    } catch (err: any) {
-      setError(err.message || 'Không thể hủy hóa đơn.');
+      const updated = await invoiceService.cancelInvoice(invoice.id, reason);
+      onRefresh(updated);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Không thể hủy hóa đơn.');
     } finally {
       setLoading(false);
     }
@@ -105,11 +105,11 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
         paidAmount: invoice.totalAmount,
         paymentNotes: cashNotes || undefined,
       };
-      await invoiceService.confirmManualPayment(invoice.id, payload);
+      const updated = await invoiceService.confirmManualPayment(invoice.id, payload);
       setShowConfirmCashModal(false);
-      onRefresh();
-    } catch (err: any) {
-      setError(err.message || 'Không thể xác nhận thanh toán.');
+      onRefresh(updated);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Không thể xác nhận thanh toán.');
     } finally {
       setLoading(false);
     }
@@ -124,8 +124,8 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
       if (res.paymentUrl) {
         window.location.href = res.paymentUrl;
       }
-    } catch (err: any) {
-      setError(err.message || 'Không thể tạo liên kết VNPAY.');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Không thể tạo liên kết VNPAY.');
       setLoading(false);
     }
   };
@@ -384,6 +384,20 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
             )}
 
             {/* Paid Stamp / Confirmation details */}
+            {invoice.status === 'REVIEW' && (
+              <div className="invoice-review" role="status">
+                <strong>Cần đối soát thanh toán</strong>
+                <div>
+                  {invoice.paidAmount == null
+                    ? 'Chưa có số tiền thực thu trong hồ sơ.'
+                    : <>Đã ghi nhận {formatVND(invoice.paidAmount)}.{' '}
+                        {invoice.paidAmount < invoice.totalAmount ? 'Còn thiếu' : 'Thu dư'}{' '}
+                        {formatVND(Math.abs(invoice.totalAmount - invoice.paidAmount))}.</>}
+                </div>
+                Vui lòng đối chiếu chứng từ với {isLandlord ? 'người thuê' : 'chủ nhà'} trước khi thanh toán thêm.
+              </div>
+            )}
+
             {invoice.status === 'PAID' && (
               <div className="invoice-paid-stamp">
                 <CheckCircle size={24} />
@@ -392,7 +406,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                   <div style={{ fontSize: '0.8rem', marginTop: 2 }}>
                     Phương thức: {invoice.paymentMethodDisplayName || invoice.paymentMethod}
                     {invoice.paidAt && ` • Lúc: ${new Date(invoice.paidAt).toLocaleString('vi-VN')}`}
-                    {invoice.paidAmount && ` • Đã thu: ${formatVND(invoice.paidAmount)}`}
+                    {invoice.paidAmount != null && ` • Đã thu: ${formatVND(invoice.paidAmount)}`}
                     {invoice.paymentNotes && ` • Ghi chú: ${invoice.paymentNotes}`}
                   </div>
                 </div>
@@ -414,7 +428,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
               </button>
             )}
 
-            {isLandlord && invoice.status !== 'PAID' && invoice.status !== 'CANCELLED' && (
+            {isLandlord && ['DRAFT', 'ISSUED', 'OVERDUE'].includes(invoice.status) && (
               <button
                 className="btn btn-outline"
                 style={{ color: '#dc2626', borderColor: '#fca5a5' }}
@@ -477,7 +491,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                 <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: 6 }}>Hình thức thanh toán:</label>
                 <select
                   value={cashMethod}
-                  onChange={(e) => setCashMethod(e.target.value as any)}
+                  onChange={(e) => setCashMethod(e.target.value === 'CASH' ? 'CASH' : 'BANK_TRANSFER')}
                   style={{ width: '100%', padding: '8px 12px', borderRadius: 8, border: '1px solid #cbd5e1' }}
                 >
                   <option value="CASH">Tiền mặt tại phòng</option>

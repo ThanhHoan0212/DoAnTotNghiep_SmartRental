@@ -1,6 +1,7 @@
 package com.phongtro.backend.service;
 
 import com.phongtro.backend.exception.*;
+import com.phongtro.backend.entity.Contract;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.interactive.digitalsignature.*;
 import org.bouncycastle.asn1.*;
@@ -28,19 +29,36 @@ public class ContractPdfSigner {
         return render(code, content, sandbox, false);
     }
     public byte[] render(String code, String content, boolean sandbox, boolean hostedUat) {
+        return render(code, content, sandbox, hostedUat, null);
+    }
+    public byte[] renderReceipt(Contract contract, boolean sandbox) {
+        return render(contract.getContractCode(), contract.getDocumentContent(), sandbox, false, contract);
+    }
+    private byte[] render(String code, String content, boolean sandbox, boolean hostedUat, Contract receipt) {
         try {
-            return new ContractPdfLayout().render(code, content, sandbox, hostedUat);
+            return new ContractPdfLayout().render(code, content, sandbox, hostedUat, receipt);
         } catch (IOException | IllegalArgumentException ex) {
             throw invalid("Không tạo được PDF hợp đồng. Vui lòng kiểm tra nội dung và font chữ của máy chủ.");
         }
     }
     public Prepared prepare(byte[] pdf, X509Certificate certificate, Instant time) {
+        return prepare(pdf, certificate, time, null, null, null, false);
+    }
+    public Prepared prepare(byte[] pdf, X509Certificate certificate, Instant time, Boolean tenant,
+                            String name, String transactionId, boolean uat) {
         try (var doc = Loader.loadPDF(pdf); var options = new SignatureOptions()) {
             var signature = new PDSignature(); signature.setFilter(PDSignature.FILTER_ADOBE_PPKLITE);
             signature.setSubFilter(PDSignature.SUBFILTER_ETSI_CADES_DETACHED);
             signature.setName(certificate.getSubjectX500Principal().getName()); signature.setReason("Xác nhận nội dung hợp đồng thuê phòng");
             var calendar = Calendar.getInstance(TimeZone.getTimeZone("UTC")); calendar.setTime(Date.from(time)); signature.setSignDate(calendar);
+            options.setPage(doc.getNumberOfPages() - 1);
             options.setPreferredSignatureSize(32768); doc.addSignature(signature, options);
+            if (tenant != null) {
+                var field = doc.getSignatureFields().stream()
+                        .filter(f -> f.getSignature() != null && f.getSignature().getCOSObject() == signature.getCOSObject())
+                        .findFirst().orElseThrow();
+                ContractPdfLayout.showSignature(doc, field, tenant, name, transactionId, uat);
+            }
             var output = new ByteArrayOutputStream();
             var signing = doc.saveIncrementalForExternalSigning(output);
             byte[] digest; try (var content = signing.getContent()) { digest = sha256(content.readAllBytes()); }

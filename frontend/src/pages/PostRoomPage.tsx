@@ -1,3 +1,4 @@
+import DistrictTrend from '../components/DistrictTrend';
 import { useAppDialog } from '../context/appDialogContext';
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
@@ -297,6 +298,7 @@ export default function PostRoomPage() {
             />
           </div>
 
+          <DistrictTrend key={district} district={district} />
           {/* Vị trí */}
           <h2 style={{ fontSize: '18px', fontWeight: 700, marginBottom: '16px', color: '#167c5a' }}>
             2. Vị trí phòng trọ
@@ -326,7 +328,7 @@ export default function PostRoomPage() {
                 type="text"
                 value={ward}
                 onChange={(e) => setWard(e.target.value)}
-                placeholder="VD: Dịch Vọng Hậu"
+                placeholder="VD: Phường 25"
                 style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #d5dfd3' }}
               />
             </div>
@@ -340,7 +342,7 @@ export default function PostRoomPage() {
               type="text"
               value={address}
               onChange={(e) => setAddress(e.target.value)}
-              placeholder="VD: Số 18 Ngõ 175 Cầu Giấy"
+              placeholder="VD: 123 Điện Biên Phủ"
               required
               style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #d5dfd3' }}
             />
