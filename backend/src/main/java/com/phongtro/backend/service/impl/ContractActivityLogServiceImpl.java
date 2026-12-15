@@ -99,7 +99,7 @@ public class ContractActivityLogServiceImpl implements ContractActivityLogServic
         }
 
         List<InvoiceSummaryResponse> invoices = invoiceService.getInvoicesByContract(contractId, userEmail).stream()
-                .filter(inv -> inv.status() == InvoiceStatus.ISSUED || inv.status() == InvoiceStatus.OVERDUE || inv.status() == InvoiceStatus.PAID)
+                .filter(inv -> inv.status() != InvoiceStatus.DRAFT && inv.status() != InvoiceStatus.CANCELLED)
                 .toList();
 
         int totalInvoicesCount = invoices.size();
@@ -107,16 +107,20 @@ public class ContractActivityLogServiceImpl implements ContractActivityLogServic
         int unpaidInvoicesCount = 0;
         double totalInvoiceAmount = 0.0;
         double totalPaidInvoiceAmount = 0.0;
+        double totalRemainingInvoiceAmount = 0;
         Instant nextPaymentDueDate = null;
 
         for (InvoiceSummaryResponse inv : invoices) {
             double total = inv.totalAmount() != null ? inv.totalAmount() : 0.0;
             totalInvoiceAmount += total;
 
-            if (inv.status() == InvoiceStatus.PAID) {
+            // A legacy payment discrepancy must not cancel the balance of another invoice.
+            double received = inv.paidAmount() == null ? 0 : inv.paidAmount();
+            totalPaidInvoiceAmount += received;
+            totalRemainingInvoiceAmount += Math.max(0, total - received);
+            if (received >= total && (inv.status() == InvoiceStatus.PAID || inv.status() == InvoiceStatus.REVIEW)) {
                 paidInvoicesCount++;
-                totalPaidInvoiceAmount += total;
-            } else if (inv.status() != InvoiceStatus.CANCELLED) {
+            } else {
                 unpaidInvoicesCount++;
                 if (inv.dueDate() != null) {
                     Instant dueInstant = inv.dueDate().atStartOfDay(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).toInstant();
@@ -127,11 +131,10 @@ public class ContractActivityLogServiceImpl implements ContractActivityLogServic
             }
         }
 
-        double totalRemainingInvoiceAmount = Math.max(0.0, totalInvoiceAmount - totalPaidInvoiceAmount);
         double depositPayable = depositPaid || contract.getStatus() == ContractStatus.AWAITING_DEPOSIT ? depositAmount : 0;
         double totalPayable = depositPayable + totalInvoiceAmount;
         double totalPaid = (depositPaid ? depositAmount : 0.0) + totalPaidInvoiceAmount;
-        double totalDebt = Math.max(0.0, totalPayable - totalPaid);
+        double totalDebt = totalRemainingInvoiceAmount + (depositPaid ? 0 : depositPayable);
 
         return ContractFinancialSummaryResponse.builder()
                 .contractId(contract.getId())

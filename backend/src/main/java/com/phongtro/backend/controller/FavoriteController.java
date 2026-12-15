@@ -57,7 +57,7 @@ public class FavoriteController {
     @PreAuthorize("isAuthenticated()")
     @SecurityRequirement(name = "BearerAuth")
     @Operation(summary = "Lấy danh sách các phòng trọ tôi đã lưu yêu thích",
-            description = "Trả về danh sách phòng trọ đã lưu của tài khoản hiện tại kèm phân trang")
+            description = "Trả về các tin đã lưu còn công khai, gồm cả phòng đang giữ chỗ và đã thuê. Tin tạm ẩn sẽ xuất hiện lại khi được duyệt.")
     public ResponseEntity<ApiResponse<PageResponse<RoomSummaryResponse>>> getMyFavoriteRooms(
             Authentication authentication,
             @Parameter(description = "Số trang (bắt đầu từ 0)")
@@ -74,7 +74,7 @@ public class FavoriteController {
     @PreAuthorize("isAuthenticated()")
     @SecurityRequirement(name = "BearerAuth")
     @Operation(summary = "Lấy danh sách ID các phòng trọ tôi đã lưu yêu thích",
-            description = "Trả về mảng UUID của tất cả các phòng trọ mà người dùng hiện tại đã bấm thích")
+            description = "Trả về mã các tin đã lưu còn công khai của tài khoản hiện tại")
     public ResponseEntity<ApiResponse<java.util.List<UUID>>> getMyFavoriteRoomIds(
             Authentication authentication) {
         java.util.List<UUID> ids = favoriteService.getMyFavoriteRoomIds(authentication.getName());

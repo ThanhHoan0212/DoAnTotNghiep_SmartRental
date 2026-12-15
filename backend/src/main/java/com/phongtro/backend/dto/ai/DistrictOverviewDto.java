@@ -14,6 +14,12 @@ public class DistrictOverviewDto {
 
     private String district;
 
+    @JsonProperty("forecast_month")
+    private String forecastMonth;
+
+    @JsonProperty("predicted_next_month")
+    private Double predictedNextMonth;
+
     @JsonProperty("avg_price")
     private Double avgPrice;
 

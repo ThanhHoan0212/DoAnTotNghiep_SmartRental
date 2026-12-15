@@ -35,3 +35,10 @@ test('ten unique choices are returned without mutating loaded history', () => {
   assert.equal(uniqueRecentSearches(items).length, 10);
   assert.deepEqual(items, original);
 });
+
+test('history preserves mode, area, excluded amenities, and sorting while ignoring ID order', () => {
+  const options = { mode: 'MANUAL', minArea: 20, amenityIds: [1, 3], excludedAmenityIds: [2], sortBy: 'price' };
+  const rows = [{}, {mode: 'AI'}, {minArea: 25}, {excludedAmenityIds: []}, {sortBy: 'area'}, {amenityIds:[3,1]}]
+    .map((change, i) => entry(i, 'Gò Vấp', i + 1, { ...options, ...change }));
+  assert.deepEqual(uniqueRecentSearches(rows).map(i => i.id), [5, 4, 3, 2, 1]);
+});

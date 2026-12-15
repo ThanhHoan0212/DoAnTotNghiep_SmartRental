@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Scale,
@@ -56,9 +56,15 @@ export default function AdminComplaints() {
   // --- STATE FOR BQT MEDIATION TAB ---
   const [disputePage, setDisputePage] = useState(0);
   const [disputeFilter, setDisputeFilter] = useState<DisputeStatus | ''>('MEDIATION_REQUESTED');
-  const [disputesData, setDisputesData] = useState<PageResponse<DisputeSummary> | null>(null);
-  const [disputesLoading, setDisputesLoading] = useState(false);
-  const [disputesError, setDisputesError] = useState<string | null>(null);
+  const [disputeRevision, setDisputeRevision] = useState(0);
+  const disputeKey = JSON.stringify([disputePage, disputeFilter, disputeRevision]);
+  const [disputeResult, setDisputeResult] = useState<{
+    key: string; data?: PageResponse<DisputeSummary>; error?: string;
+  }>();
+  const disputesLoading = activeTab === 'mediation' && disputeResult?.key !== disputeKey;
+  const disputesData = disputesLoading ? null : disputeResult?.data;
+  const disputesError = disputesLoading ? '' : disputeResult?.error;
+  const loadDisputes = () => setDisputeRevision(value => value + 1);
 
   // Selected dispute for admin mediation modal
   const [selectedDispute, setSelectedDispute] = useState<DisputeSummary | null>(null);
@@ -99,29 +105,17 @@ export default function AdminComplaints() {
     compRevision
   );
 
-  // Load disputes data
-  const loadDisputes = useCallback(async () => {
-    setDisputesLoading(true);
-    setDisputesError(null);
-    try {
-      const res = await contractDisputeService.getAllDisputesAdmin(
-        disputePage,
-        10,
-        disputeFilter ? disputeFilter : undefined
-      );
-      setDisputesData(res);
-    } catch (err: unknown) {
-      setDisputesError(err instanceof Error ? err.message : 'Không thể tải danh sách hòa giải tranh chấp.');
-    } finally {
-      setDisputesLoading(false);
-    }
-  }, [disputePage, disputeFilter]);
-
   useEffect(() => {
-    if (activeTab === 'mediation') {
-      void loadDisputes();
-    }
-  }, [activeTab, loadDisputes]);
+    if (activeTab !== 'mediation') return;
+    let active = true;
+    contractDisputeService.getAllDisputesAdmin(disputePage, 10, disputeFilter || undefined)
+      .then(data => { if (active) setDisputeResult({ key: disputeKey, data }); })
+      .catch((err: unknown) => {
+        if (active) setDisputeResult({ key: disputeKey,
+          error: err instanceof Error ? err.message : 'Không thể tải danh sách hòa giải tranh chấp.' });
+      });
+    return () => { active = false; };
+  }, [activeTab, disputePage, disputeFilter, disputeKey]);
 
   // Open Mediation Modal
   const handleOpenMediation = async (item: DisputeSummary) => {
@@ -700,7 +694,7 @@ export default function AdminComplaints() {
                         <td>
                           <strong>{item.subject}</strong>
                           <small>{labels[item.category]}</small>
-                          <small>{item.roomTitle}</small>
+                          <small>{item.roomId ? <Link className="admin-title-link" to={`/rooms/${item.roomId}`}>{item.roomTitle || 'Xem tin bị báo cáo'}</Link> : item.roomTitle}</small>
                           {item.contractCode && <small>Hợp đồng: {item.contractCode}</small>}
                         </td>
                         <td>

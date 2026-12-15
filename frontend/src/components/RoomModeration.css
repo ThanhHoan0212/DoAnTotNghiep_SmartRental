@@ -27,9 +27,4 @@
 .publisher-result-next { padding:14px 0; }
 .publisher-result .moderation-actions .btn-primary { background:#167c5a; color:#fff; border-color:#167c5a; }
 .room-edit-form .form-pair { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
-.my-rooms { max-width:1080px; margin:auto; padding:30px 20px; }
-.my-rooms header,.my-room-actions { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; }
-.my-room-card { background:#fff; border:1px solid #dce5df; padding:20px; border-radius:12px; margin:16px 0; }
-.my-room-card h2 { font-size:19px; margin:0 0 8px; }
-.my-room-card button,.my-rooms select { border:1px solid #bdccc3; border-radius:7px; padding:8px 12px; }
 @media(max-width:600px) { .room-edit-form .form-pair { grid-template-columns:1fr; } .moderation-panel { padding:14px; } }

@@ -116,6 +116,15 @@
   flex-direction: column;
   gap: 24px;
   align-items: center;
+  margin-inline: auto;
+}
+
+@media screen and (max-width: 900px) {
+  .contract-pdf-scroll-container { align-items: flex-start; }
+  .contract-pdf-toolbar, .contract-pdf-actions, .contract-pdf-title-info {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
 }
 
 /* Authentic A4 Paper styling with fixed geometry (ISO 210mm x 297mm @ 96DPI: 794px x 1123px) */
@@ -390,8 +399,9 @@
 
 /* PRINT MEDIA STYLES - Direct print to A4 */
 @media print {
-  body * {
-    visibility: hidden;
+  body:has(.contract-pdf-overlay) :not(:has(.contract-pdf-overlay), .contract-pdf-overlay, .contract-pdf-overlay *),
+  .contract-pdf-modal > :not(.contract-pdf-scroll-container) {
+    display: none !important;
   }
 
   .contract-pdf-overlay {

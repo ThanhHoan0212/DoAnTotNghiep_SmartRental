@@ -6,6 +6,7 @@ import com.phongtro.backend.dto.response.RoomSummaryResponse;
 import com.phongtro.backend.dto.response.ToggleFavoriteResponse;
 import com.phongtro.backend.entity.Favorite;
 import com.phongtro.backend.entity.Room;
+import com.phongtro.backend.entity.RoomStatus;
 import com.phongtro.backend.entity.Role;
 import com.phongtro.backend.entity.User;
 import com.phongtro.backend.entity.UserStatus;
@@ -71,6 +72,7 @@ class FavoriteServiceTest {
 
         sampleRoom = Room.builder()
                 .id(roomId)
+                .status(RoomStatus.APPROVED)
                 .title("Phòng trọ tiện nghi Quận 10")
                 .price(4500000.0)
                 .district("Quận 10")
@@ -165,7 +167,7 @@ class FavoriteServiceTest {
         when(userRepository.findByEmail(sampleUser.getEmail())).thenReturn(Optional.of(sampleUser));
 
         Page<Room> roomPage = new PageImpl<>(List.of(sampleRoom));
-        when(favoriteRepository.findFavoriteRoomsByUser(eq(sampleUser), any(Pageable.class))).thenReturn(roomPage);
+        when(favoriteRepository.findFavoriteRoomsByUser(eq(sampleUser), eq(RoomStatus.PUBLIC_STATUSES), any(Pageable.class))).thenReturn(roomPage);
 
         RoomSummaryResponse summary = RoomSummaryResponse.builder()
                 .id(roomId)
@@ -183,8 +185,32 @@ class FavoriteServiceTest {
     }
 
     @Test
+    void unpublishedRoomsCannotBeSavedOrInspectedViaFavorites() {
+        when(userRepository.findByEmail(sampleUser.getEmail())).thenReturn(Optional.of(sampleUser));
+        when(roomRepository.findById(roomId)).thenReturn(Optional.of(sampleRoom));
+        for (RoomStatus state : List.of(RoomStatus.PENDING, RoomStatus.REJECTED, RoomStatus.HIDDEN)) {
+            sampleRoom.setStatus(state);
+            assertEquals(ErrorCode.RESOURCE_NOT_FOUND, assertThrows(AppException.class,
+                    () -> favoriteService.toggleFavorite(roomId, sampleUser.getEmail())).getErrorCode());
+            assertEquals(ErrorCode.RESOURCE_NOT_FOUND, assertThrows(AppException.class,
+                    () -> favoriteService.checkFavoriteStatus(roomId, null)).getErrorCode());
+        }
+        verifyNoInteractions(favoriteRepository);
+    }
+
+    @Test
+    void savedRoomsRemainAccessibleWhileReservedOrRented() {
+        when(roomRepository.findById(roomId)).thenReturn(Optional.of(sampleRoom));
+        for (RoomStatus state : List.of(RoomStatus.RESERVED, RoomStatus.RENTED)) {
+            sampleRoom.setStatus(state);
+            assertEquals(roomId, favoriteService.checkFavoriteStatus(roomId, null).getRoomId());
+        }
+    }
+
+    @Test
     @DisplayName("Xóa phòng khỏi yêu thích thành công")
-    void removeFavorite_ShouldCallDeleteByUserAndRoom() {
+    void removeFavorite_CanDeleteOwnSaveEvenAfterListingIsHidden() {
+        sampleRoom.setStatus(RoomStatus.HIDDEN);
         when(userRepository.findByEmail(sampleUser.getEmail())).thenReturn(Optional.of(sampleUser));
         when(roomRepository.findById(roomId)).thenReturn(Optional.of(sampleRoom));
 
@@ -197,7 +223,7 @@ class FavoriteServiceTest {
     @DisplayName("Lấy danh sách ID các phòng trọ yêu thích của người dùng")
     void getMyFavoriteRoomIds_ShouldReturnListOfUUIDs() {
         when(userRepository.findByEmail(sampleUser.getEmail())).thenReturn(Optional.of(sampleUser));
-        when(favoriteRepository.findFavoriteRoomIdsByUser(sampleUser)).thenReturn(List.of(roomId));
+        when(favoriteRepository.findFavoriteRoomIdsByUser(sampleUser, RoomStatus.PUBLIC_STATUSES)).thenReturn(List.of(roomId));
 
         List<UUID> result = favoriteService.getMyFavoriteRoomIds(sampleUser.getEmail());
 

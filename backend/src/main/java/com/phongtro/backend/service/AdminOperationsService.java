@@ -24,6 +24,7 @@ public class AdminOperationsService {
     private final SupportComplaintRepository complaints;
 
     private final UserRepository users;
+    private final RoomRepository rooms;
     private final ContractRepository contracts;
     private final UserMapper userMapper;
 
@@ -62,15 +63,29 @@ public class AdminOperationsService {
     public ComplaintView createComplaint(CreateComplaint request, String email) {
         SupportComplaint complaint = new SupportComplaint();
         User reporter = user(email);
-        if (request.contractId() == null) throw new AppException(ErrorCode.VALIDATION_FAILED, "Vui lòng chọn hợp đồng cần hỗ trợ");
-        Contract contract = contracts.findById(request.contractId())
-                .orElseThrow(() -> new AppException(ErrorCode.CONTRACT_NOT_FOUND));
-        if (!contract.getTenant().getId().equals(reporter.getId()) && !contract.getLandlord().getId().equals(reporter.getId())) {
-            throw new AppException(ErrorCode.UNAUTHORIZED, "Bạn chỉ có thể yêu cầu hỗ trợ cho hợp đồng của mình");
+        if ((request.contractId() == null) == (request.roomId() == null)) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Chọn một tin đăng hoặc một hợp đồng để báo cáo.");
         }
         complaint.setReporter(reporter);
-        complaint.setContract(contract);
-        complaint.setRoom(contract.getRoom());
+        if (request.roomId() != null) {
+            Room room = rooms.findById(request.roomId())
+                    .filter(r -> java.util.Set.of(RoomStatus.APPROVED, RoomStatus.RESERVED, RoomStatus.RENTED).contains(r.getStatus()))
+                    .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
+            if (reporter.getId().equals(room.getLandlord().getId())
+                    || !java.util.Set.of(SupportComplaint.Category.FRAUD, SupportComplaint.Category.LISTING,
+                            SupportComplaint.Category.OTHER).contains(request.category())) {
+                throw new AppException(ErrorCode.VALIDATION_FAILED, "Tin đăng hoặc lý do báo cáo không hợp lệ.");
+            }
+            complaint.setRoom(room);
+        } else {
+            Contract contract = contracts.findById(request.contractId())
+                    .orElseThrow(() -> new AppException(ErrorCode.CONTRACT_NOT_FOUND));
+            if (!contract.getTenant().getId().equals(reporter.getId()) && !contract.getLandlord().getId().equals(reporter.getId())) {
+                throw new AppException(ErrorCode.UNAUTHORIZED, "Bạn chỉ có thể yêu cầu hỗ trợ cho hợp đồng của mình");
+            }
+            complaint.setContract(contract);
+            complaint.setRoom(contract.getRoom());
+        }
         complaint.setSubject(request.subject().trim());
         complaint.setCategory(request.category());
         complaint.setDescription(request.description().trim());

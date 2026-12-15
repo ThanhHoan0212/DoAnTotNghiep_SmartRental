@@ -67,6 +67,17 @@ class AiServiceLiveIntegrationTest {
         assertNotNull(price.getCurrentAvgPrice());
         assertNotNull(price.getPredictedNextMonth());
         assertNotNull(price.getTrend());
+        assertNotNull(price.getPriceHistory());
+        assertTrue(price.getPriceHistory().size() >= 2);
+        var latest = price.getPriceHistory().get(price.getPriceHistory().size() - 1);
+        assertEquals(price.getObservedMonth(), latest.month());
+        assertEquals(price.getCurrentAvgPrice(), latest.avgPrice());
+        var current = java.time.YearMonth.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        assertEquals(current.toString(), price.getComparisonMonth());
+        assertEquals(current.plusMonths(1).toString(), price.getForecastMonth());
+        assertTrue(price.getComparisonPrice() > 0 && price.getPredictedNextMonth() > 0);
+        assertEquals(java.time.temporal.ChronoUnit.MONTHS.between(
+                java.time.YearMonth.parse(latest.month()), current.plusMonths(1)), price.getForecastHorizonMonths().longValue());
     }
 
     @Test

@@ -68,7 +68,7 @@ function PriceForecastForm({ room }: { room: Room }) {
   return <section className="rent-forecast" aria-labelledby="rent-forecast-title">
     <header className="rent-forecast__header">
       <div>
-        <h2 id="rent-forecast-title">Dự báo giá thuê</h2>
+        <h2 id="rent-forecast-title">Giá tham khảo hiện tại</h2>
         <p>So sánh với các tin đăng tương đồng tại {room.city}.</p>
       </div>
       <span className="rent-forecast__mark"><TrendingUp size={23} aria-hidden="true" /></span>
@@ -114,7 +114,7 @@ function PriceForecastForm({ room }: { room: Room }) {
         </div>
       </fieldset>}
       <button type="submit" disabled={loading}><ArrowUpRight size={18} aria-hidden="true" />
-        {loading ? 'Đang so sánh tin đăng…' : 'Xem dự báo giá thuê'}
+        {loading ? 'Đang so sánh tin đăng…' : 'Ước tính từ tin tương tự'}
       </button>
     </form>
     {error && <p className="rent-forecast__error" role="alert">{error}</p>}
@@ -129,6 +129,8 @@ function PriceForecastForm({ room }: { room: Room }) {
             <strong>{money.format(result.lowPrice)} – {money.format(result.highPrice)}</strong>
           </div>}
         </div>
+        <p>Ước tính từ {result.sampleCount} tin cùng khu vực{ward.trim() && ', trong đó có ' + result.sameWardCount + ' tin cùng phường hoặc xã'}.</p>
+        {result.sampleCount < 3 && <p>Chưa đủ 3 tin để tính khoảng giá tham khảo.</p>}
       </>}
     </div>}
   </section>;

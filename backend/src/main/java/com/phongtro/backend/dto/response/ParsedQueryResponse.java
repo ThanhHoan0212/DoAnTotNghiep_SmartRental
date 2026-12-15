@@ -24,6 +24,9 @@ public class ParsedQueryResponse {
 
     @Schema(description = "Quận / Huyện nhận diện được", example = "Bình Thạnh")
     private String district;
+    @Builder.Default private List<String> districts = new ArrayList<>();
+    @Builder.Default private List<List<String>> amenityGroups = new ArrayList<>();
+    @Builder.Default private List<List<Long>> amenityIdGroups = new ArrayList<>();
 
     @Schema(description = "Mức giá tối thiểu nhận diện được", example = "0")
     private Double minPrice;
@@ -44,6 +47,14 @@ public class ParsedQueryResponse {
     @Schema(description = "Danh sách ID tiện ích khớp trong cơ sở dữ liệu", example = "[2, 6]")
     @Builder.Default
     private List<Long> amenityIds = new ArrayList<>();
+
+    @Schema(description = "Loại phòng có các tiện ích này", example = "[\"máy lạnh\"]")
+    @Builder.Default
+    private List<String> excludedAmenities = new ArrayList<>();
+
+    @Schema(description = "ID tiện ích cần loại trừ theo danh mục hiện tại")
+    @Builder.Default
+    private List<Long> excludedAmenityIds = new ArrayList<>();
 
     @Schema(description = "Nguồn phân tích (AI_SERVICE hoặc RULE_BASED_FALLBACK)", example = "AI_SERVICE")
     private String source;

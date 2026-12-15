@@ -27,4 +27,11 @@ public class Amenity {
 
     @Column(name = "icon", length = 50)
     private String icon;
+
+    @Builder.Default
+    private boolean active = true;
+
+    @Builder.Default
+    @Column(columnDefinition = "text[]")
+    private String[] aliases = new String[0];
 }

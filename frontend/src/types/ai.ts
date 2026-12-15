@@ -93,16 +93,20 @@ export interface ChatMessage {
 }
 
 export interface PricePredictionResponse {
+  price_history?: { month: string; avg_price: number }[];
   reference_area?: number | null;
   data_source?: string;
   observed_month?: string;
+  comparison_month?: string;
+  comparison_price?: number;
+  forecast_horizon_months?: number;
   forecast_month?: string;
   district: string;
   room_type: string;
   current_avg_price: number;
   predicted_next_month: number;
   trend: 'increasing' | 'decreasing' | 'stable';
-  confidence_interval: [number, number];
+  confidence_interval: [number, number] | [];
   change_percentage: number;
   factors: string[];
 }
@@ -131,6 +135,8 @@ export interface RentalPriceEstimate {
 
 export interface DistrictOverview {
   district: string;
+  forecast_month?: string;
+  predicted_next_month?: number;
   avg_price: number;
   min_price: number;
   max_price: number;

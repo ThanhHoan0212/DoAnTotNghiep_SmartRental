@@ -1,3 +1,6 @@
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 from app.main import app
@@ -31,9 +34,16 @@ async def test_price_prediction_prompt_sample(auth_headers):
     assert data["district"] == "Quận 7"
     assert data["current_avg_price"] > 0
     assert data["predicted_next_month"] > 0
+    today = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh"))
+    assert data["forecast_month"] == f"{today.year + (today.month == 12)}-{today.month % 12 + 1:02d}"
+    assert data["comparison_month"] == today.strftime("%Y-%m")
+    assert data["comparison_price"] > 0
     assert data["trend"] in ["increasing", "decreasing", "stable"]
-    assert len(data["confidence_interval"]) == 2
-    assert data["confidence_interval"][0] <= data["confidence_interval"][1]
+    if data["forecast_horizon_months"] <= 4:
+        low, high = data["confidence_interval"]
+        assert low <= data["predicted_next_month"] <= high
+    else:
+        assert data["confidence_interval"] == []
     assert isinstance(data["factors"], list)
     assert len(data["factors"]) > 0
 
@@ -67,3 +77,5 @@ async def test_price_market_overview(auth_headers):
     assert "district" in first
     assert "avg_price" in first
     assert "trend" in first
+    assert first["predicted_next_month"] > 0
+    assert first["forecast_month"]

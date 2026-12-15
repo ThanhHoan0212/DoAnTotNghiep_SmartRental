@@ -1,5 +1,6 @@
 package com.phongtro.backend.repository;
 
+import com.phongtro.backend.dto.ai.FraudReference;
 import com.phongtro.backend.entity.Room;
 import com.phongtro.backend.entity.RoomStatus;
 import com.phongtro.backend.entity.User;
@@ -24,11 +25,28 @@ public interface RoomRepository extends JpaRepository<Room, UUID>, JpaSpecificat
     @Query("select (count(c) > 0) from ChatConversation c where c.room.id = :roomId")
     boolean hasChatHistory(@Param("roomId") UUID roomId);
 
+    @Query(value = """
+            SELECT room_id FROM room_view_visitors WHERE viewer_key = :viewer
+            AND last_counted_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
+            ORDER BY last_counted_at DESC LIMIT 12
+            """, nativeQuery = true)
+    java.util.List<UUID> recentViews(@Param("viewer") String viewer);
+
+    // Serialize final duplicate checks across backend instances, including simultaneous approvals.
+    @Query(value = "SELECT 1 FROM pg_advisory_xact_lock(7316042)", nativeQuery = true)
+    int lockPublication();
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT r FROM Room r WHERE r.id = :id")
     Optional<Room> findByIdForUpdate(@Param("id") UUID id);
 
     Page<Room> findByStatus(RoomStatus status, Pageable pageable);
+
+    @Query("""
+        select new com.phongtro.backend.dto.ai.FraudReference(r.id, r.title, coalesce(r.description, ''))
+        from Room r where r.status in :statuses order by r.id
+        """)
+    java.util.List<FraudReference> findFraudReferences(@Param("statuses") java.util.Set<RoomStatus> statuses);
 
     Page<Room> findByLandlord(User landlord, Pageable pageable);
 
@@ -64,7 +82,7 @@ public interface RoomRepository extends JpaRepository<Room, UUID>, JpaSpecificat
 
     @Query("SELECT new com.phongtro.backend.dto.response.DistrictCountResponse(r.district, COUNT(r)) " +
             "FROM Room r " +
-            "WHERE r.status IN (com.phongtro.backend.entity.RoomStatus.APPROVED, com.phongtro.backend.entity.RoomStatus.RESERVED, com.phongtro.backend.entity.RoomStatus.RENTED) AND r.district IS NOT NULL " +
+            "WHERE r.status = com.phongtro.backend.entity.RoomStatus.APPROVED AND r.district IS NOT NULL " +
             "GROUP BY r.district ORDER BY COUNT(r) DESC")
     java.util.List<com.phongtro.backend.dto.response.DistrictCountResponse> countRoomsByDistrict();
 }

@@ -7,6 +7,7 @@ public enum InvoiceStatus {
     DRAFT("Bản nháp"),
     ISSUED("Đã phát hành - Chờ thanh toán"),
     PAID("Đã thanh toán"),
+    REVIEW("Cần đối soát"),
     OVERDUE("Quá hạn thanh toán"),
     CANCELLED("Đã hủy");
 

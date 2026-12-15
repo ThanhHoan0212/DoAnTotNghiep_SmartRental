@@ -6,5 +6,8 @@ public enum RoomStatus {
     REJECTED,
     HIDDEN,
     RESERVED,
-    RENTED
+    RENTED;
+
+    // Public details and saved lists can include occupied rooms. Search requires APPROVED.
+    public static final java.util.Set<RoomStatus> PUBLIC_STATUSES = java.util.Set.of(APPROVED, RESERVED, RENTED);
 }

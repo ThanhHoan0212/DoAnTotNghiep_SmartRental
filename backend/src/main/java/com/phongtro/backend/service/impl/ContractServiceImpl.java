@@ -76,13 +76,17 @@ public class ContractServiceImpl implements ContractService {
             throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Ngày kết thúc hợp đồng phải sau ngày bắt đầu thuê");
         }
 
-        // 4. Kiểm tra người thuê đã có yêu cầu PENDING hoặc ACTIVE cho phòng này chưa
-        boolean hasPendingOrActive = contractRepository.existsByTenantAndRoomAndStatusIn(
-                tenant, room, List.of(ContractStatus.PENDING, ContractStatus.AWAITING_DEPOSIT, ContractStatus.AWAITING_SIGNATURES, ContractStatus.ACTIVE)
-        );
-        if (hasPendingOrActive) {
-            throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Bạn đã có một yêu cầu thuê hoặc hợp đồng đang hiệu lực cho phòng này");
-        }
+        // The room write lock serializes simultaneous requests. Only committed requests count.
+        contractRepository.blockingRentalRequest(tenant.getEmail(), room.getId(), Instant.now()).ifPresent(previous -> {
+            if (previous.getRetryAt() == null) {
+                throw new AppException(ErrorCode.RENTAL_REQUEST_OPEN,
+                        "Bạn đã có yêu cầu hoặc hợp đồng cho phòng này. Vui lòng xem trong mục Hợp đồng.");
+            }
+            String retry = DateTimeFormatter.ofPattern("HH:mm:ss 'ngày' dd/MM/yyyy")
+                    .withZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).format(previous.getRetryAt());
+            throw new AppException(ErrorCode.RENTAL_REQUEST_LIMIT,
+                    "Mỗi tài khoản chỉ được gửi một yêu cầu cho cùng phòng trong 24 giờ. Bạn có thể gửi lại từ " + retry + ".");
+        });
 
         // 5. Kiểm tra phòng đã có hợp đồng ACTIVE nào khác chưa
         boolean isRented = contractRepository.existsByRoomAndStatus(room, ContractStatus.ACTIVE);

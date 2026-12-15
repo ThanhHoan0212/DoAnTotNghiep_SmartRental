@@ -1,15 +1,22 @@
 package com.phongtro.backend.service;
 
+import com.phongtro.backend.entity.Contract;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDType0Font;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceDictionary;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream;
+import org.apache.pdfbox.pdmodel.interactive.form.PDSignatureField;
 
 import java.awt.Color;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.text.Normalizer;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -21,6 +28,11 @@ final class ContractPdfLayout {
     private static final float WIDTH = RIGHT - LEFT;
     private static final float TOP = 752;
     private static final float BOTTOM = 59;
+    private static final float BOX_WIDTH = (WIDTH - 12) / 2;
+    private static final float BOX_HEIGHT = 104;
+    private static final String SIGNING_AREA = "SmartRentalSignatureArea";
+    private static final DateTimeFormatter SIGN_TIME = DateTimeFormatter.ofPattern("HH:mm:ss dd/MM/yyyy")
+            .withZone(ZoneId.of("Asia/Ho_Chi_Minh"));
     private static final float PANEL_INSET = 11;
     private static final Color INK = new Color(28, 38, 36);
     private static final Color MUTED = new Color(74, 91, 85);
@@ -66,22 +78,85 @@ final class ContractPdfLayout {
 
     private record Row(String text, Style style, float top, float paddingTop, float paddingBottom) {}
 
-    byte[] render(String code, String content, boolean sandbox, boolean hostedUat) throws IOException {
+    byte[] render(String code, String content, boolean sandbox, boolean hostedUat, Contract receipt) throws IOException {
         try (var document = new PDDocument()) {
             var fonts = new Fonts(loadFont(document, "Regular"), loadFont(document, "Bold"));
             document.getDocumentInformation().setTitle("Hợp đồng thuê phòng " + code);
             var pages = paginate(content, fonts);
+            var last = pages.get(pages.size() - 1);
+            if (!last.isEmpty()) {
+                Row row = last.get(last.size() - 1);
+                if (row.top() - row.style().leading - row.paddingTop() - row.paddingBottom()
+                        < BOTTOM + BOX_HEIGHT + 16) pages.add(List.of());
+            }
+            document.getDocumentInformation().setCustomMetadataValue(SIGNING_AREA, "1");
             for (int i = 0; i < pages.size(); i++) {
                 var page = new PDPage(PDRectangle.A4);
                 document.addPage(page);
                 try (var stream = new PDPageContentStream(document, page)) {
                     drawPage(stream, fonts, pages.get(i), code, sandbox, hostedUat, i + 1, pages.size());
+                    if (i == pages.size() - 1) {
+                        for (boolean tenant : new boolean[]{false, true}) {
+                            Instant at = receipt == null ? null : tenant ? receipt.getTenantSignedAt() : receipt.getLandlordSignedAt();
+                            String name = at == null ? "" : (tenant ? receipt.getTenant() : receipt.getLandlord()).getFullName();
+                            String txn = at == null ? "" : tenant ? receipt.getTenantSignTxnId() : receipt.getLandlordSignTxnId();
+                            drawBox(stream, fonts, xFor(tenant), BOTTOM, tenant, name,
+                                    at == null ? (receipt == null ? "" : "Chưa ký") : sandbox ? "Đã ký mô phỏng" : "Đã ghi nhận ký (hồ sơ cũ)",
+                                    at == null ? "" : SIGN_TIME.format(at) + " (GMT+7)", txn);
+                        }
+                    }
                 }
             }
             var bytes = new ByteArrayOutputStream();
             document.save(bytes);
             return bytes.toByteArray();
         }
+    }
+
+    private static float xFor(boolean tenant) {
+        return tenant ? RIGHT - BOX_WIDTH : LEFT;
+    }
+
+    private static void drawBox(PDPageContentStream stream, Fonts fonts, float x, float y, boolean tenant,
+                                String name, String status, String when, String reference) throws IOException {
+        rectangle(stream, PALE_GREEN, x, y, BOX_WIDTH, BOX_HEIGHT);
+        rectangle(stream, GREEN, x, y + BOX_HEIGHT - 3, BOX_WIDTH, 3);
+        write(stream, fonts.bold, 9, GREEN, x + 10, y + 84, tenant ? "BÊN B · BÊN THUÊ" : "BÊN A · BÊN CHO THUÊ");
+        write(stream, fonts.bold, 10, INK, x + 10, y + 68, status);
+        if (name != null && !name.isBlank()) {
+            var lines = wrap(name.replaceAll("\\p{Cc}", " ").strip(), fonts.bold, 9, BOX_WIDTH - 20);
+            for (int i = 0; i < Math.min(2, lines.size()); i++)
+                write(stream, fonts.bold, 9, INK, x + 10, y + 53 - i * 12, lines.get(i));
+        }
+        write(stream, fonts.regular, 8, MUTED, x + 10, y + 25, when);
+        if (reference != null && !reference.isBlank()) {
+            stream.beginText();
+            stream.setFont(fonts.regular, 7);
+            stream.newLineAtOffset(x + 10, y + 11);
+            // Keep transaction IDs copyable even when the font would substitute an "ff" ligature.
+            stream.showTextWithPositioning(wrap(reference, fonts.regular, 7, BOX_WIDTH - 20).get(0).split(""));
+            stream.endText();
+        }
+    }
+
+    // The widget is part of the revision sent to SmartCA. Never rewrite an already signed PDF.
+    static void showSignature(PDDocument doc, PDSignatureField field, boolean tenant, String name,
+                              String transactionId, boolean uat) throws IOException {
+        if (!"1".equals(doc.getDocumentInformation().getCustomMetadataValue(SIGNING_AREA))) return;
+        var widget = field.getWidgets().get(0);
+        var appearance = new PDAppearanceStream(doc);
+        appearance.setBBox(new PDRectangle(BOX_WIDTH, BOX_HEIGHT));
+        appearance.setResources(new org.apache.pdfbox.pdmodel.PDResources());
+        var fonts = new Fonts(loadFont(doc, "Regular"), loadFont(doc, "Bold"));
+        try (var stream = new PDPageContentStream(doc, appearance)) {
+            drawBox(stream, fonts, 0, 0, tenant, name, uat ? "Đã ký thử nghiệm · SmartCA UAT" : "Đã ký số · VNPT SmartCA",
+                    "Mã giao dịch ký", transactionId);
+        }
+        var dictionary = new PDAppearanceDictionary();
+        dictionary.setNormalAppearance(appearance);
+        widget.setAppearance(dictionary);
+        widget.setRectangle(new PDRectangle(xFor(tenant), BOTTOM, BOX_WIDTH, BOX_HEIGHT));
+        widget.setPrinted(true);
     }
 
     private static PDType0Font loadFont(PDDocument document, String weight) throws IOException {

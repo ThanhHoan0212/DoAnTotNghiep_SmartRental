@@ -30,7 +30,7 @@ public class RoomSearchController {
     @Operation(summary = "Tìm kiếm phòng trọ nâng cao đa tiêu chí",
             description = "Tìm kiếm kết hợp từ khóa, khoảng giá, diện tích, quận/huyện, nhiều tiện ích (AND logic) và bán kính tọa độ vị trí")
     public ResponseEntity<ApiResponse<PageResponse<RoomSummaryResponse>>> searchRooms(
-            @RequestBody(required = false) RoomSearchRequest request) {
+            @Valid @RequestBody(required = false) RoomSearchRequest request) {
         if (request == null) {
             request = new RoomSearchRequest();
         }

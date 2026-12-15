@@ -20,6 +20,7 @@ public class RoomRecommendationService {
     private final UserRepository userRepository;
     private final FavoriteRepository favoriteRepository;
     private final AiServiceClient aiServiceClient;
+    private final SearchHistoryRepository searches;
 
     @Transactional(readOnly = true)
     public RecommendationResponse recommend(String email, Integer requestedLimit, PersonalizedRecommendRequest context) {
@@ -37,8 +38,16 @@ public class RoomRecommendationService {
         // Identity and persisted favorites always come from the authenticated account.
         // Caller-supplied UUIDs only describe public room context, never another user's profile.
         List<UUID> favoriteIds = user == null ? publicIds(context == null ? null : context.getFavoriteRoomIds(), candidates)
-                : favoriteRepository.findFavoriteRoomIdsByUser(user);
+                : favoriteRepository.findFavoriteRoomIdsByUser(user, RoomStatus.PUBLIC_STATUSES);
         List<UUID> viewedIds = publicIds(context == null ? null : context.getViewedRoomIds(), candidates);
+        SearchHistory recent = null;
+        if (user != null && context == null) {
+            viewedIds = roomRepository.recentViews("user:" + userId);
+            recent = searches.findTop10ByUserOrderBySearchedAtDesc(user).stream()
+                    .filter(h -> h.getSearchedAt().isAfter(java.time.Instant.now().minus(java.time.Duration.ofDays(30))))
+                    .findFirst().orElse(null);
+        }
+        final SearchHistory latest = recent;
         if (context != null && context.getTargetRoomId() != null) {
             viewedIds = new ArrayList<>(viewedIds);
             viewedIds.addAll(publicIds(List.of(context.getTargetRoomId()), candidates));
@@ -46,37 +55,68 @@ public class RoomRecommendationService {
         Set<UUID> referenceIds = new LinkedHashSet<>(favoriteIds);
         referenceIds.addAll(viewedIds);
         List<Room> references = referenceIds.isEmpty() ? List.of() : roomRepository.findRecommendationReferences(referenceIds);
-        String district = context == null ? null : context.getPreferredDistrict();
-        if ((district == null || district.isBlank()) && context != null && context.getPreferredDistricts() != null) {
-            district = context.getPreferredDistricts().stream().filter(Objects::nonNull)
-                    .filter(value -> !value.isBlank()).findFirst().orElse(null);
+        // A room viewed previously may now have unpublished changes.
+        references = references.stream().filter(room -> RoomStatus.PUBLIC_STATUSES.contains(room.getStatus())).toList();
+        Set<UUID> visibleIds = references.stream().map(Room::getId).collect(Collectors.toSet());
+        viewedIds = viewedIds.stream().filter(visibleIds::contains).toList();
+        // Keep references for personalization, then restrict the pool shared by both ranking paths.
+        Set<String> districts = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        Double ceiling = context == null ? null : context.getPreferredMaxPrice();
+        if (context != null) {
+            if (context.getPreferredDistrict() != null && !context.getPreferredDistrict().isBlank()) {
+                districts.add(context.getPreferredDistrict().strip());
+            } else if (context.getPreferredDistricts() != null) {
+                context.getPreferredDistricts().stream().filter(Objects::nonNull).map(String::strip)
+                        .filter(value -> !value.isEmpty()).forEach(districts::add);
+            }
+            if (context.getTargetRoomId() != null) candidates.remove(context.getTargetRoomId().toString());
         }
+        candidates.values().removeIf(room ->
+                (!districts.isEmpty() && (room.getDistrict() == null || !districts.contains(room.getDistrict().strip())))
+                || (ceiling != null && (room.getPrice() == null || room.getPrice() > ceiling)));
+        if (candidates.isEmpty()) return empty(userId, "cold_start_available");
         PersonalizedRecommendRequest request = PersonalizedRecommendRequest.builder()
                 .userId(userId).limit(limit)
                 .favoriteRoomIds(favoriteIds.stream().map(id -> (Object) id.toString()).toList())
                 .viewedRoomIds(viewedIds.stream().distinct().map(id -> (Object) id.toString()).toList())
-                .preferredDistrict(district)
-                .preferredMaxPrice(context == null ? null : context.getPreferredMaxPrice())
-                .candidateRooms(candidates.values().stream().map(this::feature).toList())
+                .preferredDistrict(districts.size() == 1 ? districts.iterator().next() : null)
+                .preferredMaxPrice(ceiling)
+                .candidateRooms(candidates.values().stream().map(room -> {
+                    var item = feature(room);
+                    if (latest != null) item.setSearchMatches(matches(room, latest));
+                    return item;
+                }).toList())
                 .referenceRooms(references.stream().map(this::feature).toList())
                 .build();
 
-        if (candidates.isEmpty()) return empty(userId, "cold_start_available");
         return aiServiceClient.getPersonalizedRecommendations(request)
                 .map(response -> sanitize(response, userId, candidates, favoriteIds, limit))
-                .orElseGet(() -> recommendAvailable(request, userId, candidates, favoriteIds, limit));
+                .orElseGet(() -> recommendAvailable(userId, candidates, favoriteIds, limit));
     }
 
-    private RecommendationResponse recommendAvailable(PersonalizedRecommendRequest request, String userId,
-                                                        Map<String, Room> candidates, List<UUID> favorites, int limit) {
-        String district = request.getPreferredDistrict();
-        Double maxPrice = request.getPreferredMaxPrice();
+    // Only send matched categories to the ranker, never the account's raw search text.
+    private List<String> matches(Room room, SearchHistory search) {
+        List<String> matched = new ArrayList<>();
+        if (room.getDistrict().equalsIgnoreCase(search.getDistrict())) matched.add("khu vực");
+        if ((search.getMinPrice() != null || search.getMaxPrice() != null)
+                && (search.getMinPrice() == null || room.getPrice() >= search.getMinPrice())
+                && (search.getMaxPrice() == null || room.getPrice() <= search.getMaxPrice())) matched.add("mức giá");
+        if ((search.getMinArea() != null || search.getMaxArea() != null)
+                && (search.getMinArea() == null || room.getArea() >= search.getMinArea())
+                && (search.getMaxArea() == null || room.getArea() <= search.getMaxArea())) matched.add("diện tích");
+        Set<Long> ids = room.getAmenities().stream().map(Amenity::getId).collect(Collectors.toSet());
+        if (search.getAmenityIds().length + search.getExcludedAmenityIds().length > 0
+                && ids.containsAll(Arrays.asList(search.getAmenityIds()))
+                && Collections.disjoint(ids, Arrays.asList(search.getExcludedAmenityIds()))) matched.add("tiện ích");
+        return matched;
+    }
+
+    private RecommendationResponse recommendAvailable(String userId, Map<String, Room> candidates,
+                                                       List<UUID> favorites, int limit) {
         Set<UUID> saved = new HashSet<>(favorites);
         List<Object> matches = candidates.values().stream()
                 .filter(room -> !saved.contains(room.getId()))
-                .filter(room -> maxPrice == null || room.getPrice() != null && room.getPrice() <= maxPrice)
-                .sorted(Comparator.comparing((Room room) -> district != null && !district.equalsIgnoreCase(room.getDistrict()))
-                        .thenComparing(room -> room.getPrice(), Comparator.nullsLast(Comparator.naturalOrder()))
+                .sorted(Comparator.comparing(Room::getPrice, Comparator.nullsLast(Comparator.naturalOrder()))
                         .thenComparing(Room::getId))
                 .limit(limit).map(room -> (Object) room.getId().toString()).toList();
         return sanitize(RecommendationResponse.builder().strategy("available_rooms").recommendedRoomIds(matches).build(),

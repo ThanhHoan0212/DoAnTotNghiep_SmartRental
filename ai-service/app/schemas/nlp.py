@@ -16,6 +16,10 @@ class ParsedFilters(BaseModel):
     min_price: Optional[float] = Field(default=None, examples=[None])
     district: Optional[str] = Field(default=None, examples=["Quận 1"])
     amenities: List[str] = Field(default=[], examples=[["Chỗ để xe", "Ban công"]])
+    districts: List[str] = Field(default_factory=list)
+    amenity_groups: List[List[str]] = Field(default_factory=list)
+    optional_amenities: List[str] = Field(default_factory=list)
+    excluded_amenities: List[str] = Field(default_factory=list, examples=[["máy lạnh"]])
     min_area: Optional[float] = Field(default=None, examples=[None])
     max_area: Optional[float] = Field(default=None, examples=[None])
 
@@ -37,7 +41,10 @@ class ParseQueryResponse(BaseModel):
         default=[],
         examples=[["Chỗ để xe", "Ban công"]]
     )
-    amenityIds: List[int] = Field(default=[], examples=[[1, 5]])
+    districts: List[str] = Field(default_factory=list)
+    amenityGroups: List[List[str]] = Field(default_factory=list)
+    excludedAmenities: List[str] = Field(default_factory=list, description="Loại phòng có các tiện ích này")
+    amenityIds: List[int] = Field(default_factory=list, description="Backend tra mã từ danh mục theo detectedAmenities.")
     confidence: float = Field(
         ...,
         ge=0.0,

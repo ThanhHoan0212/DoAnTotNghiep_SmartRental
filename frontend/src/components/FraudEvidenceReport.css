@@ -3,7 +3,7 @@
 .fraud-evidence h4 { font-size:15px; margin:0 0 10px; }
 .fraud-evidence p { margin:8px 0; }
 .fraud-evidence small { display:block; font-size:12px; color:#586c60; }
-.fraud-evidence .fraud-data-source,.fraud-reference-note { background:#fff7e5; border-radius:6px; padding:10px; }
+.fraud-reference-note { background:#fff7e5; border-radius:6px; padding:10px; }
 .fraud-price-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:12px 0; }
 .fraud-price-grid div { border:1px solid #e2eae5; border-radius:8px; padding:12px; }
 .fraud-price-grid dt { color:#5c6e63; font-size:12px; }

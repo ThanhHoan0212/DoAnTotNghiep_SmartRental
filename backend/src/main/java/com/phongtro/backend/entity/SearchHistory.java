@@ -45,6 +45,17 @@ public class SearchHistory {
     @Column(name = "max_price")
     private Double maxPrice;
 
+    private Double minArea;
+    private Double maxArea;
+    private Long[] amenityIds;
+    private Long[] excludedAmenityIds;
+    @Column(length = 8)
+    private String mode;
+    @Column(length = 20)
+    private String sortBy;
+    @Column(length = 4)
+    private String sortDirection;
+
     @CreatedDate
     @Column(name = "searched_at", nullable = false, updatable = false)
     private Instant searchedAt;

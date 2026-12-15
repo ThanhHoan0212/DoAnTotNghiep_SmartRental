@@ -30,6 +30,11 @@ import { Modal } from '../components/AdminShared';
 import { notificationService } from '../services/notificationService';
 import './ContractsPage.css';
 
+function signatureLabel(signedAt?: string, sandbox?: boolean) {
+  if (!signedAt) return 'Chưa ký';
+  return sandbox ? 'Đã ký mô phỏng' : 'Đã ghi nhận chữ ký';
+}
+
 export default function ContractsPage() {
   const { user } = useAuth();
   const { confirmAction, showNotice } = useAppDialog();
@@ -572,7 +577,10 @@ export default function ContractsPage() {
                     {contract.status === 'SIGNING_EXPIRED' && <p>Đã dừng ký và mở lại phòng. Chọn “Yêu cầu hủy sau đặt cọc” để thỏa thuận tiền cọc; chưa ghi nhận hoàn tiền.</p>}
                     {contract.depositPaidAt && <p>Đã xác nhận thanh toán: {new Date(contract.depositPaidAt).toLocaleString('vi-VN')} · {contract.paymentReference}</p>}
                     {contract.formalizedAt && <p>Hợp đồng được tạo: {new Date(contract.formalizedAt).toLocaleString('vi-VN')}</p>}
-                    {contract.documentContent && <p>Người thuê: {contract.tenantSignedAt ? '✓ Đã ký số VNPT SmartCA' : 'Chưa ký'} · Chủ phòng: {contract.landlordSignedAt ? '✓ Đã ký số VNPT SmartCA' : 'Chưa ký'}</p>}
+                    {contract.documentContent && <p>
+                      Người thuê · {signatureLabel(contract.tenantSignedAt, contract.tenantSignatureSandbox)}
+                      {' | '}Chủ nhà · {signatureLabel(contract.landlordSignedAt, contract.landlordSignatureSandbox)}
+                    </p>}
                     {contract.closureRequests?.some(r => r.status === 'PENDING') && <p style={{ color: '#b45309', fontWeight: 600 }}>Có yêu cầu hủy / chấm dứt đang chờ bên còn lại xác nhận. Chọn “Xem yêu cầu hủy / chấm dứt” để phản hồi.</p>}
                     {contract.agreedEndDate && <p>Ngày chấm dứt đã thống nhất: <strong>{new Date(contract.agreedEndDate).toLocaleDateString('vi-VN')}</strong>{contract.status === 'ACTIVE' ? ' · Hợp đồng vẫn đang có hiệu lực.' : ''}</p>}
                     {contract.activatedAt && <p>Có hiệu lực từ: {new Date(contract.activatedAt).toLocaleString('vi-VN')}</p>}

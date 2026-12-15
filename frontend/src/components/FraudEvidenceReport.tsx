@@ -22,7 +22,6 @@ export default function FraudEvidenceReport({ assessment }: { assessment: FraudC
     <section><h4>Những việc cần kiểm tra thêm</h4><ol>{report.actions.map(item => <li key={item}>{item}</li>)}</ol></section>
     <section>
       <h4>Giá thuê so với các phòng trong khu vực</h4>
-      <p className="fraud-data-source">Thông tin dùng để so sánh: <strong>{source(price.source)}</strong>{price.samples !== null ? ` · ${price.samples} phòng tại ${price.district}` : ''}</p>
       <dl className="fraud-price-grid">
         <div><dt>Giá thuê mỗi tháng</dt><dd>{money(price.current)}</dd></div>
         <div><dt>Diện tích</dt><dd>{price.area === null ? 'Chưa có dữ liệu' : `${price.area.toLocaleString('vi-VN')} m²`}</dd></div>
@@ -31,18 +30,18 @@ export default function FraudEvidenceReport({ assessment }: { assessment: FraudC
         <p><strong>Giá ước tính cho phòng có cùng diện tích: {money(price.reference)}/tháng</strong></p>
         {price.percent !== null && <p className="fraud-price-difference">Giá trong tin này <strong>{price.percent === 0 ? 'tương đương mức ước tính' : `${price.percent > 0 ? 'cao hơn' : 'thấp hơn'} ${percent(Math.abs(price.percent))} so với mức ước tính`}</strong>{price.difference !== null && price.difference !== 0 ? ` (khoảng ${money(Math.abs(price.difference))}/tháng)` : ''}.</p>}
         <details><summary>Mức giá so sánh này được tính như thế nào?</summary>
+          <small>Nguồn giá: {source(price.source)}{price.samples !== null ? ` · ${price.samples} phòng tại ${price.district}` : ''}</small>
           {price.range && <p>Khi tính về cùng diện tích, một nửa số phòng trong dữ liệu có giá từ {money(price.range[0])} đến {money(price.range[1])}/tháng.</p>}
           <p>Hệ thống sắp xếp giá mỗi mét vuông của các phòng trong quận, lấy mức ở giữa rồi tính theo diện tích của phòng này. Giá thực tế có thể khác tùy vị trí, nội thất và tiện ích.</p>
           <small>{price.asOf ? `Thời điểm thu thập thông tin: ${price.asOf}.` : 'Chưa có thông tin xác nhận thời điểm thu thập dữ liệu.'}</small>
         </details>
       </> : <p>Chưa có đủ thông tin về giá phòng tại khu vực này để so sánh. Cần kiểm tra thêm các phòng gần đó có diện tích và tiện ích tương tự.</p>}
-      {price.source === 'synthetic' && <p className="fraud-reference-note">Mức giá này được tính từ dữ liệu mô phỏng để thử nghiệm, chưa phản ánh giá thị trường thực tế.</p>}
     </section>
     <section>
       <h4>Nội dung có giống tin khác không?</h4>
       {duplicate.checked ? <>
         <p>Đã so sánh với {duplicate.count ?? '—'} tin. Mức độ giống với tin gần nhất: <strong>{percent(duplicate.similarity === null ? null : duplicate.similarity * 100)}</strong>.</p>
-        {duplicate.score !== null && duplicate.score > 0 && duplicate.title && <p>Tin có nội dung giống cần xem lại: “{duplicate.title}”{duplicate.id ? ` (mã tin: ${duplicate.id})` : ''}.</p>}
+        {duplicate.score !== null && duplicate.score > 0 && duplicate.title && <p>Tin có nội dung giống cần xem lại: “{duplicate.title}”{duplicate.id && <> · <a href={`/rooms/${encodeURIComponent(duplicate.id)}`} target="_blank" rel="noreferrer">Xem tin gốc</a></>}.</p>}
       </> : <p>Hiện chưa thể so sánh nội dung với các tin khác. Chưa có kết quả để xác định tin có bị trùng hay không.</p>}
       <p>{quality.descriptionLength ? 'Đã có mô tả phòng' : 'Chưa có mô tả phòng'} · {quality.imageCount ?? 0} ảnh được cung cấp · {quality.addressProvided ? 'Đã có địa chỉ' : 'Chưa có địa chỉ'}.</p>
       <small>Ảnh phòng, địa chỉ thực tế và quyền cho thuê cần được kiểm tra thêm.</small>

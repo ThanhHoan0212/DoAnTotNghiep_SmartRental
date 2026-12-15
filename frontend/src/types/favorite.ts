@@ -13,16 +13,19 @@ export interface FavoriteStatusResponse {
   totalFavorites: number;
 }
 
-export interface SearchHistoryItem {
+export interface SearchHistoryItem extends SaveSearchHistoryRequest {
   id: string;
-  queryText?: string;
-  district?: string;
-  minPrice?: number;
-  maxPrice?: number;
   searchedAt: string;
 }
 
 export interface SaveSearchHistoryRequest {
+  mode?: 'AI' | 'MANUAL';
+  minArea?: number;
+  maxArea?: number;
+  amenityIds?: number[];
+  excludedAmenityIds?: number[];
+  sortBy?: 'createdAt' | 'price' | 'area' | 'viewCount';
+  sortDirection?: 'asc' | 'desc';
   queryText?: string;
   district?: string;
   minPrice?: number;

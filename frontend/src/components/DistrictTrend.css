@@ -1,0 +1,35 @@
+.district-trend {
+  margin-block: 18px;
+  padding: 16px;
+  border: 1px solid #d7e5de;
+  border-radius: 14px;
+  background: #fff;
+  color: #203a33;
+  font-size: .93rem;
+  line-height: 1.55;
+}
+.district-trend__controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.district-trend__controls strong { flex: 1 1 190px; font-size: 1.04rem; }
+.district-trend__controls select {
+  border: 1px solid #b8cbc1;
+  border-radius: 9px;
+  padding: 8px 12px;
+  min-height: 42px;
+  font: inherit;
+  background: #fff;
+  color: inherit;
+}
+.district-trend p { margin: 6px 0 0; }
+.district-trend__result { margin-top: 14px; font-variant-numeric: tabular-nums; }
+.district-trend__prices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 186px), 1fr)); gap: 10px; margin: 12px 0; }
+.district-trend__prices > div { background: #f3f7f5; padding: 12px; border-radius: 10px; }
+.district-trend__prices strong { display: block; font-size: 1.26rem; }
+.district-trend__prices > div:last-child { background: #e6f6ef; color: #116649; }
+.district-trend__prices > div:last-child strong { font-size: clamp(1.4rem, 3vw, 1.75rem); }
+.district-trend summary { margin-top: 12px; cursor: pointer; color: #116649; font-weight: 600; }
+.district-trend__row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; margin-top: 8px; }
+.district-trend__row i { display: block; background: #379374; height: 8px; border-radius: 6px; }
+.district-trend details small { color: #53645f; font-size: .88rem; }
+@media (max-width: 540px) {
+  .district-trend__controls > * { flex: 1 1 100%; }
+}

@@ -20,7 +20,6 @@ export default function VnpayReturnPage() {
 
   useEffect(() => {
     let disposed = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
 
     const verify = async () => {
       if (!reference || (!isInvoicePayment && !isContractDeposit)) {
@@ -45,7 +44,7 @@ export default function VnpayReturnPage() {
           if (fields.vnp_ResponseCode) {
             try {
               invResult = await invoiceService.processVnpayReturn(fields);
-            } catch (e: any) {
+            } catch (e) {
               console.warn('invoice processReturn error, falling back to status:', e);
             }
           }
@@ -67,7 +66,7 @@ export default function VnpayReturnPage() {
           if (fields.vnp_ResponseCode) {
             try {
               result = await paymentService.processReturn(fields);
-            } catch (e: any) {
+            } catch (e) {
               console.warn('processReturn error, falling back to reconcile/status:', e);
             }
           }
@@ -86,7 +85,7 @@ export default function VnpayReturnPage() {
           setError('');
           setWaiting(false);
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         if (disposed) return;
         setError(err instanceof Error ? err.message : 'Không thể kiểm tra giao dịch.');
         setWaiting(false);
@@ -96,7 +95,6 @@ export default function VnpayReturnPage() {
     void verify();
     return () => {
       disposed = true;
-      clearTimeout(timer);
     };
   }, [reference, refresh, params, isInvoicePayment, isContractDeposit]);
 
@@ -107,7 +105,7 @@ export default function VnpayReturnPage() {
       const confirmed = await paymentService.confirmSandbox(reference);
       setPayment(confirmed);
       setError('');
-    } catch (err: any) {
+    } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Không thể xác nhận giao dịch sandbox.');
     } finally {
       setIsConfirmingSandbox(false);
@@ -119,12 +117,14 @@ export default function VnpayReturnPage() {
     ? invoice?.status === 'PAID'
     : payment?.status === 'SUCCESS';
 
+  const isReviewRequired = isInvoicePayment
+    ? invoice?.status === 'REVIEW'
+    : payment?.status === 'REVIEW_REQUIRED';
   const isFailed = isInvoicePayment
-    ? (Boolean(params.get('vnp_ResponseCode')) && params.get('vnp_ResponseCode') !== '00') || invoice?.status === 'CANCELLED'
+    ? !isSuccess && !isReviewRequired && ((Boolean(params.get('vnp_ResponseCode')) && params.get('vnp_ResponseCode') !== '00') || invoice?.status === 'CANCELLED')
     : payment?.status === 'FAILED';
 
-  const isPending = waiting || (isInvoicePayment ? (!isSuccess && !isFailed) : payment?.status === 'PENDING');
-  const isReviewRequired = !isInvoicePayment && payment?.status === 'REVIEW_REQUIRED';
+  const isPending = waiting || (isInvoicePayment ? (!isSuccess && !isFailed && !isReviewRequired) : payment?.status === 'PENDING');
 
   return (
     <main className="container payment-page" style={{ padding: '60px 20px', maxWidth: 680 }}>
@@ -206,7 +206,7 @@ export default function VnpayReturnPage() {
               ? 'Thanh toán hóa đơn không thành công'
               : isPending
               ? 'Đang kiểm tra kết quả hóa đơn'
-              : 'Kết quả thanh toán hóa đơn'
+              : 'Hóa đơn cần đối soát'
           ) : (
             isSuccess
               ? 'Thanh toán tiền cọc thành công!'
@@ -224,6 +224,8 @@ export default function VnpayReturnPage() {
           ) : isInvoicePayment ? (
             isSuccess
               ? `Hệ thống đã ghi nhận thanh toán thành công cho hóa đơn ${invoice?.invoiceCode || ''} (Kỳ: Tháng ${invoice?.billingMonth}/${invoice?.billingYear}). Trạng thái hóa đơn đã chuyển thành ĐÃ THANH TOÁN.`
+              : isReviewRequired
+              ? 'Số tiền đã ghi nhận chưa khớp với tổng hóa đơn. Vui lòng liên hệ chủ nhà để đối chiếu trước khi thanh toán thêm.'
               : isFailed
               ? 'Giao dịch thanh toán VNPAY cho hóa đơn đã bị hủy hoặc không thành công. Bạn có thể quay lại trang hóa đơn để thanh toán lại.'
               : waiting
@@ -273,7 +275,9 @@ export default function VnpayReturnPage() {
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
                   <span style={{ color: '#738174' }}>Số tiền thanh toán:</span>
                   <strong style={{ color: '#233c2e', fontSize: 16 }}>
-                    {(invoice.paidAmount || invoice.totalAmount).toLocaleString('vi-VN')} đ
+                    {isReviewRequired && invoice.paidAmount == null
+                      ? 'Chưa xác định'
+                      : (invoice.paidAmount ?? invoice.totalAmount).toLocaleString('vi-VN') + ' đ'}
                   </strong>
                 </div>
               </>

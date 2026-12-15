@@ -1,6 +1,5 @@
 package com.phongtro.backend.service.impl;
 
-import com.phongtro.backend.common.PageResponse;
 import com.phongtro.backend.config.VnpayProperties;
 import com.phongtro.backend.dto.invoice.InvoiceDtos.*;
 import com.phongtro.backend.entity.*;
@@ -16,15 +15,14 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -50,11 +48,44 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
     private static final DateTimeFormatter VNPAY_DATE_FORMAT =
             DateTimeFormatter.ofPattern("yyyyMMddHHmmss").withZone(ZONE);
 
+    private static void validateBillingPeriod(Contract contract, Integer year, Integer month,
+                                              LocalDate start, LocalDate end) {
+        // The row starts as a rental request. DepositFinalizer creates the actual contract later.
+        Instant created = contract.getFormalizedAt() != null ? contract.getFormalizedAt() : contract.getCreatedAt();
+        if (created == null) {
+            throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Chưa xác định được tháng tạo hợp đồng.");
+        }
+        if (year == null || year < 2020 || year > 9999 || month == null || month < 1 || month > 12) {
+            throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Kỳ hóa đơn không hợp lệ.");
+        }
+        YearMonth first = YearMonth.from(created.atZone(ZONE));
+        YearMonth last = YearMonth.now(ZONE);
+        YearMonth period = YearMonth.of(year, month);
+        if (period.isBefore(first)) {
+            throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED,
+                    "Không thể lập hóa đơn trước tháng tạo hợp đồng (" + first.format(DateTimeFormatter.ofPattern("MM/yyyy")) + ").");
+        }
+        if (period.isAfter(last)) {
+            throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Không thể lập hóa đơn cho tháng chưa đến.");
+        }
+        // Service dates can span months. Payment itself can be due next month.
+        if (start != null && end != null && start.isAfter(end)) {
+            throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Ngày bắt đầu kỳ tính tiền phải trước hoặc bằng ngày kết thúc.");
+        }
+        for (LocalDate date : new LocalDate[]{start, end}) {
+            if (date != null && (date.isBefore(first.atDay(1)) || date.isAfter(last.atEndOfMonth()))) {
+                throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED,
+                        "Ngày tính tiền phải nằm trong khoảng từ tháng tạo hợp đồng đến hết tháng hiện tại.");
+            }
+        }
+    }
+
     @Override
     @Transactional
     public InvoiceDetailResponse createInvoice(CreateInvoiceRequest request, String email) {
         User user = getUser(email);
-        Contract contract = getContract(request.contractId());
+        Contract contract = contractRepository.findByIdForUpdate(request.contractId())
+                .orElseThrow(() -> new AppException(ErrorCode.CONTRACT_NOT_FOUND));
 
         // Kiểm tra quyền: Chỉ chủ nhà của hợp đồng hoặc ADMIN mới được lập hóa đơn
         boolean isLandlord = contract.getLandlord().getId().equals(user.getId());
@@ -66,6 +97,9 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
         if (contract.getStatus() != ContractStatus.ACTIVE) {
             throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Chỉ có thể lập hóa đơn cho hợp đồng đang hoạt động (ACTIVE).");
         }
+
+        validateBillingPeriod(contract, request.billingYear(), request.billingMonth(),
+                request.periodStartDate(), request.periodEndDate());
 
         // Kiểm tra trùng kỳ hóa đơn (Tháng/Năm) đã lập chưa
         boolean exists = invoiceRepository.existsByContractIdAndBillingMonthAndBillingYearAndStatusNot(
@@ -127,7 +161,7 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
         double discount = request.discountAmount() != null ? Math.max(0.0, request.discountAmount()) : 0.0;
 
         double total = roomRent + eAmount + wAmount + internet + garbage + parkingAmount + service + other - discount;
-        if (total < 0) total = 0.0;
+        total = roundedVnd(total);
 
         // Sinh mã hóa đơn: INV-YYYYMM-XXXXXX
         String randomSuffix = UUID.randomUUID().toString().replace("-", "").substring(0, 6).toUpperCase();
@@ -177,26 +211,25 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
         RentalInvoice saved = invoiceRepository.save(invoice);
         log.info("Đã tạo hóa đơn {} (Kỳ {}/{}) cho hợp đồng {}", saved.getInvoiceCode(), saved.getBillingMonth(), saved.getBillingYear(), contract.getContractCode());
 
-        if (saved.getStatus() == InvoiceStatus.ISSUED) {
-            sendInvoiceNotification(saved,
-                    String.format("Hóa đơn tiền trọ Kỳ %02d/%d", saved.getBillingMonth(), saved.getBillingYear()),
-                    String.format("Chủ nhà đã phát hành hóa đơn %s cho phòng \"%s\". Tổng tiền: %,.0f VNĐ.",
-                            saved.getInvoiceCode(), contract.getRoom().getTitle(), saved.getTotalAmount()),
-                    NotificationType.INVOICE);
-        }
-
+        if (saved.getStatus() == InvoiceStatus.ISSUED) notifyIssued(saved);
         return toDetailResponse(saved);
     }
 
     @Override
     @Transactional
     public InvoiceDetailResponse updateInvoice(UUID id, UpdateInvoiceRequest request, String email) {
-        RentalInvoice invoice = getInvoice(id);
+        RentalInvoice invoice = lockedInvoice(id);
         User user = getUser(email);
         checkLandlordOrAdmin(invoice, user);
 
         if (invoice.getStatus() == InvoiceStatus.PAID || invoice.getStatus() == InvoiceStatus.CANCELLED) {
             throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Không thể chỉnh sửa hóa đơn đã thanh toán hoặc đã hủy.");
+        }
+
+        if (invoice.getStatus() == InvoiceStatus.DRAFT || request.periodStartDate() != null || request.periodEndDate() != null) {
+            validateBillingPeriod(invoice.getContract(), invoice.getBillingYear(), invoice.getBillingMonth(),
+                    request.periodStartDate() != null ? request.periodStartDate() : invoice.getPeriodStartDate(),
+                    request.periodEndDate() != null ? request.periodEndDate() : invoice.getPeriodEndDate());
         }
 
         // Cập nhật các trường
@@ -267,13 +300,13 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
         double total = invoice.getRoomRentAmount() + invoice.getElectricityAmount() + invoice.getWaterAmount()
                 + invoice.getInternetAmount() + invoice.getGarbageAmount() + invoice.getParkingAmount()
                 + invoice.getServiceAmount() + invoice.getOtherAmount() - invoice.getDiscountAmount();
-        invoice.setTotalAmount(Math.max(0.0, total));
+        invoice.setTotalAmount(roundedVnd(total));
 
-        if (Boolean.TRUE.equals(request.isIssued()) && invoice.getStatus() == InvoiceStatus.DRAFT) {
-            invoice.setStatus(InvoiceStatus.ISSUED);
-        }
+        boolean publishing = Boolean.TRUE.equals(request.isIssued()) && invoice.getStatus() == InvoiceStatus.DRAFT;
+        if (publishing) invoice.setStatus(InvoiceStatus.ISSUED);
 
         RentalInvoice updated = invoiceRepository.save(invoice);
+        if (publishing) notifyIssued(updated);
         log.info("Cập nhật hóa đơn {} thành công", updated.getInvoiceCode());
         return toDetailResponse(updated);
     }
@@ -281,7 +314,7 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
     @Override
     @Transactional
     public InvoiceDetailResponse issueInvoice(UUID id, String email) {
-        RentalInvoice invoice = getInvoice(id);
+        RentalInvoice invoice = lockedInvoice(id);
         User user = getUser(email);
         checkLandlordOrAdmin(invoice, user);
 
@@ -289,24 +322,29 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
             throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Chỉ có thể phát hành hóa đơn đang ở trạng thái Bản nháp (DRAFT).");
         }
 
+        validateBillingPeriod(invoice.getContract(), invoice.getBillingYear(), invoice.getBillingMonth(),
+                invoice.getPeriodStartDate(), invoice.getPeriodEndDate());
         invoice.setStatus(InvoiceStatus.ISSUED);
         RentalInvoice saved = invoiceRepository.save(invoice);
         log.info("Phát hành hóa đơn {}", saved.getInvoiceCode());
 
+        notifyIssued(saved);
+        return toDetailResponse(saved);
+    }
+
+    private void notifyIssued(RentalInvoice saved) {
         sendInvoiceNotification(saved,
                 String.format("Hóa đơn tiền trọ Kỳ %02d/%d", saved.getBillingMonth(), saved.getBillingYear()),
                 String.format("Chủ nhà đã phát hành hóa đơn %s cho phòng \"%s\". Tổng tiền: %,.0f VNĐ. Hạn nộp: %s.",
                         saved.getInvoiceCode(), saved.getRoom().getTitle(), saved.getTotalAmount(),
                         saved.getDueDate() != null ? saved.getDueDate() : "Theo quy định"),
                 NotificationType.INVOICE);
-
-        return toDetailResponse(saved);
     }
 
     @Override
     @Transactional
     public InvoiceDetailResponse cancelInvoice(UUID id, String reason, String email) {
-        RentalInvoice invoice = getInvoice(id);
+        RentalInvoice invoice = lockedInvoice(id);
         User user = getUser(email);
         checkLandlordOrAdmin(invoice, user);
 
@@ -314,6 +352,8 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
             throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Không thể hủy hóa đơn đã thanh toán thành công.");
         }
 
+        if (invoice.getStatus() == InvoiceStatus.CANCELLED) return toDetailResponse(invoice);
+        invoice.setCancelledAsDraft(invoice.getStatus() == InvoiceStatus.DRAFT);
         invoice.setStatus(InvoiceStatus.CANCELLED);
         if (reason != null && !reason.isBlank()) {
             invoice.setNotes((invoice.getNotes() != null ? invoice.getNotes() + " | " : "") + "Lý do hủy: " + reason.trim());
@@ -334,22 +374,21 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
     @Override
     @Transactional
     public InvoiceDetailResponse confirmManualPayment(UUID id, ConfirmPaymentRequest request, String email) {
-        RentalInvoice invoice = getInvoice(id);
+        RentalInvoice invoice = lockedInvoice(id);
         User user = getUser(email);
         checkLandlordOrAdmin(invoice, user);
 
-        if (invoice.getStatus() == InvoiceStatus.PAID) {
-            throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Hóa đơn này đã được xác nhận thanh toán trước đó.");
+        requirePayable(invoice);
+        if (request.paymentMethod() != InvoicePaymentMethod.CASH
+                && request.paymentMethod() != InvoicePaymentMethod.BANK_TRANSFER) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Chọn tiền mặt hoặc chuyển khoản khi xác nhận thủ công.");
         }
-        if (invoice.getStatus() == InvoiceStatus.CANCELLED) {
-            throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Không thể xác nhận thanh toán cho hóa đơn đã bị hủy.");
+        Double paidAmt = request.paidAmount();
+        if (paidAmt == null || !Double.isFinite(paidAmt) || paidAmt < 0 || !paidAmt.equals(invoice.getTotalAmount())) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Chỉ xác nhận khi số tiền thực thu bằng tổng hóa đơn.");
         }
-
-        double paidAmt = request.paidAmount() != null && request.paidAmount() > 0
-                ? request.paidAmount() : invoice.getTotalAmount();
-
         invoice.setStatus(InvoiceStatus.PAID);
-        invoice.setPaymentMethod(request.paymentMethod() != null ? request.paymentMethod() : InvoicePaymentMethod.CASH);
+        invoice.setPaymentMethod(request.paymentMethod());
         invoice.setPaidAt(Instant.now());
         invoice.setPaidAmount(paidAmt);
         invoice.setPaymentNotes(request.paymentNotes());
@@ -386,52 +425,41 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
         }
 
         List<RentalInvoice> list = invoiceRepository.findByContractIdOrderByBillingYearDescBillingMonthDesc(contractId);
-        return list.stream().map(this::toSummaryResponse).toList();
+        boolean manager = user.getRole() == Role.ADMIN || contract.getLandlord().getId().equals(user.getId());
+        LocalDate today = LocalDate.now(ZONE);
+        return list.stream().filter(i -> manager || i.visibleToTenant())
+                .map(i -> toSummaryResponse(i, today)).toList();
     }
 
     @Override
     @Transactional(readOnly = true)
-    public PageResponse<InvoiceSummaryResponse> getMyInvoices(int page, int size, UUID contractId, InvoiceStatus status, Integer month, Integer year, String email) {
-        User user = getUser(email);
-        Pageable pageable = PageRequest.of(Math.max(0, page), Math.max(1, size));
-
-        Page<RentalInvoice> pageData;
-        if (user.getRole() == Role.ADMIN) {
-            pageData = invoiceRepository.findAllAdminInvoices(contractId, status, month, year, pageable);
-        } else if (user.getRole() == Role.LANDLORD) {
-            pageData = invoiceRepository.findLandlordInvoices(user.getId(), contractId, status, month, year, pageable);
-        } else {
-            pageData = invoiceRepository.findTenantInvoices(user.getId(), contractId, status, month, year, pageable);
-        }
-
-        return PageResponse.<InvoiceSummaryResponse>builder()
-                .content(pageData.getContent().stream().map(this::toSummaryResponse).toList())
-                .pageNumber(pageData.getNumber())
-                .pageSize(pageData.getSize())
-                .totalElements(pageData.getTotalElements())
-                .totalPages(pageData.getTotalPages())
-                .isLast(pageData.isLast())
-                .build();
+    public InvoicePage getMyInvoices(int page, int size, UUID contractId, InvoiceStatus status, Integer month, Integer year, String email) {
+        return invoicePage(getUser(email), page, size, contractId, status, month, year);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public PageResponse<InvoiceSummaryResponse> getAllInvoicesAdmin(int page, int size, UUID contractId, InvoiceStatus status, Integer month, Integer year, String email) {
+    public InvoicePage getAllInvoicesAdmin(int page, int size, UUID contractId, InvoiceStatus status, Integer month, Integer year, String email) {
         User user = getUser(email);
         if (user.getRole() != Role.ADMIN) {
             throw new AppException(ErrorCode.UNAUTHORIZED, "Chỉ Quản trị viên mới có quyền xem toàn bộ hóa đơn.");
         }
-        Pageable pageable = PageRequest.of(Math.max(0, page), Math.max(1, size));
-        Page<RentalInvoice> pageData = invoiceRepository.findAllAdminInvoices(contractId, status, month, year, pageable);
+        return invoicePage(user, page, size, contractId, status, month, year);
+    }
 
-        return PageResponse.<InvoiceSummaryResponse>builder()
-                .content(pageData.getContent().stream().map(this::toSummaryResponse).toList())
-                .pageNumber(pageData.getNumber())
-                .pageSize(pageData.getSize())
-                .totalElements(pageData.getTotalElements())
-                .totalPages(pageData.getTotalPages())
-                .isLast(pageData.isLast())
-                .build();
+    private InvoicePage invoicePage(User user, int page, int size, UUID contractId, InvoiceStatus status,
+                                    Integer month, Integer year) {
+        UUID landlord = user.getRole() == Role.LANDLORD ? user.getId() : null;
+        UUID tenant = user.getRole() != Role.ADMIN && landlord == null ? user.getId() : null;
+        LocalDate today = LocalDate.now(ZONE);
+        Page<RentalInvoice> rows = invoiceRepository.findVisible(landlord, tenant, contractId, month, year, today,
+                status == null ? null : status.name(), PageRequest.of(Math.max(0, page), Math.max(1, size)));
+        Map<InvoiceStatus, InvoiceTotals> totals = new EnumMap<>(InvoiceStatus.class);
+        for (var row : invoiceRepository.totals(landlord, tenant, contractId, month, year, today)) {
+            totals.put(InvoiceStatus.valueOf(row.getState()),
+                    new InvoiceTotals(row.getQuantity(), row.getBilled(), row.getReceived()));
+        }
+        return new InvoicePage(rows.map(i -> toSummaryResponse(i, today)), totals);
     }
 
     @Override
@@ -445,7 +473,8 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
         }
 
         Optional<RentalInvoice> prevOpt = invoiceRepository
-                .findFirstByContractIdAndStatusNotOrderByBillingYearDescBillingMonthDesc(contractId, InvoiceStatus.CANCELLED);
+                .findFirstByContractIdAndStatusInOrderByBillingYearDescBillingMonthDesc(contractId,
+                        List.of(InvoiceStatus.ISSUED, InvoiceStatus.OVERDUE, InvoiceStatus.PAID));
 
         if (prevOpt.isEmpty()) {
             return PreviousMeterIndexesResponse.builder()
@@ -482,18 +511,11 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
     @Override
     @Transactional
     public VnpayInvoicePaymentResponse createVnpayPayment(UUID id, String email, String ip) {
-        RentalInvoice invoice = getInvoice(id);
-        User user = getUser(email);
-        checkTenantOrAdmin(invoice, user);
+        RentalInvoice invoice = lockedInvoice(id);
+        checkTenantOrAdmin(invoice, getUser(email));
+        requirePayable(invoice);
 
-        if (invoice.getStatus() == InvoiceStatus.PAID) {
-            throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Hóa đơn này đã được thanh toán.");
-        }
-        if (invoice.getStatus() == InvoiceStatus.CANCELLED) {
-            throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Hóa đơn đã bị hủy.");
-        }
-
-        long amount = BigDecimal.valueOf(invoice.getTotalAmount()).longValueExact();
+        long amount = vnpayAmount(invoice);
         if (amount < 5000) {
             throw new AppException(ErrorCode.VALIDATION_FAILED, "Số tiền hóa đơn tối thiểu để thanh toán qua VNPAY là 5.000 VNĐ.");
         }
@@ -537,131 +559,64 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
     @Override
     @Transactional
     public InvoiceDetailResponse confirmVnpayPaymentSandbox(String reference, String email) {
-        RentalInvoice invoice = invoiceRepository.findByPaymentReference(reference)
-                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy hóa đơn có mã tham chiếu " + reference));
-
-        User user = getUser(email);
-        checkTenantOrAdmin(invoice, user);
-
-        if (invoice.getStatus() == InvoiceStatus.PAID) {
-            return toDetailResponse(invoice);
-        }
-
-        invoice.setStatus(InvoiceStatus.PAID);
-        invoice.setPaymentMethod(InvoicePaymentMethod.VNPAY);
-        invoice.setPaidAt(Instant.now());
-        invoice.setPaidAmount(invoice.getTotalAmount());
-        invoice.setPaymentNotes("Thanh toán thành công qua VNPAY Sandbox (Mã GD: " + reference + ")");
-
-        RentalInvoice saved = invoiceRepository.save(invoice);
-        log.info("Đã xác nhận thanh toán VNPAY Sandbox cho hóa đơn {}", saved.getInvoiceCode());
-
-        sendInvoiceNotification(saved,
-                "Thanh toán VNPAY thành công",
-                String.format("Hóa đơn %s đã được thanh toán thành công qua VNPAY với số tiền %,.0f VNĐ.",
-                        saved.getInvoiceCode(), saved.getPaidAmount()),
-                NotificationType.PAYMENT);
-
-        return toDetailResponse(saved);
+        return confirmVnpayPaymentSandbox(null, reference, email);
     }
 
     @Override
     @Transactional
     public InvoiceDetailResponse confirmVnpayPaymentSandbox(UUID invoiceId, String reference, String email) {
-        RentalInvoice invoice;
-        if (reference != null && !reference.isBlank()) {
-            invoice = invoiceRepository.findByPaymentReference(reference)
-                    .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy hóa đơn có mã tham chiếu " + reference));
-        } else {
-            invoice = getInvoice(invoiceId);
-            if (invoice.getPaymentReference() == null || invoice.getPaymentReference().isBlank()) {
-                invoice.setPaymentReference("INV" + UUID.randomUUID().toString().replace("-", "").substring(0, 15).toUpperCase());
-                invoice = invoiceRepository.save(invoice);
-            }
+        String url = vnpayProperties.getPayUrl();
+        if (url == null || !url.startsWith("https://sandbox.vnpayment.vn/")) {
+            throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Xác nhận thử chỉ dành cho VNPAY Sandbox.");
         }
-
-        User user = getUser(email);
-        checkTenantOrAdmin(invoice, user);
-
-        if (invoice.getStatus() == InvoiceStatus.PAID) {
-            return toDetailResponse(invoice);
+        RentalInvoice invoice = reference != null && !reference.isBlank()
+                ? lockedByReference(reference) : lockedInvoice(invoiceId);
+        checkTenantOrAdmin(invoice, getUser(email));
+        if (invoiceId != null && !invoiceId.equals(invoice.getId())) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Mã giao dịch không khớp hóa đơn.");
         }
-
-        invoice.setStatus(InvoiceStatus.PAID);
-        invoice.setPaymentMethod(InvoicePaymentMethod.VNPAY);
-        invoice.setPaidAt(Instant.now());
-        invoice.setPaidAmount(invoice.getTotalAmount());
-        invoice.setPaymentNotes("Thanh toán thành công qua VNPAY Sandbox (Mã GD: " + invoice.getPaymentReference() + ")");
-
-        RentalInvoice saved = invoiceRepository.save(invoice);
-        log.info("Đã xác nhận thanh toán VNPAY Sandbox cho hóa đơn {}", saved.getInvoiceCode());
-
-        sendInvoiceNotification(saved,
-                "Thanh toán VNPAY thành công",
-                String.format("Hóa đơn %s đã được thanh toán thành công qua VNPAY với số tiền %,.0f VNĐ.",
-                        saved.getInvoiceCode(), saved.getPaidAmount()),
-                NotificationType.PAYMENT);
-
-        return toDetailResponse(saved);
+        if (invoice.getStatus() == InvoiceStatus.PAID) return toDetailResponse(invoice);
+        requirePayable(invoice);
+        if (invoice.getPaymentReference() == null || invoice.getPaymentReference().isBlank()) {
+            invoice.setPaymentReference("INV" + UUID.randomUUID().toString().replace("-", "").substring(0, 15).toUpperCase());
+        }
+        return recordVnpay(invoice, "VNPAY Sandbox", invoice.getPaymentReference());
     }
 
     @Override
     @Transactional
     public InvoiceDetailResponse processVnpayReturn(Map<String, String> fields, String email) {
-        String reference = fields.get("vnp_TxnRef");
-        if (reference == null || reference.isBlank()) {
-            throw new AppException(ErrorCode.VALIDATION_FAILED, "Thiếu mã giao dịch thanh toán.");
+        RentalInvoice invoice = lockedByReference(fields.get("vnp_TxnRef"));
+        checkTenantOrAdmin(invoice, getUser(email));
+        if (invoice.getStatus() == InvoiceStatus.PAID) return toDetailResponse(invoice);
+        requirePayable(invoice);
+        String secret = vnpayProperties.getHashSecret();
+        String merchant = vnpayProperties.getTmnCode();
+        if (secret == null || secret.isBlank() || merchant == null || merchant.isBlank()
+                || !merchant.equals(fields.get("vnp_TmnCode")) || !VnpaySigner.valid(fields, secret)) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Không xác thực được phản hồi VNPAY.");
         }
-
-        RentalInvoice invoice = invoiceRepository.findByPaymentReference(reference)
-                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy hóa đơn có mã tham chiếu " + reference));
-
-        User user = getUser(email);
-        checkTenantOrAdmin(invoice, user);
-
-        if (invoice.getStatus() == InvoiceStatus.PAID) {
+        if (!"00".equals(fields.get("vnp_ResponseCode")) || !"00".equals(fields.get("vnp_TransactionStatus"))) {
             return toDetailResponse(invoice);
         }
-
-        // Kiểm tra chữ ký nếu có
-        String hash = fields.get("vnp_SecureHash");
-        if (hash != null && !hash.isBlank()) {
-            if (!VnpaySigner.valid(fields, vnpayProperties.getHashSecret())) {
-                log.warn("VNPAY Return signature mismatch cho hóa đơn {}", reference);
-                boolean isSandbox = vnpayProperties.getPayUrl() != null && vnpayProperties.getPayUrl().contains("sandbox");
-                if (!isSandbox) {
-                    throw new AppException(ErrorCode.VALIDATION_FAILED, "Chữ ký phản hồi VNPAY không hợp lệ.");
-                }
-            }
+        String expected = Long.toString(vnpayAmount(invoice) * 100);
+        if (!expected.equals(fields.get("vnp_Amount"))) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Số tiền VNPAY không khớp với hóa đơn.");
         }
+        return recordVnpay(invoice, "VNPAY", fields.getOrDefault("vnp_TransactionNo", invoice.getPaymentReference()));
+    }
 
-        String responseCode = fields.get("vnp_ResponseCode");
-        String transactionStatus = fields.get("vnp_TransactionStatus");
-        boolean success = "00".equals(responseCode) && ("00".equals(transactionStatus) || transactionStatus == null);
-
-        if (success) {
-            invoice.setStatus(InvoiceStatus.PAID);
-            invoice.setPaymentMethod(InvoicePaymentMethod.VNPAY);
-            invoice.setPaidAt(Instant.now());
-            invoice.setPaidAmount(invoice.getTotalAmount());
-            String transNo = fields.get("vnp_TransactionNo");
-            invoice.setPaymentNotes("Thanh toán thành công qua VNPAY (Mã GD: " + (transNo != null && !transNo.isBlank() ? transNo : reference) + ")");
-
-            RentalInvoice saved = invoiceRepository.save(invoice);
-            log.info("Đã xác nhận thanh toán VNPAY thành công cho hóa đơn {}", saved.getInvoiceCode());
-
-            sendInvoiceNotification(saved,
-                    "Thanh toán VNPAY thành công",
-                    String.format("Hóa đơn %s đã được thanh toán thành công qua VNPAY với số tiền %,.0f VNĐ.",
-                            saved.getInvoiceCode(), saved.getPaidAmount()),
-                    NotificationType.PAYMENT);
-
-            return toDetailResponse(saved);
-        } else {
-            log.warn("Thanh toán VNPAY cho hóa đơn {} không thành công: responseCode={}, txnStatus={}",
-                    invoice.getInvoiceCode(), responseCode, transactionStatus);
-            return toDetailResponse(invoice);
-        }
+    private InvoiceDetailResponse recordVnpay(RentalInvoice invoice, String channel, String transactionNo) {
+        invoice.setStatus(InvoiceStatus.PAID);
+        invoice.setPaymentMethod(InvoicePaymentMethod.VNPAY);
+        invoice.setPaidAt(Instant.now());
+        invoice.setPaidAmount(invoice.getTotalAmount());
+        invoice.setPaymentNotes("Thanh toán qua " + channel + " (Mã GD: " + transactionNo + ")");
+        RentalInvoice saved = invoiceRepository.save(invoice);
+        sendInvoiceNotification(saved, "Thanh toán " + channel + " thành công",
+                String.format("Hóa đơn %s đã được thanh toán qua %s với số tiền %,.0f VNĐ.",
+                        saved.getInvoiceCode(), channel, saved.getPaidAmount()), NotificationType.PAYMENT);
+        return toDetailResponse(saved);
     }
 
     @Override
@@ -750,6 +705,40 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
 
     // --- Helper Methods ---
 
+    private static long vnpayAmount(RentalInvoice invoice) {
+        Double amount = invoice.getTotalAmount();
+        if (amount == null || !Double.isFinite(amount) || amount != Math.rint(amount)
+                || amount < 0 || amount > Long.MAX_VALUE / 100) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Kiểm tra lại tổng hóa đơn trước khi tạo giao dịch VNPAY.");
+        }
+        return amount.longValue();
+    }
+
+    private static double roundedVnd(double amount) {
+        if (!Double.isFinite(amount)) throw new AppException(ErrorCode.VALIDATION_FAILED, "Tổng hóa đơn không hợp lệ.");
+        return Math.round(Math.max(0, amount));
+    }
+
+    private static void requirePayable(RentalInvoice invoice) {
+        if (invoice.getStatus() != InvoiceStatus.ISSUED && invoice.getStatus() != InvoiceStatus.OVERDUE) {
+            throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED, "Chỉ được thu hóa đơn đã phát hành và chưa thanh toán.");
+        }
+    }
+
+    private RentalInvoice lockedInvoice(UUID id) {
+        if (id == null) throw new AppException(ErrorCode.VALIDATION_FAILED, "Thiếu mã hóa đơn.");
+        return invoiceRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy hóa đơn."));
+    }
+
+    private RentalInvoice lockedByReference(String reference) {
+        if (reference == null || reference.isBlank()) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Thiếu mã giao dịch thanh toán.");
+        }
+        return invoiceRepository.findByReferenceForUpdate(reference)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy giao dịch hóa đơn."));
+    }
+
     private RentalInvoice getInvoice(UUID id) {
         return invoiceRepository.findById(id)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy hóa đơn có ID: " + id));
@@ -766,8 +755,11 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
     }
 
     private void checkAccess(RentalInvoice invoice, User user) {
-        boolean isParty = invoice.getLandlord().getId().equals(user.getId()) || invoice.getTenant().getId().equals(user.getId());
-        if (!isParty && user.getRole() != Role.ADMIN) {
+        if (user.getRole() == Role.ADMIN || invoice.getLandlord().getId().equals(user.getId())) return;
+        if (!invoice.visibleToTenant()) {
+            throw new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy hóa đơn.");
+        }
+        if (!invoice.getTenant().getId().equals(user.getId())) {
             throw new AppException(ErrorCode.UNAUTHORIZED, "Bạn không có quyền truy cập hóa đơn này.");
         }
     }
@@ -786,7 +778,8 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
         }
     }
 
-    private InvoiceSummaryResponse toSummaryResponse(RentalInvoice i) {
+    private InvoiceSummaryResponse toSummaryResponse(RentalInvoice i, LocalDate today) {
+        InvoiceStatus state = i.displayStatus(today);
         return InvoiceSummaryResponse.builder()
                 .id(i.getId())
                 .invoiceCode(i.getInvoiceCode())
@@ -799,8 +792,9 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
                 .billingYear(i.getBillingYear())
                 .dueDate(i.getDueDate())
                 .totalAmount(i.getTotalAmount())
-                .status(i.getStatus())
-                .statusDisplayName(i.getStatus().getDisplayName())
+                .paidAmount(i.getPaidAmount())
+                .status(state)
+                .statusDisplayName(state.getDisplayName())
                 .paymentMethod(i.getPaymentMethod())
                 .paymentMethodDisplayName(i.getPaymentMethod() != null ? i.getPaymentMethod().getDisplayName() : null)
                 .paidAt(i.getPaidAt())
@@ -811,6 +805,7 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
     }
 
     private InvoiceDetailResponse toDetailResponse(RentalInvoice i) {
+        InvoiceStatus state = i.displayStatus(LocalDate.now(ZONE));
         List<InvoiceAttachmentResponse> atts = i.getAttachments() != null ? i.getAttachments().stream()
                 .map(a -> InvoiceAttachmentResponse.builder()
                         .id(a.getId())
@@ -868,8 +863,8 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
                 .discountAmount(i.getDiscountAmount())
                 .discountReason(i.getDiscountReason())
                 .totalAmount(i.getTotalAmount())
-                .status(i.getStatus())
-                .statusDisplayName(i.getStatus().getDisplayName())
+                .status(state)
+                .statusDisplayName(state.getDisplayName())
                 .paymentMethod(i.getPaymentMethod())
                 .paymentMethodDisplayName(i.getPaymentMethod() != null ? i.getPaymentMethod().getDisplayName() : null)
                 .paymentReference(i.getPaymentReference())
@@ -885,7 +880,7 @@ public class RentalInvoiceServiceImpl implements RentalInvoiceService {
 
     private void sendInvoiceNotification(RentalInvoice invoice, String title, String content, NotificationType type) {
         try {
-            if (invoice.getTenant() == null) return;
+            if (invoice.getTenant() == null || !invoice.visibleToTenant()) return;
             notificationService.sendNotification(SendNotificationCommand.builder()
                     .recipientId(invoice.getTenant().getId())
                     .senderId(invoice.getLandlord() != null ? invoice.getLandlord().getId() : null)

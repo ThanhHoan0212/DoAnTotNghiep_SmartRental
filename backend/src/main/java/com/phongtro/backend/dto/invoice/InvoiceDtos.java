@@ -111,9 +111,25 @@ public class InvoiceDtos {
             @NotNull(message = "Vui lòng chọn phương thức thanh toán")
             InvoicePaymentMethod paymentMethod,
 
+            @NotNull(message = "Vui lòng nhập số tiền thực thu")
+            @jakarta.validation.constraints.PositiveOrZero(message = "Số tiền thực thu không được âm")
             Double paidAmount,
             String paymentNotes
     ) {}
+
+    public record InvoiceTotals(long count, double billed, double received) {}
+
+    @lombok.Getter
+    public static class InvoicePage extends com.phongtro.backend.common.PageResponse<InvoiceSummaryResponse> {
+        private final java.util.Map<InvoiceStatus, InvoiceTotals> totals;
+
+        public InvoicePage(org.springframework.data.domain.Page<InvoiceSummaryResponse> page,
+                           java.util.Map<InvoiceStatus, InvoiceTotals> totals) {
+            super(page.getContent(), page.getNumber(), page.getSize(), page.getTotalElements(),
+                    page.getTotalPages(), page.isLast());
+            this.totals = totals;
+        }
+    }
 
     @Builder
     public record InvoiceSummaryResponse(
@@ -128,6 +144,7 @@ public class InvoiceDtos {
             Integer billingYear,
             LocalDate dueDate,
             Double totalAmount,
+            Double paidAmount,
             InvoiceStatus status,
             String statusDisplayName,
             InvoicePaymentMethod paymentMethod,

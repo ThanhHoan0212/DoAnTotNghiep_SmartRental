@@ -3,6 +3,8 @@ import type { User } from './auth';
 export type RoomStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'HIDDEN' | 'RESERVED' | 'RENTED';
 
 export interface Amenity {
+  active?: boolean;
+  aliases?: string[];
   id: number;
   name: string;
   icon?: string;
@@ -36,7 +38,15 @@ export interface RoomSummary {
   createdAt: string;
 }
 
+export interface RentalRequestState {
+  id: string;
+  status: import('./contract').ContractStatus;
+  createdAt: string;
+  retryAt?: string | null;
+}
+
 export interface RoomDetail {
+  myRentalRequest?: RentalRequestState | null;
   id: string;
   landlord: User;
   title: string;
@@ -79,6 +89,9 @@ export interface UpdateRoomRequest extends Partial<CreateRoomRequest> {
 }
 
 export interface RoomSearchRequest {
+  roomIds?: string[];
+  districts?: string[];
+  amenityIdGroups?: number[][];
   keyword?: string;
   district?: string;
   ward?: string;
@@ -88,6 +101,7 @@ export interface RoomSearchRequest {
   minArea?: number;
   maxArea?: number;
   amenityIds?: number[];
+  excludedAmenityIds?: number[];
   latitude?: number;
   longitude?: number;
   radiusKm?: number;
@@ -105,12 +119,17 @@ export interface ParsedQueryResponse {
   maxPrice?: number;
   minArea?: number;
   maxArea?: number;
+  districts?: string[];
+  amenityGroups?: string[][];
   detectedAmenities?: string[];
   amenityIds?: number[];
+  excludedAmenities?: string[];
+  excludedAmenityIds?: number[];
   source?: 'AI_SERVICE' | 'RULE_BASED_FALLBACK' | string;
 }
 
 export interface NlpSearchResponse {
+  appliedFilters?: RoomSearchRequest;
   parsedQuery: ParsedQueryResponse;
   results: {
     content: RoomSummary[];

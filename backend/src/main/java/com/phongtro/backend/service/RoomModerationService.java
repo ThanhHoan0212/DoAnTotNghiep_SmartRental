@@ -30,16 +30,25 @@ public class RoomModerationService {
     private final ObjectMapper json;
     private final NotificationService notifications;
 
+    @Transactional(readOnly = true)
+    public Optional<FraudCheckResponse> checkFraud(FraudCheckRequest request) {
+        // Read committed public content for each assessment, even after AI restarts or a listing is hidden.
+        var references = rooms.findFraudReferences(Set.of(RoomStatus.APPROVED, RoomStatus.RESERVED, RoomStatus.RENTED));
+        request.setReferenceListings(references.stream()
+                .filter(ref -> !ref.roomId().equals(request.getRoomId())).toList());
+        return ai.checkListingFraud(request);
+    }
+
     public void assess(Room room) {
         room.setAiCheckedAt(Instant.now());
         room.setAiReviewStatus("UNAVAILABLE");
         room.setAiReviewJson(null);
-        FraudCheckRequest request = FraudCheckRequest.builder().title(room.getTitle())
+        FraudCheckRequest request = FraudCheckRequest.builder().roomId(room.getId()).title(room.getTitle())
                 .description(Objects.toString(room.getDescription(), ""))
                 .price(room.getPrice()).area(room.getArea()).district(room.getDistrict()).address(room.getAddress())
                 .imageUrls(room.getImages().stream().map(RoomImage::getImageUrl).toList()).build();
         try {
-            ai.checkListingFraud(request).filter(this::validAssessment).ifPresent(result -> {
+            checkFraud(request).filter(this::validAssessment).ifPresent(result -> {
                 room.setAiReviewJson(encode(result));
                 room.setAiReviewStatus("CHECKED");
             });
@@ -101,6 +110,21 @@ public class RoomModerationService {
         if (reason.length() < 5 || reason.length() > 2000) {
             throw new AppException(ErrorCode.VALIDATION_FAILED, "Lý do kiểm duyệt phải dài từ 5 đến 2000 ký tự");
         }
+        if (next == RoomStatus.APPROVED) {
+            rooms.lockPublication();
+            boolean hadAssessment = "CHECKED".equals(room.getAiReviewStatus());
+            String reviewed = duplicateMatch(decode(room.getAiReviewJson()));
+            assess(room);
+            if (hadAssessment && !"CHECKED".equals(room.getAiReviewStatus())) {
+                throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED,
+                        "Chưa thể kiểm tra tin trùng mới. Hãy chọn “Đánh giá lại bằng AI” để cập nhật trước khi duyệt.");
+            }
+            String current = duplicateMatch(decode(room.getAiReviewJson()));
+            if (current != null && !current.equals(reviewed)) {
+                throw new AppException(ErrorCode.OPERATION_NOT_ALLOWED,
+                        "Phát hiện tin tương tự mới. Hãy chọn “Đánh giá lại bằng AI” và kiểm tra tin " + current + " trước khi duyệt.");
+            }
+        }
         room.setStatus(next);
         room.setModerationVersion(room.getModerationVersion() + 1);
         rooms.save(room);
@@ -154,6 +178,14 @@ public class RoomModerationService {
         User actor = user(email);
         if (actor.getRole() != Role.ADMIN) throw new AppException(ErrorCode.UNAUTHORIZED);
         return actor;
+    }
+    private static String duplicateMatch(FraudCheckResponse result) {
+        if (result != null && result.getDetails() != null
+                && result.getDetails().get("duplicate_analysis") instanceof Map<?, ?> match
+                && match.get("duplicate_score") instanceof Number score && score.doubleValue() > 0) {
+            return Objects.toString(match.get("matched_listing_id"), null);
+        }
+        return null;
     }
     private String encode(FraudCheckResponse value) {
         try { return json.writeValueAsString(value); }

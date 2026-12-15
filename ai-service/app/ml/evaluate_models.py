@@ -27,7 +27,7 @@ def main(reports_dir=REPORTS_DIR):
     lines += ["", f"Ma trận nhầm lẫn của luồng API: TN={tn_fp[0]}, FP={tn_fp[1]}, FN={fn_tp[0]}, TP={fn_tp[1]}.",
               "", "Bộ luật và hybrid dùng chung corpus/thống kê. Xem `hybrid_by_type` để kiểm tra tỷ lệ cảnh báo trên tin hợp lệ và từng loại dấu hiệu. Nguồn bản sao trong test không nằm trong corpus train; template tổng hợp có thể gây nhiều cảnh báo nhầm.",
               "", "## Dự báo giá thuê", "",
-              "Chia theo mốc tháng chung cho mọi quận/loại phòng; dự báo một tháng với giá trễ đã quan sát. Encoder chỉ học danh mục train. Ba cửa sổ backtest mở rộng nằm hoàn toàn trong train. Mô hình cố định khi chấm calibration/test.", "",
+              "Tất cả khu vực và loại phòng dùng chung mốc chia theo tháng. Mô hình mới dự báo trước một tháng từ tối đa sáu tháng liền trước của cùng nhóm phòng. Ba lần đánh giá cuốn chiếu chỉ dùng các tháng thuộc tập huấn luyện. Tham số được giữ nguyên khi hiệu chỉnh khoảng giá và đánh giá cuối.", "",
               "| Tập | Từ tháng | Đến tháng | Số mẫu |", "|---|---|---|---:|"]
     for name in ["train", "calibration", "test"]:
         split = price["splits"][name]
@@ -35,8 +35,16 @@ def main(reports_dir=REPORTS_DIR):
     lines += ["", "| Phương pháp | MAE (VND) | RMSE (VND) | MAPE (%) | R² |", "|---|---:|---:|---:|---:|"]
     for name, m in price["test"].items():
         lines.append(f"| {name} | {m['mae_vnd']:,.0f} | {m['rmse_vnd']:,.0f} | {m['mape_percent']:.2f} | {m['r2']:.4f} |")
+    lines += ["", "### Dự báo khi thiếu dữ liệu các tháng gần nhất", "",
+              "Mỗi lần dự báo chỉ dùng giá có sẵn tại thời điểm bắt đầu. Mô hình tính tiếp các tháng còn thiếu theo mức thay đổi đã học. Sai số và khoảng tham khảo được tính riêng cho từng khoảng thời gian trên dữ liệu mô phỏng.", "",
+              "| Số tháng dự báo trước | Số mẫu hiệu chỉnh | Số mẫu đánh giá | Sai số tuyệt đối trung bình (đồng) |",
+              "|---:|---:|---:|---:|"]
+    for horizon, result in price["multi_month_forecasts"].items():
+        if "test" in result:
+            stats = result["test"]
+            lines.append(f"| {horizon} | {result['calibration_n']} | {stats['n']} | {stats['mae_vnd']:,.0f} |")
     interval = price["prediction_interval"]
-    lines += ["", f"Khoảng dự báo hiệu chỉnh từ calibration: bán kính {interval['radius_vnd']:,.0f} VND, độ phủ mục tiêu 95%, độ phủ thực nghiệm trên test **{interval['test_empirical_coverage'] * 100:.2f}%**.",
+    lines += ["", f"Khi dự báo trước một tháng, khoảng tham khảo bằng giá dự báo cộng trừ {interval['relative_radius'] * 100:.2f}%, làm tròn hai đầu ra ngoài theo bước 50.000 đồng. Trên tập mô phỏng giữ lại, **{interval['test_empirical_coverage'] * 100:.2f}%** giá quan sát nằm trong khoảng này.",
               "", "Chuỗi thời gian có phụ thuộc và có thể thay đổi phân phối nên không bảo đảm độ phủ 95%. Không gọi đây là khoảng tin cậy cho giá trung bình. Xem JSON để biết kết quả từng fold, quận, loại phòng và tháng.",
               "", "## Tái lập và phạm vi kết luận", "",
               "Chạy từ `ai-service`: `venv\\Scripts\\python.exe -m app.ml.evaluate_models`.",

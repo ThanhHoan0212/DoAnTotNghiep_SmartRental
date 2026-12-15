@@ -58,6 +58,9 @@ public class RoomResponse {
     @Schema(description = "Trạng thái tin đăng", example = "APPROVED")
     private RoomStatus status;
 
+    @Schema(description = "Yêu cầu của chính người xem đang xử lý hoặc còn trong hạn chờ 24 giờ")
+    private RentalRequestState myRentalRequest;
+
     @Schema(description = "Số lượt xem tin", example = "142")
     private Long viewCount;
 

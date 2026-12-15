@@ -6,6 +6,8 @@ import com.phongtro.backend.dto.request.CreateClosureRequest;
 import com.phongtro.backend.dto.request.RespondClosureRequest;
 import com.phongtro.backend.dto.request.UpdateContractStatusRequest;
 import com.phongtro.backend.dto.response.ContractResponse;
+import com.phongtro.backend.dto.response.RentalRequestState;
+import java.time.Instant;
 import com.phongtro.backend.entity.*;
 import com.phongtro.backend.exception.AppException;
 import com.phongtro.backend.exception.ErrorCode;
@@ -66,6 +68,40 @@ class ContractServiceTest {
     private ContractResponse sampleContractResponse;
     private UUID roomId;
     private UUID contractId;
+
+    @Test
+    void duplicateRequestsRemainBlockedEvenAfterCancellationOrRejection() {
+        when(userRepository.findByEmail(sampleTenant.getEmail())).thenReturn(Optional.of(sampleTenant));
+        when(roomRepository.findByIdForUpdate(roomId)).thenReturn(Optional.of(sampleRoom));
+        var request = CreateContractRequest.builder().roomId(roomId)
+                .startDate(LocalDate.now().plusDays(1)).endDate(LocalDate.now().plusMonths(6)).build();
+        var sent = Instant.parse("2026-12-13T18:03:00Z");
+        for (var status : List.of(ContractStatus.CANCELLED, ContractStatus.REJECTED, ContractStatus.PENDING)) {
+            var prior = new RentalRequestState(contractId, status, sent);
+            when(contractRepository.blockingRentalRequest(eq(sampleTenant.getEmail()), eq(roomId), any()))
+                    .thenReturn(Optional.of(prior));
+            var error = assertThrows(AppException.class,
+                    () -> contractService.createContractRequest(request, sampleTenant.getEmail()));
+            if (status == ContractStatus.PENDING) {
+                assertEquals(ErrorCode.RENTAL_REQUEST_OPEN, error.getErrorCode());
+                assertNull(prior.getRetryAt());
+            } else {
+                assertEquals(ErrorCode.RENTAL_REQUEST_LIMIT, error.getErrorCode());
+                assertEquals(Instant.parse("2026-12-14T18:03:00Z"), prior.getRetryAt());
+                assertTrue(error.getMessage().contains("01:03:00 ngày 15/12/2026"));
+            }
+        }
+        verify(contractRepository, never()).save(any());
+    }
+
+    @Test
+    void rollingWindowUsesExactly24HoursForTheGivenAccountAndRoom() {
+        var repo = mock(ContractRepository.class, CALLS_REAL_METHODS);
+        var now = Instant.parse("2026-12-14T00:00:11Z");
+        assertTrue(repo.blockingRentalRequest(sampleTenant.getEmail(), roomId, now).isEmpty());
+        verify(repo).findRentalRequests(eq(sampleTenant.getEmail()), eq(roomId), eq(RentalRequestState.OPEN),
+                eq(Instant.parse("2026-12-13T00:00:11Z")), any(Pageable.class));
+    }
 
     @BeforeEach
     void setUp() {
@@ -153,7 +189,7 @@ class ContractServiceTest {
 
         when(userRepository.findByEmail(sampleTenant.getEmail())).thenReturn(Optional.of(sampleTenant));
         when(roomRepository.findByIdForUpdate(roomId)).thenReturn(Optional.of(sampleRoom));
-        when(contractRepository.existsByTenantAndRoomAndStatusIn(eq(sampleTenant), eq(sampleRoom), any())).thenReturn(false);
+        when(contractRepository.blockingRentalRequest(eq(sampleTenant.getEmail()), eq(roomId), any())).thenReturn(Optional.empty());
         when(contractRepository.existsByRoomAndStatus(sampleRoom, ContractStatus.ACTIVE)).thenReturn(false);
         when(contractRepository.save(any(Contract.class))).thenReturn(sampleContract);
         when(contractMapper.toContractResponse(sampleContract)).thenReturn(sampleContractResponse);

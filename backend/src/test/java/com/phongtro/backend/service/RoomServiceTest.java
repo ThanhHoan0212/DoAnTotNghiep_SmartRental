@@ -59,6 +59,21 @@ class RoomServiceTest {
     private Room sampleRoom;
     private RoomResponse sampleRoomResponse;
 
+    @Test
+    void rejectIncompleteOrInvalidCoordinates() {
+        String email = sampleLandlord.getEmail();
+        when(userRepository.findByEmail(email)).thenReturn(Optional.of(sampleLandlord));
+        when(roomRepository.findByIdForUpdate(sampleRoom.getId())).thenReturn(Optional.of(sampleRoom));
+        for (var coordinates : new Double[][]{{10.8, null}, {null, 106.7}, {91.0, 106.7}, {10.8, -181.0}, {Double.NaN, 0.0}}) {
+            var create = CreateRoomRequest.builder().latitude(coordinates[0]).longitude(coordinates[1]).build();
+            assertThrows(AppException.class, () -> roomService.createRoom(create, email));
+            var update = UpdateRoomRequest.builder().latitude(coordinates[0]).longitude(coordinates[1]).build();
+            assertThrows(AppException.class, () -> roomService.updateRoom(sampleRoom.getId(), update, email));
+        }
+        verifyNoInteractions(roomMapper);
+        verify(roomRepository, never()).save(any());
+    }
+
     @BeforeEach
     void setUp() {
         UUID landlordId = UUID.randomUUID();
@@ -199,6 +214,21 @@ class RoomServiceTest {
                 () -> roomService.createRoom(request, sampleTenant.getEmail()));
         assertEquals(ErrorCode.UNAUTHORIZED, exception.getErrorCode());
         verify(roomRepository, never()).save(any());
+    }
+
+    @Test
+    void roomDetailIncludesOnlyTheViewersRequest() {
+        var roomId = sampleRoom.getId();
+        sampleRoom.setStatus(RoomStatus.APPROVED);
+        var state = new com.phongtro.backend.dto.response.RentalRequestState(UUID.randomUUID(),
+                com.phongtro.backend.entity.ContractStatus.PENDING, java.time.Instant.now());
+        when(roomRepository.findByIdWithDetails(roomId)).thenReturn(Optional.of(sampleRoom));
+        when(roomMapper.toRoomResponse(sampleRoom)).thenAnswer(invocation -> RoomResponse.builder().id(roomId).build());
+        when(contractRepository.blockingRentalRequest(eq("one@test.local"), eq(roomId), any())).thenReturn(Optional.of(state));
+        assertEquals(state, roomService.getRoomDetail(roomId, "one@test.local").getMyRentalRequest());
+        assertNull(roomService.getRoomDetail(roomId, "two@test.local").getMyRentalRequest());
+        assertNull(roomService.getRoomDetail(roomId, null).getMyRentalRequest());
+        verify(contractRepository, times(2)).blockingRentalRequest(any(), eq(roomId), any());
     }
 
     @Test

@@ -9,5 +9,9 @@ public interface AmenityService {
 
     List<AmenityResponse> getAllAmenities();
 
+    List<AmenityResponse> catalog();
+
+    AmenityResponse update(Long id, AmenityRequest request);
+
     AmenityResponse createAmenity(AmenityRequest request);
 }

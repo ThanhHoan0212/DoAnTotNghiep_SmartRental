@@ -14,6 +14,7 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 public class RentalPriceEstimateService {
+    private static final int NEIGHBORS = 15;
     public enum Furnishing { UNKNOWN, NONE, BASIC, FULL }
 
     public record Request(@NotBlank @Size(max = 100) String city,
@@ -37,16 +38,15 @@ public class RentalPriceEstimateService {
         double area = request.area();
         String ward = normalize(request.ward()).replaceFirst("^phuong +", "");
         Set<Long> amenities = Objects.requireNonNullElse(request.amenityIds(), Set.of());
-        var comparisons = rooms.findRentalPriceComparables(request.city().strip(), request.district().strip(),
+        var candidates = rooms.findRentalPriceComparables(request.city().strip(), request.district().strip(),
                         area / 2, area * 2).stream()
                 .filter(room -> !room.getId().equals(request.excludedRoomId()))
-                .filter(room -> Double.isFinite(room.getArea()) && Double.isFinite(room.getPrice()))
+                .filter(room -> valid(room.getArea()) && valid(room.getPrice()))
                 .map(room -> compare(room, request, ward, amenities))
-                .sorted(Comparator.comparingDouble(ComparableRoom::weight).reversed()
-                        .thenComparingDouble(ComparableRoom::adjustedPrice))
-                .limit(15)
-                .sorted(Comparator.comparingDouble(ComparableRoom::adjustedPrice))
+                .sorted(Comparator.comparingDouble(ComparableRoom::weight).reversed())
                 .toList();
+        var comparisons = nearest(candidates);
+        comparisons.sort(Comparator.comparingDouble(ComparableRoom::adjustedPrice));
         if (comparisons.isEmpty()) return new Estimate(null, null, null, 0, 0, 0, 0);
         return new Estimate(rounded(quantile(comparisons, .5)),
                 comparisons.size() < 3 ? null : rounded(quantile(comparisons, .2)),
@@ -54,6 +54,27 @@ public class RentalPriceEstimateService {
                 comparisons.size(), (int) comparisons.stream().filter(ComparableRoom::sameWard).count(),
                 (int) comparisons.stream().filter(ComparableRoom::knownFurnishing).count(),
                 (int) comparisons.stream().filter(ComparableRoom::amenityMatch).count());
+    }
+
+    private static boolean valid(Double value) {
+        return value != null && Double.isFinite(value) && value > 0;
+    }
+
+    private static List<ComparableRoom> nearest(List<ComparableRoom> candidates) {
+        if (candidates.size() <= NEIGHBORS) return new ArrayList<>(candidates);
+        // Share the remaining weight among all ties at the cutoff. Choosing the
+        // cheapest ties first would bias the estimate even for identical rooms.
+        double cutoff = candidates.get(NEIGHBORS - 1).weight();
+        int first = NEIGHBORS - 1, end = NEIGHBORS;
+        while (first > 0 && candidates.get(first - 1).weight() == cutoff) first--;
+        while (end < candidates.size() && candidates.get(end).weight() == cutoff) end++;
+        var selected = new ArrayList<>(candidates.subList(0, first));
+        double share = cutoff * (NEIGHBORS - first) / (end - first);
+        for (var room : candidates.subList(first, end)) {
+            selected.add(new ComparableRoom(share, room.adjustedPrice(), room.sameWard(),
+                    room.knownFurnishing(), room.amenityMatch()));
+        }
+        return selected;
     }
 
     private static ComparableRoom compare(Room room, Request request, String ward, Set<Long> amenities) {

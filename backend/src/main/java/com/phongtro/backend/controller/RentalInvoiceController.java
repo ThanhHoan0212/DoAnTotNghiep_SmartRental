@@ -1,7 +1,6 @@
 package com.phongtro.backend.controller;
 
 import com.phongtro.backend.common.ApiResponse;
-import com.phongtro.backend.common.PageResponse;
 import com.phongtro.backend.dto.invoice.InvoiceDtos.*;
 import com.phongtro.backend.entity.InvoiceStatus;
 import com.phongtro.backend.service.RentalInvoiceService;
@@ -95,7 +94,7 @@ public class RentalInvoiceController {
 
     // 7. Danh sách hóa đơn của tôi (Chủ nhà hoặc Người thuê)
     @GetMapping("/invoices/mine")
-    public ResponseEntity<ApiResponse<PageResponse<InvoiceSummaryResponse>>> getMyInvoices(
+    public ResponseEntity<ApiResponse<InvoicePage>> getMyInvoices(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size,
             @RequestParam(required = false) UUID contractId,
@@ -111,7 +110,7 @@ public class RentalInvoiceController {
     // 8. Quản trị viên xem tất cả hóa đơn
     @GetMapping("/invoices/admin/all")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<ApiResponse<PageResponse<InvoiceSummaryResponse>>> getAllInvoicesAdmin(
+    public ResponseEntity<ApiResponse<InvoicePage>> getAllInvoicesAdmin(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size,
             @RequestParam(required = false) UUID contractId,

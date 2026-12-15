@@ -31,6 +31,18 @@ public class AmenityController {
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 
+    @GetMapping("/catalog")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ApiResponse<List<AmenityResponse>> catalog() {
+        return ApiResponse.success(amenityService.catalog());
+    }
+
+    @PutMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ApiResponse<AmenityResponse> update(@PathVariable Long id, @Valid @RequestBody AmenityRequest request) {
+        return ApiResponse.success(amenityService.update(id, request));
+    }
+
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
     @SecurityRequirement(name = "BearerAuth")

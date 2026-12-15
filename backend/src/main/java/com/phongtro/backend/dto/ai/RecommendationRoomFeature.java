@@ -16,4 +16,7 @@ public class RecommendationRoomFeature {
     private Double price;
     private Double area;
     private List<String> amenities;
+    @JsonProperty("search_matches")
+    @Builder.Default
+    private List<String> searchMatches = List.of();
 }

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { Bot, Send, Sparkles, RotateCcw, ChevronDown, ExternalLink } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { aiService } from '../services/aiService';
@@ -13,7 +14,7 @@ const QUICK_PROMPTS = [
   'Thủ tục đặt cọc và hợp đồng',
 ];
 
-export default function ChatbotWidget() {
+export default function ChatbotWidget({ launcherSlot }: { launcherSlot?: HTMLElement | null }) {
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>(() => [{ id: crypto.randomUUID(), sender: 'bot',
     text: 'Chào bạn! Bạn muốn tìm phòng hay cần hỏi về chi phí và hợp đồng thuê?',
@@ -44,7 +45,7 @@ export default function ChatbotWidget() {
     };
     panel?.addEventListener('keydown', handleEscape);
     const handleOutsideFocus = (event: FocusEvent) => {
-      if (panel && !panel.contains(event.target as Node)) {
+      if (panel && !panel.contains(event.target as Node) && !launcherRef.current?.contains(event.target as Node)) {
         restoreLauncherFocus.current = false;
         setIsOpen(false);
       }
@@ -178,7 +179,12 @@ export default function ChatbotWidget() {
   return (
     <div className="rental-assistant" style={{ position: 'fixed', bottom: '24px', right: '24px', zIndex: 120 }}>
       {/* Nút bấm tròn mở/đóng Chatbot */}
-      {!isOpen && (
+      {launcherSlot ? createPortal(
+        <button type="button" className="btn btn-outline" ref={launcherRef} aria-label="Hỏi trợ lý" title="Hỏi trợ lý"
+          aria-haspopup="dialog" aria-expanded={isOpen} onClick={() => setIsOpen(open => !open)}>
+          <Sparkles size={18} aria-hidden="true" /><span>Hỏi trợ lý</span>
+        </button>, launcherSlot,
+      ) : !isOpen && (
         <button
           ref={launcherRef}
           type="button"

@@ -1,5 +1,5 @@
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 from pydantic import BaseModel, Field
 
 
@@ -9,8 +9,15 @@ class RiskLevel(str, Enum):
     HIGH = "HIGH"
 
 
+class ListingReference(BaseModel):
+    room_id: Union[int, str]
+    title: str
+    description: str = ""
+
+
 class FraudCheckRequest(BaseModel):
-    room_id: Optional[int] = Field(
+    reference_listings: Optional[List[ListingReference]] = None
+    room_id: Optional[Union[int, str]] = Field(
         default=None,
         examples=[999],
         description="ID phòng trọ từ Backend (nếu có)"
@@ -52,7 +59,7 @@ class FraudCheckRequest(BaseModel):
 
 
 class FraudCheckResponse(BaseModel):
-    room_id: Optional[int] = Field(default=None, examples=[999])
+    room_id: Optional[Union[int, str]] = Field(default=None, examples=[999])
     fraud_score: float = Field(
         ...,
         ge=0.0,
@@ -84,10 +91,7 @@ class FraudCheckResponse(BaseModel):
     )
 
 
-class ListingSyncItem(BaseModel):
-    room_id: int = Field(..., examples=[101])
-    title: str = Field(..., examples=["Phòng trọ ban công Quận 10"])
-    description: str = Field(..., examples=["Phòng rộng rãi, máy lạnh, máy giặt, kệ bếp riêng..."])
+class ListingSyncItem(ListingReference):
     price: float = Field(..., examples=[4500000.0])
     district: str = Field(..., examples=["Quận 10"])
     area: float = Field(..., examples=[28.0])

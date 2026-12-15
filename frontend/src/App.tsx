@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Route, Routes } from "react-router-dom";
 
 import Header from "./components/Header";
@@ -32,6 +32,7 @@ const SupportResultsPage = lazy(() => import('./pages/SupportResultsPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 
 function App() {
+  const [assistantSlot, setAssistantSlot] = useState<HTMLDivElement | null>(null);
   return (
     <AuthProvider>
       <a className="skip-link" href="#main-content">Đến nội dung chính</a>
@@ -40,12 +41,12 @@ function App() {
       <div id="main-content" className="site-main" tabIndex={-1}>
       <Suspense fallback={<main className="page"><div className="container page-loading" role="status" aria-live="polite"><span className="page-loading-indicator" aria-hidden="true" />Đang tải trang…</div></main>}>
       <Routes>
-        <Route path="/my-rooms" element={<ProtectedRoute allowedRoles={['LANDLORD', 'ADMIN']}><MyRoomsPage /></ProtectedRoute>} />
+        <Route path="/my-rooms" element={<ProtectedRoute allowedRoles={['LANDLORD', 'ADMIN']}><MyRoomsPage assistantSlot={setAssistantSlot} /></ProtectedRoute>} />
         <Route path="/chat" element={<ProtectedRoute><ChatPage /></ProtectedRoute>} />
         <Route path="/admin/*" element={<ProtectedRoute allowedRoles={['ADMIN']}><AdminPage /></ProtectedRoute>} />
         <Route path="/support" element={<ProtectedRoute><SupportResultsPage /></ProtectedRoute>} />
-        <Route path="/" element={<HomePage />} />
-        <Route path="/rooms" element={<RoomsPage />} />
+        <Route path="/" element={<HomePage assistantSlot={setAssistantSlot} />} />
+        <Route path="/rooms" element={<RoomsPage assistantSlot={setAssistantSlot} />} />
         <Route path="/rooms/:id" element={<RoomDetailPage />} />
         <Route path="/payment/vnpay-return" element={<ProtectedRoute><VnpayReturnPage /></ProtectedRoute>} />
         <Route path="/login" element={<LoginPage />} />
@@ -121,7 +122,7 @@ function App() {
       </div>
 
       <SiteFooter />
-      <ChatbotWidget />
+      <ChatbotWidget launcherSlot={assistantSlot} />
     </AuthProvider>
   );
 }

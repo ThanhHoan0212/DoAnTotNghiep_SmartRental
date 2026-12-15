@@ -23,4 +23,5 @@ public class AmenityRequest {
     @Size(max = 50, message = "Tên icon không được vượt quá 50 ký tự")
     @Schema(description = "Tên icon đại diện", example = "wind")
     private String icon;
+    private Boolean active;
 }

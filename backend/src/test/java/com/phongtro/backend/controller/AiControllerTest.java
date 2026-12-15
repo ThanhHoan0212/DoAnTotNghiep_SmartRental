@@ -26,6 +26,8 @@ class AiControllerTest {
 
     @Mock
     private AiServiceClient aiServiceClient;
+    @Mock
+    private com.phongtro.backend.service.RoomModerationService roomModerationService;
 
     @Mock
     private UserRepository userRepository;
@@ -61,7 +63,7 @@ class AiControllerTest {
 
     @Test
     void checkListingFraud_Success() {
-        when(aiServiceClient.checkListingFraud(any(FraudCheckRequest.class)))
+        when(roomModerationService.checkFraud(any(FraudCheckRequest.class)))
                 .thenReturn(Optional.of(sampleFraudResponse));
 
         ResponseEntity<ApiResponse<FraudCheckResponse>> response = aiController.checkListingFraud(sampleFraudRequest);
@@ -75,7 +77,7 @@ class AiControllerTest {
 
     @Test
     void checkListingFraud_FallbackWhenServiceDown() {
-        when(aiServiceClient.checkListingFraud(any(FraudCheckRequest.class)))
+        when(roomModerationService.checkFraud(any(FraudCheckRequest.class)))
                 .thenReturn(Optional.empty());
 
         assertThrows(com.phongtro.backend.exception.AppException.class, () -> aiController.checkListingFraud(sampleFraudRequest));

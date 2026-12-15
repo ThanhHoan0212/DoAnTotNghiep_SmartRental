@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 from typing import Dict, List, Tuple
 
 from app.schemas.chatbot import ChatbotContext, ChatbotRequest, ChatbotResponse, ChatMessage
+from app.schemas.nlp import ParsedFilters
 from app.services.nlp_service import nlp_service, remove_accents, AMENITY_RULES, DISTRICT_ALIASES
 from app.knowledge.utilities import electricity_reply, water_reply, money
 
@@ -14,17 +15,62 @@ def norm(text):
     return re.sub(r"\s+", " ", remove_accents(text.lower())).strip()
 
 
-def is_room_search(text):
-    room = r"(?:phong(?:\s+tro)?|nha\s+tro|can\s+ho|studio|(?<!ho )tro)\b"
-    request = r"\b(?:tim|kiem|goi y|gioi thieu|de xuat|can|muon thue)\s+(?:(?:giup|cho|minh|toi|mot|vai|nhung)\s+){0,4}" + room
-    availability = r"\b(?:co|con)\s+(?:(?:nhung|cac|mot|vai)\s+){0,2}" + room + r"(?:\s+(?:nao|gi|re|gia|trong|cho thue|o|tai|khong)\b|\s*[?!]|$)"
-    if re.search(request, text) or re.search(availability, text) or re.search(r"\bthue\s+" + room + r".*\d+", text):
+_ROOM = r"(?:phong(?:\s+tro)?|nha\s+tro|can\s+ho|studio|(?<!ho )tro)\b"
+_MORE_ROOMS = re.compile(
+    r"\b(?:phong (?:nao )?khac|(?:xem|cho (?:minh|toi) xem|goi y) them(?: phong)?|"
+    r"trang tiep theo|con phong nao nua)\b"
+)
+_CLEAR_PRICE = re.compile(r"\b(?:bo|xoa|khong)(?: gioi han| loc| dieu kien)? (?:gia|ngan sach)\b")
+_CLEAR_AREA = re.compile(r"\b(?:bo|xoa|khong)(?: gioi han| loc| dieu kien)? dien tich\b")
+_CLEAR_DISTRICT = re.compile(r"\b(?:bo (?:loc )?khu vuc|khong gioi han khu vuc|quan nao cung duoc)\b")
+_AMENITY_FOLLOWUP = re.compile(
+    r"(?:co |them )?(?:" + "|".join(re.escape(alias) for aliases in AMENITY_RULES.values() for alias in aliases)
+    + r")(?: nua| nhe| thoi)?[.!?]*"
+)
+
+
+def is_explicit_room_search(text):
+    request = r"\b(?:tim|kiem|goi y|gioi thieu|de xuat|can|muon thue)\s+(?:(?:giup|cho|minh|toi|mot|vai|nhung)\s+){0,4}" + _ROOM
+    availability = r"\b(?:co|con)\s+(?:(?:nhung|cac|mot|vai)\s+){0,2}" + _ROOM + r"(?:\s+(?:nao|gi|re|gia|trong|cho thue|o|tai|khong)\b|\s*[?!]|$)"
+    return bool(re.search(request, text) or re.search(availability, text)
+                or re.match(r"thue\s+" + _ROOM + r".*\d+", text))
+
+
+def has_location_or_bounds(filters: ParsedFilters) -> bool:
+    return bool(filters.district) or any(value is not None for value in (
+        filters.min_price, filters.max_price, filters.min_area, filters.max_area
+    ))
+
+
+def is_search_followup(text, intent, filters, room_key):
+    if intent not in {"general_fallback", "search_new_room", "ask_amenities", "ask_pet_policy"}:
+        return False
+    if _MORE_ROOMS.search(text) or any(rule.search(text) for rule in (_CLEAR_PRICE, _CLEAR_AREA, _CLEAR_DISTRICT)):
         return True
-    # A utility question may mention a cheap room without requesting a room search.
-    utility_question = re.search(r"\b(?:dien|nuoc|kwh|m3|m³|cong to)\b", text)
-    return bool(not utility_question and re.search(r"\b" + room, text)
-                and re.search(r"\bre(?:\s+nhat)?\b|gia thap nhat|con trong|dang cho thue", text)
-                and nlp_service._extract_district(text))
+    if re.search(r"\b(?:phong nay|phong do|dang xem)\b", text):
+        return False
+    if intent == "search_new_room":
+        return bool(re.match(r"(?:con|the|vay|neu)\b", text) or re.search(r"\bre hon\b", text)
+                    or not re.search(r"\b" + _ROOM, text))
+    if filters.amenities and re.match(r"^(?:them|can them|bo sung|loc them)\b", text):
+        return True
+    if room_key is not None:
+        return False
+    if (_AMENITY_FOLLOWUP.fullmatch(text) or filters.excluded_amenities
+            or filters.optional_amenities or filters.amenity_groups):
+        return True
+    return intent == "general_fallback" and (has_location_or_bounds(filters) or bool(re.search(r"\bre hon\b", text)))
+
+
+def _inherit_bounds(filters, previous, dimension):
+    """Retain a previous limit only if the new opposite limit still allows it."""
+    low, high = f"min_{dimension}", f"max_{dimension}"
+    old_low, old_high = previous.get(low), previous.get(high)
+    new_low, new_high = getattr(filters, low), getattr(filters, high)
+    if new_low is None and old_low is not None and (new_high is None or old_low <= new_high):
+        setattr(filters, low, old_low)
+    if new_high is None and old_high is not None and (new_low is None or new_low <= old_high):
+        setattr(filters, high, old_high)
 
 
 _AREA_FOLLOWUP = re.compile(
@@ -81,11 +127,11 @@ class ChatbotService:
         self.session_manager = SessionManager()
         self.today = today or (lambda: datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date())
 
-    def classify_intent(self, message: str) -> Tuple[str, float]:
+    def classify_intent(self, message: str, filters: ParsedFilters | None = None) -> Tuple[str, float]:
         text = norm(message)
-        if is_room_search(text):
+        if is_explicit_room_search(text):
             return "search_new_room", .95
-        electric = re.search(r"\b(?:kwh|cong to|tien dien|gia dien|dien sinh hoat|so dien|chu dien)\b|\bdien\b(?!\s+thoai)|\d\s*(?:kwh|so|chu)\b", text)
+        electric = re.search(r"\b(?:kwh|cong to|tien dien|gia dien|dien sinh hoat|so dien|chu dien)\b|\bdien\b(?!\s+(?:thoai|tich)\b)|\d\s*(?:kwh|so|chu)\b", text)
         water = re.search(r"\b(?:tien nuoc|gia nuoc|m3|m³|khoi nuoc|nuoc tinh|nuoc may)\b", text)
         if electric and water:
             return "ask_utility_fees", .95
@@ -93,18 +139,36 @@ class ChatbotService:
             return "ask_electricity", .95
         if water:
             return "ask_water", .95
-        if re.search(r"thu cung|nuoi cho|nuoi meo|\bpet\b|cho meo", text):
-            return "ask_pet_policy", .93
         if re.search(r"hop dong|chu ky|ky so|qua han ky|cham dut|huy yeu cau|hoan coc|mat coc", text):
             return "ask_contact_contract", .93
-        if re.search(r"dat coc|tien coc|coc may|chi phi|gia thue|gia phong|bao gia|gia ca|phi dich vu|tong.*tien", text):
+        if re.search(r"dat coc|tien coc|coc may|chi phi|gia thue|gia phong|gia bao nhieu|bao gia|gia ca|phi dich vu|tong.*tien", text):
             return "ask_price_fee", .93
-        if re.search(r"lien he|so dien thoai|\bsdt\b|xem phong|hen xem|chu nha", text):
+        # "Cho mình xem phòng dưới 3tr" requests listings. Keep visits and appointments separate.
+        if re.search(r"lien he|so dien thoai|\bsdt\b|hen xem|chu nha|dat lich|lich xem|qua xem|den xem", text):
             return "ask_contact_contract", .90
-        if re.search(r"may lanh|dieu hoa|may giat|gac|ban cong|tu lanh|tien ich|noi that|nau an|ve sinh|wifi|bep", text):
-            return "ask_amenities", .90
+        if re.search(r"\bxem phong\b", text):
+            browse = re.search(r"\bcho\s+(?:(?:minh|toi|em|anh|chi)\s+)?xem phong\b", text)
+            visit = re.search(r"\b(?:mai|hom nay|toi nay|luc|gio|thu [2-7]|cuoi tuan|tai cho|truc tiep|nay|do)\b|\d+h\b", text)
+            filters = filters or nlp_service.parse_query(message).filters
+            if not browse or visit or not has_location_or_bounds(filters):
+                return "ask_contact_contract", .90
         if re.search(r"o dau|dia chi|vi tri|quan may|gan truong|khu vuc nao", text):
             return "ask_location", .90
+        # Short requests can omit both the verb and the noun, e.g. "Q7 3tr 25m²".
+        if not re.search(r"\b(?:nay|dang xem|co duoc|duoc khong)\b|\b(?:phong|tro|can ho|studio) do\b", text):
+            filters = filters or nlp_service.parse_query(message).filters
+            price = filters.min_price is not None or filters.max_price is not None
+            area = filters.min_area is not None or filters.max_area is not None
+            if (price and area) or (filters.district and (price or area)):
+                return "search_new_room", .90
+            short_filter = (filters.amenities or filters.amenity_groups or filters.optional_amenities) and not re.search(
+                r"\b(?:khong|ko|k|sao|nao|the nao|chua)\s*[?.!]*$", text)
+            if re.search(r"\b" + _ROOM, text) and (has_location_or_bounds(filters) or filters.excluded_amenities or short_filter):
+                return "search_new_room", .90
+        if re.search(r"thu cung|nuoi cho|nuoi meo|\bpet\b|cho meo", text):
+            return "ask_pet_policy", .93
+        if re.search(r"may lanh|dieu hoa|may giat|gac|ban cong|cua so|tu lanh|tien ich|noi that|nau an|ve sinh|wifi|bep", text):
+            return "ask_amenities", .90
         if re.fullmatch(r"(?:xin chao|chao|hello|hi|alo)(?:\s+(?:ban|minh|bot|tro ly|ai))?[!. ]*", text):
             return "general_greeting", .95
         return "general_fallback", .60
@@ -119,20 +183,20 @@ class ChatbotService:
             state.clear()
         state["room_key"] = room_key
         previous_district = state.get("district")
-        district = nlp_service._extract_district(text) or ctx.district or previous_district
+        names = {name for room in req.candidate_rooms or [] for name in room.amenities + room.amenity_aliases}
+        catalog = {key: name for name in sorted(names) if (key := norm(name)) and key in text}
+        filters = nlp_service.parse_query(message, catalog).filters
+        district = filters.district or ctx.district or previous_district
         if previous_district and district != previous_district:
             state.pop("electricity_rate", None)
         if district:
             state["district"] = district
-        intent, confidence = self.classify_intent(message)
-        search_followup = False
-        if state.get("intent") == "search_new_room" and room_key is None:
-            refinements = nlp_service.parse_query(message).filters
-            has_refinement = refinements.district or refinements.max_price is not None or refinements.min_price is not None
-            if intent == "general_fallback" and (has_refinement or re.search(r"\bre hon|phong khac|\bthem\b", text)):
-                intent, confidence, search_followup = "search_new_room", .90, True
-            elif intent == "search_new_room" and (re.match(r"(?:con|the|vay|neu)\b", text) or re.search(r"\bre hon\b", text)):
-                search_followup = True
+        intent, confidence = self.classify_intent(message, filters)
+        more = bool(_MORE_ROOMS.search(text))
+        search_followup = state.get("intent") == "search_new_room" and is_search_followup(
+            text, intent, filters, room_key)
+        if search_followup:
+            intent, confidence = "search_new_room", .90
         if intent in {"ask_electricity", "ask_utility_fees"} and state.get("intent") not in {None, "ask_electricity", "ask_utility_fees"}:
             state.pop("electricity_rate", None)
         if intent == "general_fallback" and state.get("intent") in {"ask_electricity", "ask_water", "ask_utility_fees"}:
@@ -152,10 +216,20 @@ class ChatbotService:
                 reply = water_reply(text)
                 followups = ["10 m³ nước, 15.000đ/m³ thì bao nhiêu?", "Tính tiền điện 150 kWh"]
             elif intent == "search_new_room":
-                reply, suggested, entities = self._search(message, req.candidate_rooms, district,
-                                                         state.get("search_filters") if search_followup else None)
+                previous = state.get("search_filters") if search_followup else None
+                # Keep IDs only. All details, prices and availability come from this request.
+                seen = set(state.get("shown_rooms", ())) if more and previous else set()
+                if more and room_key is not None:
+                    seen.add(room_key)
+                reply, suggested, entities = self._search(message, req.candidate_rooms, district, filters,
+                                                         previous, seen)
+                seen.update(str(item["room_id"]) for item in suggested)
+                state["shown_rooms"] = seen
                 state["search_filters"] = entities
+                state["district"] = entities.get("district")
                 followups = ["Cần kiểm tra những chi phí nào trước khi thuê?", "Thủ tục đặt cọc và hợp đồng thế nào?"]
+                if entities.get("has_more"):
+                    followups.insert(0, "Xem thêm phòng")
             elif intent == "ask_price_fee":
                 reply = self._fees(text, room, req.candidate_rooms, district)
                 followups = ["Giá điện tại Quận 7 tính thế nào?", "Tiền nước tính theo m³ hay theo người?", "Nếu đã cọc mà muốn hủy thì sao?"]
@@ -190,50 +264,81 @@ class ChatbotService:
         return ChatbotResponse(reply=reply, intent=intent, confidence=confidence, session_id=req.session_id,
                                suggested_rooms=suggested, entities=entities or None, sources=sources, follow_up_questions=followups)
 
-    def _search(self, message, candidates, district, previous_filters=None):
-        parsed = nlp_service.parse_query(message)
-        filters = parsed.filters
-        below = previous_filters.get("price_below") if previous_filters and filters.max_price is None else None
-        if previous_filters and re.search(r"\bre hon\b", norm(message)) and previous_filters.get("lowest_price") is not None:
-            below = previous_filters["lowest_price"]
+    def _search(self, message, candidates, district, filters, previous_filters=None, seen=None):
+        text = norm(message)
+        below = None
         if previous_filters:
-            for field in ("max_price", "min_price", "min_area", "max_area"):
-                if getattr(filters, field) is None and previous_filters.get(field) is not None:
-                    setattr(filters, field, previous_filters[field])
-            if not filters.amenities:
-                filters.amenities = previous_filters.get("amenities", [])
-        district = filters.district or district
-        filters.district = district
+            clear_price = _CLEAR_PRICE.search(text)
+            clear_area = _CLEAR_AREA.search(text)
+            if not clear_price and filters.max_price is None:
+                below = previous_filters.get("price_below")
+                if re.search(r"\bre hon\b", text):
+                    below = previous_filters.get("lowest_price", below)
+            if not clear_price:
+                # Only an explicitly revised budget can cancel a "rẻ hơn" request.
+                if below is not None and filters.min_price is not None and filters.min_price >= below:
+                    below = None
+                _inherit_bounds(filters, previous_filters, "price")
+            if not clear_area:
+                _inherit_bounds(filters, previous_filters, "area")
+            replaced = set(filters.optional_amenities + filters.amenities + filters.excluded_amenities)
+            for group in filters.amenity_groups:
+                replaced.update(group)
+            for field in ("amenities", "excluded_amenities"):
+                previous = [a for a in previous_filters.get(field, []) if a not in replaced]
+                setattr(filters, field, previous + getattr(filters, field))
+            filters.amenity_groups = [group for group in previous_filters.get("amenity_groups", [])
+                                      if replaced.isdisjoint(group)] + filters.amenity_groups
+            if not filters.districts:
+                filters.districts = previous_filters.get("districts", [])
+        districts = filters.districts or ([district] if district else [])
+        if _CLEAR_DISTRICT.search(text):
+            districts = []
+        filters.districts = districts
+        filters.district = districts[0] if districts else None
+        district = " hoặc ".join(districts)
+        allowed = {norm(d) for d in districts}
         if candidates is None:
-            return "Mình chưa nhận được danh sách phòng còn trống từ hệ thống nên chưa thể xác nhận phòng phù hợp. Bạn có thể mở trang Phòng trọ và lọc theo khu vực, ngân sách.", [], {}
+            return "Mình chưa nhận được danh sách phòng còn trống. Bạn có thể thử lại hoặc mở trang Phòng trọ.", [], filters.model_dump()
         results = []
         for room in candidates:
-            if district and norm(room.district) != norm(district): continue
+            if allowed and norm(nlp_service._extract_district(norm(room.district)) or room.district) not in allowed: continue
             if below is not None and room.price >= below: continue
             if filters.max_price is not None and room.price > filters.max_price: continue
             if filters.min_price is not None and room.price < filters.min_price: continue
             if filters.min_area is not None and room.area < filters.min_area: continue
             if filters.max_area is not None and room.area > filters.max_area: continue
-            ams = [norm(a) for a in room.amenities]
+            ams = [norm(a) for a in room.amenities + room.amenity_aliases]
             def has_amenity(desired):
-                aliases = next((aliases for label, _, aliases in AMENITY_RULES if norm(label) == norm(desired)), [norm(desired)])
-                return any(alias in actual for alias in aliases for actual in ams)
+                aliases = AMENITY_RULES.get(desired, [norm(desired)])
+                return any(f" {alias} " in f" {actual} " for alias in aliases for actual in ams)
             if not all(has_amenity(a) for a in filters.amenities): continue
+            if any(not any(has_amenity(a) for a in group) for group in filters.amenity_groups): continue
+            if any(has_amenity(a) for a in filters.excluded_amenities): continue
             results.append(room)
         results.sort(key=lambda room: (room.price, str(room.room_id)))
-        if re.search(r"\bre nhat\b|gia thap nhat", norm(message)) and results:
+        if re.search(r"\bre nhat\b|gia thap nhat", text) and results:
             results = [room for room in results if room.price == results[0].price]
-        items = [room.model_dump() for room in results[:3]]
+        remaining = [room for room in results if not seen or str(room.room_id) not in seen]
+        items = [room.model_dump() for room in remaining[:3]]
         entities = filters.model_dump()
+        entities["has_more"] = len(remaining) > len(items)
         if below is not None:
             entities.update(price_below=below, lowest_price=below)
-        if not items:
-            reply = f"Trong danh sách hiện tại chưa có phòng còn trống rẻ hơn {money(below)}/tháng" + (f" tại {district}" if district else "") + "." if below is not None else "Chưa có phòng còn trống khớp các điều kiện trong danh sách hiện tại."
+        if not results:
+            condition = f"rẻ hơn {money(below)}/tháng" if below is not None else "khớp yêu cầu"
+            reply = f"Chưa có phòng còn trống {condition}" + (f" tại {district}" if district else "") + "."
             return reply + " Bạn có thể đổi ngân sách, khu vực hoặc bớt một tiện ích để tìm tiếp.", [], entities
         entities["lowest_price"] = results[0].price
-        reply = f"Hiện có {len(results)} phòng còn trống khớp yêu cầu" + (f" tại {district}" if district else "") + " trong danh sách đang đăng. Các phòng có giá thấp nhất trong nhóm này:\n"
+        if not items:
+            return "Bạn đã xem hết các phòng phù hợp. Bạn có thể đổi khu vực hoặc điều chỉnh ngân sách.", [], entities
+        place = f" tại {district}" if district else ""
+        if seen:
+            reply = f"Còn {len(remaining)} phòng khác khớp yêu cầu{place}.\n"
+        else:
+            reply = f"Có {len(results)} phòng còn trống khớp yêu cầu{place}, xếp từ giá thấp đến cao.\n"
         reply += "\n".join(f"{index}. {room['title']}: {money(room['price'])}/tháng, {room['area']:g} m²." for index, room in enumerate(items, 1))
-        reply += "\n\nBạn có thể bấm thẻ phòng để xem chi tiết. Đây là giá đang đăng, chưa bao gồm điện, nước và các phí chưa được chủ nhà xác nhận."
+        reply += "\n\nGiá trên tin có thể chưa gồm điện, nước và phí dịch vụ."
         return reply, items, entities
 
     def _fees(self, text, room, candidates, district):

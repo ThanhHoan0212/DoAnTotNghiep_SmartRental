@@ -15,6 +15,11 @@ import java.util.List;
 @AllArgsConstructor
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class PricePredictionResponseDto {
+    public record MonthlyRent(String month, @JsonProperty("avg_price") Double avgPrice) {}
+
+    @JsonProperty("price_history")
+    private List<MonthlyRent> priceHistory;
+
     @JsonProperty("reference_area")
     private Double referenceArea;
 
@@ -23,6 +28,15 @@ public class PricePredictionResponseDto {
 
     @JsonProperty("observed_month")
     private String observedMonth;
+
+    @JsonProperty("comparison_month")
+    private String comparisonMonth;
+
+    @JsonProperty("comparison_price")
+    private Double comparisonPrice;
+
+    @JsonProperty("forecast_horizon_months")
+    private Integer forecastHorizonMonths;
 
     @JsonProperty("forecast_month")
     private String forecastMonth;

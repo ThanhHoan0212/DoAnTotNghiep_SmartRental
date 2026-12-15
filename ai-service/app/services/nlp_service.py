@@ -17,6 +17,38 @@ def remove_accents(input_str: str) -> str:
     return no_accents.replace("đ", "d").replace("Đ", "D")
 
 
+_NUMBERED_DISTRICT = re.compile(r"\b(?:q\.?|quan)\s*0?([1-9]|1[0-2])\b")
+_PRICE_UNIT = r"(?:trieu|tr|cu)\b"
+_AREA_UNIT = r"(?:m2|met vuong)\b"
+_NUMBER = r"(\d{1,9}(?:\.\d{1,6})?)"
+
+
+def _bounds(text: str, unit: str, *, budget: bool) -> Tuple[Optional[float], Optional[float]]:
+    """A lone price is a budget ceiling, a lone area is a minimum."""
+    text = re.sub(r"(?<=\d),(?=\d)", ".", text)
+
+    def value(number):
+        return round(float(number) * 1_000_000) if budget else float(number)
+
+    interval = re.search(
+        rf"(?<![\w.]){_NUMBER}\s*(?:{unit})?\s*(?:den|toi|-)\s*{_NUMBER}\s*{unit}", text)
+    if interval:
+        return value(interval[1]), value(interval[2])
+
+    amount = rf"{_NUMBER}\s*{unit}"
+    text = re.sub(rf"({amount})\s+tro\s+len\b", r"tu \1", text)
+    text = re.sub(rf"({amount})\s+tro\s+xuong\b", r"toi da \1", text)
+    lower = re.search(rf"(?:\b(?:tren|lon hon|toi thieu|tu|it nhat|rong hon)|>=?)\s*{amount}", text)
+    upper = re.search(rf"(?:\b(?:duoi|nho hon|toi da|khong qua|khong vuot qua)|<=?)\s*{amount}", text)
+    if lower or upper:
+        return value(lower[1]) if lower else None, value(upper[1]) if upper else None
+    single = re.search(rf"(?<!\d){amount}", text)
+    if not single:
+        return None, None
+    limit = value(single[1])
+    return (None, limit) if budget else (limit, None)
+
+
 DISTRICT_ALIASES: Dict[str, str] = {
     # Quận trung tâm
     "q1": "Quận 1", "q.1": "Quận 1", "quan 1": "Quận 1", "quan nhat": "Quận 1", "quận nhất": "Quận 1",
@@ -47,22 +79,30 @@ DISTRICT_ALIASES: Dict[str, str] = {
 }
 
 # Tiện ích chuẩn hóa và các từ khóa liên quan
-AMENITY_RULES: List[Tuple[str, int, List[str]]] = [
-    ("chỗ để xe", 1, ["de xe", "cho de xe", "gui xe", "bai xe", "cho dau xe"]),
-    ("ban công", 2, ["ban cong", "cua so", "ban cong thoang"]),
-    ("máy lạnh", 3, ["may lanh", "dieu hoa", "may lanh tiet kiem"]),
-    ("máy giặt", 4, ["may giat", "may giat chung", "may giat rieng"]),
-    ("tủ lạnh", 5, ["tu lanh"]),
-    ("gác lửng", 6, ["gac lung", "gac xep", "co gac", "gac"]),
-    ("vệ sinh khép kín", 7, ["khep kin", "ve sinh khep kin", "wc rieng", "ve sinh rieng"]),
-    ("khu vực bếp", 8, ["bep", "ke bep", "nau an", "bep rieng"]),
-    ("giờ giấc tự do", 9, ["gio giac tu do", "tu do", "khong chung chu", "gio tu do"]),
-    ("wifi miễn phí", 10, ["wifi", "mang", "internet"]),
-    ("cho nuôi thú cưng", 11, ["nuoi thu cung", "thu cung", "pet", "cho meo", "nuoi meo", "nuoi cho"]),
-    ("thang máy", 12, ["thang may"]),
-    ("bảo vệ 24/7", 13, ["bao ve", "an ninh", "camera", "khoa van tay"]),
-    ("bình nóng lạnh", 14, ["nong lanh", "binh nong lanh", "nuoc nong"])
-]
+AMENITY_RULES: Dict[str, List[str]] = {
+    "chỗ để xe": ["de xe", "cho de xe", "gui xe", "bai xe", "cho dau xe"],
+    "ban công": ["ban cong", "ban cong thoang"],
+    "cửa sổ": ["cua so"],
+    "nội thất": ["noi that", "full noi that", "day du noi that"],
+    "máy lạnh": ["may lanh", "dieu hoa", "may lanh tiet kiem"],
+    "máy giặt": ["may giat", "may giat chung", "may giat rieng"],
+    "tủ lạnh": ["tu lanh"],
+    "gác lửng": ["gac lung", "gac xep", "co gac", "gac"],
+    "vệ sinh khép kín": ["khep kin", "ve sinh khep kin", "wc rieng", "ve sinh rieng"],
+    "khu vực bếp": ["bep", "ke bep", "nau an", "bep rieng"],
+    "giờ giấc tự do": ["gio giac tu do", "tu do", "khong chung chu", "gio tu do"],
+    "wifi miễn phí": ["wifi", "mang", "internet"],
+    "cho nuôi thú cưng": ["nuoi thu cung", "thu cung", "pet", "cho meo", "nuoi meo", "nuoi cho"],
+    "thang máy": ["thang may"],
+    "bảo vệ 24/7": ["bao ve", "an ninh", "camera", "khoa van tay"],
+    "bình nóng lạnh": ["nong lanh", "binh nong lanh", "nuoc nong"],
+}
+
+_AMENITY_LABELS = {alias: label for label, aliases in AMENITY_RULES.items() for alias in aliases}
+_AMENITY_PATTERN = re.compile(
+    r"\b(?:" + "|".join(re.escape(alias) for alias in sorted(_AMENITY_LABELS, key=len, reverse=True)) + r")\b"
+)
+_NEGATED_AMENITY = re.compile(r"\b(?:khong|ko|k|khg|hong)(?: co)? $")
 
 ROOM_TYPE_KEYWORDS = [
     ("chung cư mini", ["chung cu mini", "ccmn"]),
@@ -74,7 +114,7 @@ ROOM_TYPE_KEYWORDS = [
 
 
 class NlpQueryParserService:
-    def parse_query(self, query: str) -> ParseQueryResponse:
+    def parse_query(self, query: str, catalog: Optional[Dict[str, str]] = None) -> ParseQueryResponse:
         """
         Phân tích câu truy vấn tự nhiên tiếng Việt và trích xuất các thực thể tìm kiếm:
         1. Khoảng giá (min_price, max_price)
@@ -86,19 +126,20 @@ class NlpQueryParserService:
         """
         raw_text = query.strip()
         lower_raw = raw_text.lower()
-        normalized = remove_accents(lower_raw)
+        normalized = re.sub(r"\s+", " ", remove_accents(lower_raw))
 
         # 1. Trích xuất Quận/Huyện
-        detected_district = self._extract_district(normalized)
+        districts = list(dict.fromkeys(d for part in re.split(r"\b(?:hoac|hay)\b", normalized)
+                                       if (d := self._extract_district(part))))
+        detected_district = districts[0] if districts else None
 
-        # 2. Trích xuất Khoảng giá
-        min_price, max_price = self._extract_price(normalized, lower_raw)
-
-        # 3. Trích xuất Diện tích
-        min_area, max_area = self._extract_area(normalized)
+        # Tách số quận trước khi đọc khoảng giá, ví dụ "Q7 - 3 triệu".
+        amounts = _NUMBERED_DISTRICT.sub(" ", normalized).replace("–", "-").replace("—", "-")
+        min_price, max_price = self._extract_price(amounts)
+        min_area, max_area = self._extract_area(amounts)
 
         # 4. Trích xuất Tiện ích
-        detected_amenities, amenity_ids = self._extract_amenities(normalized)
+        detected_amenities, excluded_amenities, amenity_groups, optional = self._extract_amenities(normalized, catalog)
 
         # 5. Trích xuất Loại phòng / Keyword
         keyword = self._extract_keyword(normalized)
@@ -109,7 +150,7 @@ class NlpQueryParserService:
             min_price=min_price,
             max_price=max_price,
             min_area=min_area,
-            amenities=detected_amenities,
+            amenities=detected_amenities + excluded_amenities + [a for group in amenity_groups for a in group],
             keyword=keyword
         )
 
@@ -118,6 +159,10 @@ class NlpQueryParserService:
             min_price=min_price,
             district=detected_district,
             amenities=detected_amenities,
+            districts=districts,
+            amenity_groups=amenity_groups,
+            optional_amenities=optional,
+            excluded_amenities=excluded_amenities,
             min_area=min_area,
             max_area=max_area
         )
@@ -132,13 +177,18 @@ class NlpQueryParserService:
             minArea=min_area,
             maxArea=max_area,
             detectedAmenities=detected_amenities,
-            amenityIds=amenity_ids,
+            districts=districts,
+            amenityGroups=amenity_groups,
+            excludedAmenities=excluded_amenities,
             confidence=round(confidence, 2),
             source="AI_SERVICE",
             filters=filters
         )
 
     def _extract_district(self, norm_text: str) -> Optional[str]:
+        numbered = _NUMBERED_DISTRICT.search(norm_text)
+        if numbered:
+            return f"Quận {numbered.group(1)}"
         # Sắp xếp các alias theo độ dài giảm dần để ưu tiên match cụm dài trước (vd: "tp thu duc" trước "thu duc")
         sorted_aliases = sorted(DISTRICT_ALIASES.keys(), key=len, reverse=True)
         for alias in sorted_aliases:
@@ -147,103 +197,62 @@ class NlpQueryParserService:
                 return DISTRICT_ALIASES[alias]
         return None
 
-    def _extract_price(self, norm_text: str, raw_text: str) -> Tuple[Optional[float], Optional[float]]:
-        # Chuyển đổi các dạng "2 triệu rưỡi" -> "2.5 triệu", "3tr5" -> "3.5tr"
-        norm_text = re.sub(r"(\d+)\s*(?:trieu|tr)\s*(?:ruoi|5)\b", r"\1.5 trieu", norm_text)
-        norm_text = re.sub(r"(\d+)\s*tr\s*(\d+)\b", r"\1.\2 trieu", norm_text)
+    def _extract_price(self, text: str) -> Tuple[Optional[float], Optional[float]]:
+        # Khoảng trắng trước diện tích không biến "3tr 25 m²" thành "3tr25".
+        text = re.sub(rf"\d+(?:[.,]\d+)?\s*{_AREA_UNIT}", " ", text)
+        text = re.sub(r"(\d+)\s*(?:trieu|tr|cu)\s*ruoi\b", r"\1.5 trieu", text)
+        text = re.sub(r"(\d+)\s*(?:trieu|tr)\s*(\d{3})\s*(?:k|nghin|ngan)?\b", r"\1.\2 trieu", text)
+        text = re.sub(r"(\d+)\s*tr(\d{1,2})\b", r"\1.\2 trieu", text)
+        # A following headcount or number of rooms is not a fractional rent.
+        text = re.sub(r"(\d+)\s*(?:trieu|tr)\s+(\d)\b(?!\s*(?:nguoi|ban|xe|phong|pn|lau|tang|thang|nam|nu)\b)",
+                      r"\1.\2 trieu", text)
 
-        # Dạng khoảng: "từ 2 đến 4 triệu", "2-4tr", "tầm 3 đến 5 củ"
-        range_match = re.search(
-            r"(?:tu|khoang|tam)?\s*(\d+(?:\.\d+)?)\s*(?:den|toi|-)\s*(\d+(?:\.\d+)?)\s*(?:trieu|tr|cu)\b",
-            norm_text
-        )
-        if range_match:
-            min_p = float(range_match.group(1)) * 1_000_000
-            max_p = float(range_match.group(2)) * 1_000_000
-            return min_p, max_p
+        def millions(match):
+            amount = int(re.sub(r"\D", "", match["amount"] or match["grouped"]))
+            if match["thousands"]:
+                amount *= 1_000
+            return f"{amount // 1_000_000}.{amount % 1_000_000:06d} trieu"
 
-        # Dạng khoảng k: "2000k - 3000k"
-        range_k = re.search(r"(\d+)\s*k\s*-\s*(\d+)\s*k\b", norm_text)
-        if range_k:
-            return float(range_k.group(1)) * 1_000, float(range_k.group(2)) * 1_000
+        text = re.sub(
+            r"(?<![\w.,])(?:(?P<amount>\d{1,3}(?:[.,]\d{3}){2}|\d{6,9}|\d{3,5})\s*"
+            r"(?:(?P<thousands>k|nghin|ngan)\b|(?:vnd|dong|d)\b|(?=/\s*thang\b))"
+            r"|(?P<grouped>\d{1,2}(?:[.,]\d{3}){2})\b(?![.,]\d))", millions, text)
+        return _bounds(text, _PRICE_UNIT, budget=True)
 
-        # Dạng giá tối đa (dưới / bé hơn): "dưới 3 triệu", "< 3tr", "tối đa 4 củ"
-        max_match = re.search(
-            r"(?:duoi|nho hon|toi da|tam|khoang|<|<=)\s*(\d+(?:\.\d+)?)\s*(?:trieu|tr|cu)\b",
-            norm_text
-        )
-        if max_match:
-            return None, float(max_match.group(1)) * 1_000_000
+    def _extract_area(self, text: str) -> Tuple[Optional[float], Optional[float]]:
+        return _bounds(text, _AREA_UNIT, budget=False)
 
-        # Dạng giá tối thiểu (trên / lớn hơn): "trên 2 triệu", "> 2tr", "từ 3tr trở lên"
-        min_match = re.search(
-            r"(?:tren|lon hon|toi thieu|tu|>|>=)\s*(\d+(?:\.\d+)?)\s*(?:trieu|tr|cu)\b",
-            norm_text
-        )
-        if min_match:
-            return float(min_match.group(1)) * 1_000_000, None
-
-        # Dạng số triệu đứng sau: "3 triệu", "4tr"
-        single_match = re.search(r"(\d+(?:\.\d+)?)\s*(?:trieu|tr|cu)\b", norm_text)
-        if single_match:
-            return None, float(single_match.group(1)) * 1_000_000
-
-        # Dạng k: "dưới 3500k"
-        single_k = re.search(r"(?:duoi|<)?\s*(\d{3,5})\s*k\b", norm_text)
-        if single_k:
-            return None, float(single_k.group(1)) * 1_000
-
-        return None, None
-
-    def _extract_area(self, norm_text: str) -> Tuple[Optional[float], Optional[float]]:
-        # Dạng khoảng: "từ 20 đến 35m2", "20-30m2"
-        range_match = re.search(
-            r"(?:tu|khoang|tam)?\s*(\d+(?:\.\d+)?)\s*(?:den|toi|-)\s*(\d+(?:\.\d+)?)\s*(?:m2|met vuong)\b",
-            norm_text
-        )
-        if range_match:
-            return float(range_match.group(1)), float(range_match.group(2))
-
-        # Dạng diện tích tối thiểu: "trên 25m2", "rộng hơn 20m2"
-        min_match = re.search(
-            r"(?:tren|lon hon|tu|rong hon|>|>=)\s*(\d+(?:\.\d+)?)\s*(?:m2|met vuong)\b",
-            norm_text
-        )
-        if min_match:
-            return float(min_match.group(1)), None
-
-        # Dạng diện tích tối đa: "dưới 30m2"
-        max_match = re.search(
-            r"(?:duoi|nho hon|toi da|<|<=)\s*(\d+(?:\.\d+)?)\s*(?:m2|met vuong)\b",
-            norm_text
-        )
-        if max_match:
-            return None, float(max_match.group(1))
-
-        # Dạng số m2 đơn: "25m2"
-        single_match = re.search(r"(\d+(?:\.\d+)?)\s*(?:m2|met vuong)\b", norm_text)
-        if single_match:
-            val = float(single_match.group(1))
-            return val, None
-
-        return None, None
-
-    def _extract_amenities(self, norm_text: str) -> Tuple[List[str], List[int]]:
-        detected_names: List[str] = []
-        detected_ids: List[int] = []
-
-        for name, am_id, aliases in AMENITY_RULES:
-            matched = False
-            for alias in aliases:
-                pattern = r"(?:\b|^)" + re.escape(alias) + r"(?:\b|$)"
-                if re.search(pattern, norm_text):
-                    matched = True
-                    break
-            if matched:
-                detected_names.append(name)
-                detected_ids.append(am_id)
-
-        return detected_names, detected_ids
+    def _extract_amenities(self, norm_text: str, catalog=None) -> Tuple[List[str], List[str], List[List[str]], List[str]]:
+        text = re.sub(r"\s+", " ", norm_text)
+        groups, excluded, optional = [], [], []
+        pattern = _AMENITY_PATTERN
+        labels = _AMENITY_LABELS
+        if catalog:
+            labels = {**catalog, **_AMENITY_LABELS}
+            pattern = re.compile(r"\b(?:" + "|".join(re.escape(key) for key in sorted(labels, key=len, reverse=True)) + r")\b")
+        previous_end, mode = 0, "required"
+        for match in pattern.finditer(text):
+            prefix = text[previous_end:match.start()]
+            connector = prefix.strip()
+            if re.search(r"\b(?:(?:khong|ko|k|khg|hong) can(?: co)?|bo(?: yeu cau| dieu kien)?|khong bat buoc) $", prefix):
+                mode = "optional"
+            elif _NEGATED_AMENITY.search(prefix):
+                mode = "excluded"
+            elif connector not in {"va", "hoac", "hay"}:
+                mode = "required"
+            label = labels[match.group()]
+            if mode == "optional":
+                optional.append(label)
+            if mode == "excluded" and label not in excluded:
+                excluded.append(label)
+            elif mode == "required":
+                if connector in {"hoac", "hay", "hoac co", "hay co"} and groups:
+                    if label not in groups[-1]:
+                        groups[-1].append(label)
+                else:
+                    groups.append([label])
+            previous_end = match.end()
+        return list(dict.fromkeys(g[0] for g in groups if len(g) == 1)), excluded, [g for g in groups if len(g) > 1], optional
 
     def _extract_keyword(self, norm_text: str) -> Optional[str]:
         for kw_name, aliases in ROOM_TYPE_KEYWORDS:

@@ -30,4 +30,19 @@ public class SaveSearchHistoryRequest {
     @Schema(description = "Mức giá tối đa", example = "4000000")
     @PositiveOrZero
     private Double maxPrice;
+
+    @PositiveOrZero
+    private Double minArea;
+    @PositiveOrZero
+    private Double maxArea;
+    @Size(max = 60)
+    private java.util.List<@jakarta.validation.constraints.NotNull @PositiveOrZero Long> amenityIds;
+    @Size(max = 60)
+    private java.util.List<@jakarta.validation.constraints.NotNull @PositiveOrZero Long> excludedAmenityIds;
+    @jakarta.validation.constraints.Pattern(regexp = "MANUAL|AI")
+    private String mode;
+    @jakarta.validation.constraints.Pattern(regexp = "createdAt|price|area|viewCount")
+    private String sortBy;
+    @jakarta.validation.constraints.Pattern(regexp = "asc|desc")
+    private String sortDirection;
 }

@@ -12,7 +12,11 @@ public final class AdminDtos {
             @NotBlank @Size(max = 200) String subject,
             @NotNull SupportComplaint.Category category,
             @NotBlank @Size(min = 10, max = 5000) String description,
-            @NotNull UUID contractId) {}
+            UUID contractId, UUID roomId) {
+        public CreateComplaint(String subject, SupportComplaint.Category category, String description, UUID contractId) {
+            this(subject, category, description, contractId, null);
+        }
+    }
     public record HandleComplaint(
             @NotNull SupportComplaint.Status status,
             @NotBlank @Size(max = 5000) String response,

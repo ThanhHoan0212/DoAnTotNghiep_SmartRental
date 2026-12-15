@@ -32,8 +32,13 @@ public class SearchHistoryServiceImpl implements SearchHistoryService {
     @Override
     @Transactional
     public void saveSearchHistory(SaveSearchHistoryRequest request, String userEmail) {
-        if (request == null || (isEmpty(request.getQueryText()) && isEmpty(request.getDistrict())
-                && request.getMinPrice() == null && request.getMaxPrice() == null)) {
+        if (request == null) return;
+        String required = arrayLiteral(request.getAmenityIds());
+        String excluded = arrayLiteral(request.getExcludedAmenityIds());
+        if (isEmpty(request.getQueryText()) && isEmpty(request.getDistrict())
+                && request.getMinPrice() == null && request.getMaxPrice() == null
+                && request.getMinArea() == null && request.getMaxArea() == null
+                && required.equals("{}") && excluded.equals("{}")) {
             return;
         }
 
@@ -42,13 +47,18 @@ public class SearchHistoryServiceImpl implements SearchHistoryService {
         // The generated criteria key and unique index handle concurrent clicks and
         // separate browser tabs as well as retries. Reuse the ID and promote recency.
         jdbc.update("""
-                INSERT INTO search_histories(id, user_id, query_text, district, min_price, max_price, searched_at)
-                VALUES (?, ?, ?, ?, ?, ?, clock_timestamp())
+                INSERT INTO search_histories(id, user_id, query_text, district, min_price, max_price, min_area, max_area,
+                    amenity_ids, excluded_amenity_ids, mode, sort_by, sort_direction, searched_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::bigint[], ?::bigint[], ?, ?, ?, clock_timestamp())
                 ON CONFLICT (user_id, search_key) DO UPDATE
                 SET query_text = EXCLUDED.query_text, district = EXCLUDED.district,
                     searched_at = GREATEST(search_histories.searched_at, EXCLUDED.searched_at)
                 """, UUID.randomUUID(), user.getId(), clean(request.getQueryText()), clean(request.getDistrict()),
-                request.getMinPrice(), request.getMaxPrice());
+                request.getMinPrice(), request.getMaxPrice(), request.getMinArea(), request.getMaxArea(),
+                required, excluded,
+                request.getMode() == null ? (isEmpty(request.getQueryText()) ? "MANUAL" : "AI") : request.getMode(),
+                request.getSortBy() == null ? "createdAt" : request.getSortBy(),
+                request.getSortDirection() == null ? "desc" : request.getSortDirection());
         log.info("Saved search history for user [{}]: query=[{}]", userEmail, request.getQueryText());
     }
 
@@ -97,6 +107,9 @@ public class SearchHistoryServiceImpl implements SearchHistoryService {
                 .district(entity.getDistrict())
                 .minPrice(entity.getMinPrice())
                 .maxPrice(entity.getMaxPrice())
+                .minArea(entity.getMinArea()).maxArea(entity.getMaxArea())
+                .amenityIds(entity.getAmenityIds()).excludedAmenityIds(entity.getExcludedAmenityIds())
+                .mode(entity.getMode()).sortBy(entity.getSortBy()).sortDirection(entity.getSortDirection())
                 .searchedAt(entity.getSearchedAt())
                 .build();
     }
@@ -104,6 +117,11 @@ public class SearchHistoryServiceImpl implements SearchHistoryService {
     private User getUserByEmail(String email) {
         return userRepository.findByEmail(email)
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
+    }
+
+    private String arrayLiteral(List<Long> values) {
+        if (values == null) return "{}";
+        return values.stream().distinct().sorted().map(String::valueOf).collect(Collectors.joining(",", "{", "}"));
     }
 
     private boolean isEmpty(String str) {

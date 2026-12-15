@@ -53,7 +53,7 @@ public class ContractController {
     @PostMapping
     @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Người thuê gửi yêu cầu thuê phòng trọ (Tạo hợp đồng PENDING)",
-            description = "Người thuê chọn phòng và thời hạn thuê để gửi yêu cầu đặt cọc/thuê phòng cho chủ nhà.")
+            description = "Mỗi tài khoản được gửi một yêu cầu cho cùng phòng trong 24 giờ. Chỉ gửi lại sau khi yêu cầu trước đã kết thúc.")
     public ResponseEntity<ApiResponse<ContractResponse>> createContractRequest(
             Authentication authentication,
             @Valid @RequestBody CreateContractRequest request) {

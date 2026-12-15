@@ -104,6 +104,38 @@ class SmartCaServiceTest {
         assertEquals(activated, contract.getActivatedAt());
         verify(provider, times(2)).confirmSign(any(), any(), any(), any(), any(), anyBoolean());
     }
+    @Test void simulatedPdfShowsOnlyConfirmedPartiesWithoutChangingSigningSource() throws Exception {
+        when(contracts.findById(contract.getId())).thenReturn(Optional.of(contract));
+        var id = initiate(tenant).getTransactionId();
+        byte[] source = documentStore.get(contract.getId()).getPdfData().clone();
+        confirm(tenant, id);
+        try (var doc = org.apache.pdfbox.Loader.loadPDF(service.document(contract.getId(), owner.getEmail()))) {
+            String text = new org.apache.pdfbox.text.PDFTextStripper().getText(doc);
+            assertTrue(text.contains("Chưa ký") && text.contains("Tenant") && text.contains(id), text);
+            assertFalse(text.contains("Owner"));
+        }
+        var second = initiate(owner).getTransactionId();
+        confirm(owner, second);
+        try (var doc = org.apache.pdfbox.Loader.loadPDF(service.document(contract.getId(), tenant.getEmail()))) {
+            String text = new org.apache.pdfbox.text.PDFTextStripper().getText(doc);
+            assertTrue(text.contains("Đã ký mô phỏng") && text.contains("Owner") && text.contains("Tenant"), text);
+            assertTrue(text.contains(id) && text.contains(second), text);
+            assertFalse(text.contains("Chưa ký"));
+            assertTrue(doc.getSignatureDictionaries().isEmpty());
+        }
+        assertArrayEquals(source, documentStore.get(contract.getId()).getPdfData());
+    }
+    @Test void legacyReceiptPreservesTransactionIdsWithRepeatedLetters() throws Exception {
+        when(contracts.findById(contract.getId())).thenReturn(Optional.of(contract));
+        contract.setTenantSignedAt(Instant.now());
+        contract.setTenantSignTxnId("SP_CA_468f1ecd-ffa8-4309-b77c-0043f499c448");
+        try (var doc = org.apache.pdfbox.Loader.loadPDF(service.document(contract.getId(), tenant.getEmail()))) {
+            String text = new org.apache.pdfbox.text.PDFTextStripper().getText(doc);
+            assertTrue(text.contains(contract.getTenantSignTxnId()), text);
+            assertTrue(text.contains("hồ sơ cũ"));
+            assertTrue(doc.getSignatureDictionaries().isEmpty());
+        }
+    }
     @Test void cannotConfirmSomeoneElsesOrAnotherContractsTransaction() {
         String txn = initiate(tenant).getTransactionId();
         assertThrows(AppException.class, () -> confirm(owner, txn));
@@ -244,6 +276,18 @@ class SmartCaServiceTest {
         String second=initiate(owner).getTransactionId();
         assertTrue(service.getSigningStatus(contract.getId(),owner.getEmail(),second).isContractCompleted());
         assertEquals(2,new ContractPdfSigner().verifyAll(service.document(contract.getId(),tenant.getEmail())));
+        try (var doc = org.apache.pdfbox.Loader.loadPDF(service.document(contract.getId(), tenant.getEmail()))) {
+            var fields = doc.getSignatureFields();
+            assertEquals(2, fields.size());
+            for (var field : fields) {
+                var widget = field.getWidgets().get(0);
+                assertTrue(widget.getRectangle().getWidth() > 0 && widget.isPrinted());
+                assertNotNull(widget.getNormalAppearanceStream());
+            }
+            assertTrue(fields.get(0).getWidgets().get(0).getRectangle().getLowerLeftX()
+                    > fields.get(1).getWidgets().get(0).getRectangle().getUpperRightX());
+            new org.apache.pdfbox.rendering.PDFRenderer(doc).renderImage(doc.getNumberOfPages() - 1);
+        }
         assertEquals(ContractStatus.ACTIVE,contract.getStatus()); assertEquals(RoomStatus.RENTED,room.getStatus());
         assertTrue(service.getSigningStatus(contract.getId(),tenant.getEmail(),id).isVerified());
         assertEquals("Agreed immutable text",contract.getDocumentContent());

@@ -1,3 +1,4 @@
+import ContractSignatures from './ContractSignatures';
 import type { Contract } from '../types/contract';
 
 function pages(text: string) {
@@ -15,21 +16,24 @@ function pages(text: string) {
   return Array.from({ length: Math.ceil(lines.length / 42) }, (_, i) => lines.slice(i * 42, (i + 1) * 42).join('\n'));
 }
 
-export default function ContractSignedDocument({ contract: c }: { contract: Contract }) {
+export default function ContractSignedDocument({ contract: c, mode }: { contract: Contract; mode?: string }) {
   const documentPages = pages(c.documentContent || '');
+  // Keep both signatures and the content hash together on the last sheet.
+  if ((documentPages.at(-1)?.split('\n').length ?? 0) > 25) documentPages.push('');
   return <div id="contract-pdf-render-area" className="contract-pages-stack">
     {documentPages.map((page, index) => <div className="contract-a4-page" key={index}>
-      <div className="contract-page-body"><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontFamily: 'Arial, sans-serif', fontSize: 13, lineHeight: 1.7, margin: 0 }}>{page}</pre></div>
-      <div className="contract-page-footer">Bản nội dung đã chốt · Trang {index + 1}/{documentPages.length}</div>
+      <div className="contract-page-body">
+        {page && <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontFamily: 'Arial, sans-serif', fontSize: 13, lineHeight: 1.7, margin: 0 }}>{page}</pre>}
+        {index === documentPages.length - 1 && <>
+          <h3>Chữ ký các bên</h3>
+          <ContractSignatures contract={c} mode={mode} />
+          {c.documentHash && <p style={{ overflowWrap: 'anywhere' }}>Mã kiểm tra nội dung (SHA-256) {c.documentHash}</p>}
+        </>}
+      </div>
+      <div className="contract-page-footer">
+        <span>Hợp đồng {c.contractCode || c.id}</span>
+        <span>Trang {index + 1}/{documentPages.length}</span>
+      </div>
     </div>)}
-    <div className="contract-a4-page"><div className="contract-page-body">
-      <h3>Thông tin xác nhận của hai bên</h3>
-      <p>Phần này được hiển thị riêng, không thay đổi nội dung hợp đồng đã chốt ở các trang trước.</p>
-      {c.documentHash && <p style={{ overflowWrap: 'anywhere' }}>Mã kiểm tra nội dung (SHA-256): {c.documentHash}</p>}
-      <p>Người thuê: {c.tenantName} · {c.tenantSignedAt ? new Date(c.tenantSignedAt).toLocaleString('vi-VN') : 'Chưa ký'}{c.tenantSignatureSandbox === true ? ' · Ký thử nghiệm, không phải chữ ký số thật' : c.tenantSignatureSandbox === false ? ' · VNPT SmartCA' : ''}</p>
-      <p>Mã giao dịch người thuê: {c.tenantSignTxnId || 'Chưa có'}</p>
-      <p>Chủ nhà: {c.landlordName} · {c.landlordSignedAt ? new Date(c.landlordSignedAt).toLocaleString('vi-VN') : 'Chưa ký'}{c.landlordSignatureSandbox === true ? ' · Ký thử nghiệm, không phải chữ ký số thật' : c.landlordSignatureSandbox === false ? ' · VNPT SmartCA' : ''}</p>
-      <p>Mã giao dịch chủ nhà: {c.landlordSignTxnId || 'Chưa có'}</p>
-    </div></div>
   </div>;
 }

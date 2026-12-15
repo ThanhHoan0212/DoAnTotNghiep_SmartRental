@@ -80,6 +80,7 @@ public class RentalChatbotService {
                 .filter(v -> v != null && !v.isBlank()).collect(java.util.stream.Collectors.joining(", "));
         return ChatbotRoomDto.builder().roomId(room.getId().toString()).title(room.getTitle()).price(room.getPrice())
                 .area(room.getArea()).district(room.getDistrict()).address(address)
+                .amenityAliases(room.getAmenities().stream().flatMap(a -> java.util.Arrays.stream(a.getAliases())).toList())
                 .amenities(room.getAmenities().stream().map(Amenity::getName).sorted().toList()).build();
     }
 

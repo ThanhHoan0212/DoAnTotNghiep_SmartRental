@@ -41,6 +41,36 @@ class RentalPriceEstimateServiceTest {
     }
 
     @Test
+    void equallySimilarListingsAreNotSelectedByLowestPrice() {
+        var pool = new java.util.ArrayList<Room>();
+        for (int i = 0; i < 31; i++) {
+            pool.add(room("Phường 7", "Phòng trọ", i < 12 ? 2_000_000d : 4_000_000d, Set.of()));
+        }
+        when(rooms.findRentalPriceComparables("Hồ Chí Minh", "Quận 7", 15, 60)).thenReturn(pool);
+        var input = new RentalPriceEstimateService.Request("Hồ Chí Minh", "Quận 7", "7", 30d, UNKNOWN, Set.of(), null);
+        var result = service.estimate(input);
+        assertEquals(4_000_000L, result.estimatedPrice());
+        assertEquals(31, result.sampleCount());
+        assertEquals(2_000_000L, result.lowPrice());
+        java.util.Collections.reverse(pool);
+        assertEquals(result, service.estimate(input));
+    }
+
+    @Test
+    void tiesForLastPlaceCannotOverwhelmCloserListings() {
+        var pool = new java.util.ArrayList<Room>();
+        for (int i = 0; i < 60; i++) {
+            pool.add(i < 14 ? room("Phường 7", "Phòng", 3_000_000d, Set.of())
+                    : room("Phường 8", "Phòng", 6_000_000d, Set.of()));
+        }
+        when(rooms.findRentalPriceComparables("Hồ Chí Minh", "Quận 7", 15, 60)).thenReturn(pool);
+        var result = service.estimate(new RentalPriceEstimateService.Request(
+                "Hồ Chí Minh", "Quận 7", "7", 30d, UNKNOWN, Set.of(), null));
+        assertEquals(3_000_000L, result.estimatedPrice());
+        assertEquals(14, result.sameWardCount());
+    }
+
+    @Test
     void returnsNoEstimateWhenThereAreNoComparableListings() {
         var result = service.estimate(new RentalPriceEstimateService.Request(
                 "Hồ Chí Minh", "Quận 7", null, 30d, UNKNOWN, Set.of(), null));

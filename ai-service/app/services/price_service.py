@@ -1,13 +1,16 @@
 import logging
-from datetime import datetime, timezone
-from pathlib import Path
+from datetime import date, datetime, timezone
+import re
 from typing import Any, Dict, List, Optional
+from zoneinfo import ZoneInfo
 import joblib
 import numpy as np
 from fastapi import HTTPException
 
 from app.core.config import settings
-from app.models.price_model import PriceFeatureEncoder
+from app.models.price_model import (
+    HISTORY_MONTHS, PriceFeatureEncoder, SeasonalPriceModel, price_bounds, round_rent,
+)
 from app.schemas.price import (
     DistrictPriceOverview,
     MarketTrendSummaryResponse,
@@ -17,6 +20,7 @@ from app.schemas.price import (
 from app.services.nlp_service import DISTRICT_ALIASES, remove_accents
 
 logger = logging.getLogger("ai_service.price")
+VIETNAM = ZoneInfo("Asia/Ho_Chi_Minh")
 
 
 class PricePredictionService:
@@ -25,6 +29,8 @@ class PricePredictionService:
         self.regressor = None
         self.rmse: float = 85000.0
         self.interval_radius: Optional[float] = None
+        self.relative_radius: Optional[float] = None
+        self.radius_by_horizon: Dict[int, float] = {}
         self.encoder: Optional[PriceFeatureEncoder] = None
         self.district_stats: Dict[str, Dict[str, Any]] = {}
         self.data_source = "unknown"
@@ -43,6 +49,8 @@ class PricePredictionService:
                 self.regressor = artifact["regressor"]
                 self.rmse = artifact.get("rmse", 85000.0)
                 self.interval_radius = artifact.get("interval_radius")
+                self.relative_radius = artifact.get("relative_radius")
+                self.radius_by_horizon = artifact.get("radius_by_horizon", {})
                 self.data_source = artifact.get("data_source", "unknown")
                 self.recent_observations = artifact.get("recent_observations", [])
 
@@ -59,67 +67,65 @@ class PricePredictionService:
     def _normalize_district(self, district: str) -> str:
         """Chuẩn hóa tên quận (hỗ trợ cả alias như q7, binh thanh, thu duc)"""
         raw = district.strip()
-        norm = remove_accents(raw.lower())
-        if norm in DISTRICT_ALIASES:
-            return DISTRICT_ALIASES[norm]
-        for alias, std_name in DISTRICT_ALIASES.items():
-            if alias == norm:
-                return std_name
-        return raw
+        norm = " ".join(remove_accents(raw.lower()).split())
+        numbered = re.fullmatch(r"(?:q\.?|quan)\s*0?([1-9]|1[0-2])", norm)
+        if numbered:
+            return f"Quận {numbered[1]}"
+        return DISTRICT_ALIASES.get(norm, raw)
 
     def predict_price_trend(
         self,
         district: str,
-        room_type: Optional[str] = None
+        room_type: Optional[str] = None,
+        *,
+        as_of: Optional[date] = None,
     ) -> PricePredictionResponse:
         """
         Dự đoán giá thuê trung bình tháng tiếp theo và xác định xu hướng thị trường
         """
         std_district = self._normalize_district(district)
-        std_room_type = room_type.strip().lower() if room_type else "phòng trọ"
-        if std_room_type not in ["phòng trọ", "chung cư mini", "studio"]:
+        room_types = {"phong tro": "phòng trọ", "chung cu mini": "chung cư mini", "studio": "studio"}
+        std_room_type = room_types.get(" ".join(remove_accents((room_type or "phòng trọ").lower()).split()))
+        if not std_room_type:
             raise HTTPException(422, detail="Loại phòng chưa được hỗ trợ dự báo.")
         if self.regressor is None or self.encoder is None:
             raise HTTPException(503, detail="Mô hình dự báo giá chưa sẵn sàng.")
         if std_district not in self.district_stats:
             raise HTTPException(404, detail="Chưa có dữ liệu dự báo cho khu vực này.")
 
+        today = as_of or datetime.now(VIETNAM).date()
+        forecast_date = date(today.year + (today.month == 12), today.month % 12 + 1, 1)
         observations = sorted((r for r in self.recent_observations
-                               if r["district"] == std_district and r["room_type"] == std_room_type),
+                               if r["district"] == std_district and r["room_type"] == std_room_type
+                               and str(r["date"])[:7] <= today.strftime("%Y-%m")),
                               key=lambda r: str(r["date"]))
         if len(observations) < 2:
             raise HTTPException(503, detail="Chưa đủ lịch sử giá để dự báo cho loại phòng này.")
-        previous, latest = observations[-2:]
-        previous_date = datetime.fromisoformat(str(previous["date"]))
-        observed_date = datetime.fromisoformat(str(latest["date"]))
-        month_index = lambda date: date.year * 12 + date.month
-        current_avg_price = float(latest["avg_price"])
-        previous_price = float(previous["avg_price"])
-        if (month_index(observed_date) - month_index(previous_date) != 1
-                or not np.isfinite([current_avg_price, previous_price]).all()
-                or min(current_avg_price, previous_price) <= 0):
+        seasonal = isinstance(self.regressor, SeasonalPriceModel)
+        observations = observations[-HISTORY_MONTHS:] if seasonal else observations[-2:]
+        try:
+            dates = [datetime.fromisoformat(str(r["date"])) for r in observations]
+            prices = [float(r["avg_price"]) for r in observations]
+        except (TypeError, KeyError, ValueError) as exc:
+            raise HTTPException(503, detail="Dữ liệu lịch sử giá chưa hợp lệ.") from exc
+        indices = [date.year * 12 + date.month for date in dates]
+        if (not np.all(np.diff(indices) == 1) or not np.isfinite(prices).all() or min(prices) <= 0):
             raise HTTPException(503, detail="Lịch sử giá chưa đủ điều kiện để dự báo.")
-        # Forecast exactly one month beyond the latest observed data, matching training.
-        # A historical dataset must never be presented as today's market observations.
-        forecast_date = datetime(observed_date.year + (observed_date.month == 12),
-                                 observed_date.month % 12 + 1, 1)
-        next_month = forecast_date.month
+        observed_date, latest = dates[-1], observations[-1]
+        horizon = forecast_date.year * 12 + forecast_date.month - indices[-1]
+        first_month = observed_date.month % 12 + 1
+        if seasonal:
+            try:
+                path = self.regressor.forecast([first_month], [prices[::-1]], horizon)[0]
+            except ValueError as exc:
+                raise HTTPException(503, detail="Chưa tính được giá cho tháng tiếp theo.") from exc
+        else:
+            path = self._legacy_forecast(std_district, std_room_type, prices, first_month, horizon)
 
-        is_student_season = 1 if next_month in [8, 9, 10] else 0
-        is_tet_season = 1 if next_month in [1, 2] else 0
-
-        features = self.encoder.transform_single(
-            district=std_district, room_type=std_room_type, month=next_month,
-            is_student_season=is_student_season, is_tet_season=is_tet_season,
-            lag_1_price=current_avg_price, lag_change_rate=current_avg_price / previous_price - 1,
-        )
-        raw_pred = float(self.regressor.predict([features])[0])
-        if not np.isfinite(raw_pred) or raw_pred <= 0:
-            raise HTTPException(503, detail="Mô hình chưa đưa ra được dự báo phù hợp.")
-        predicted_next_month = round(raw_pred / 50000) * 50000
-
-        # Tính tỷ lệ biến động (%)
-        change_pct = round(((predicted_next_month - current_avg_price) / current_avg_price) * 100, 2)
+        # Compare adjacent calendar months. Never append forecasts to the observed history.
+        comparison_price = float(path[-2]) if horizon > 1 else prices[-1]
+        predicted_next_month = float(path[-1])
+        change_pct = round((predicted_next_month / comparison_price - 1) * 100, 2)
 
         # Xác định xu hướng
         if change_pct >= 1.5:
@@ -129,16 +135,28 @@ class PricePredictionService:
         else:
             trend = TrendDirection.STABLE
 
-        # Prefer a held-out calibration residual radius. Legacy RMSE intervals
-        # remain approximate reference ranges, without a coverage guarantee.
-        margin = self.interval_radius if self.interval_radius is not None else 1.96 * self.rmse
-        ci_lower = round(max(0.0, predicted_next_month - margin) / 50000) * 50000
-        ci_upper = round((predicted_next_month + margin) / 50000) * 50000
+        # A one-step residual is not a calibrated error for a three-month projection.
+        interval = []
+        margin = None
+        if seasonal:
+            radius = self.relative_radius if horizon == 1 else self.radius_by_horizon.get(horizon)
+            if radius is not None and np.isfinite(radius) and radius >= 0:
+                margin = predicted_next_month * radius
+        elif horizon == 1:
+            margin = self.interval_radius if self.interval_radius is not None else 1.96 * self.rmse
+        if margin is not None:
+            interval = list(price_bounds(predicted_next_month, margin))
 
         # Sinh các yếu tố tác động
-        factors = ["Mô hình sử dụng giá hai tháng gần nhất trong bộ dữ liệu, khu vực, loại phòng và tháng dự báo."]
+        factors = [f"Dựa trên giá {std_room_type} tại {std_district} trong {len(prices)} tháng gần nhất của bộ dữ liệu."]
+        if horizon > 1:
+            factors.append(f"Dữ liệu đến tháng {observed_date:%m/%Y}. Giá tháng {today:%m/%Y} là ước tính để so sánh với tháng {forecast_date:%m/%Y}.")
+        if seasonal:
+            factors.append("Mô hình ưu tiên các tháng gần đây và điều chỉnh theo mức biến động từng tháng trong năm.")
+        if not interval:
+            factors.append(f"Chưa đủ dữ liệu để tính khoảng giá cho dự báo trước {horizon} tháng.")
         if self.data_source == "synthetic":
-            factors.append("Dữ liệu mô phỏng phục vụ thử nghiệm; không phản ánh giá thị trường thực tế hiện tại.")
+            factors.append("Dữ liệu mô phỏng chỉ dùng để minh họa.")
         else:
             factors.append("Kết quả tham khảo theo bộ dữ liệu của mô hình, không phải báo giá thuê phòng.")
 
@@ -146,16 +164,38 @@ class PricePredictionService:
             reference_area=latest.get("avg_area"),
             data_source=self.data_source,
             observed_month=observed_date.strftime("%Y-%m"),
+            comparison_month=today.strftime("%Y-%m"),
+            comparison_price=comparison_price,
+            forecast_horizon_months=horizon,
             forecast_month=forecast_date.strftime("%Y-%m"),
+            price_history=[{"month": date.strftime("%Y-%m"), "avg_price": price}
+                           for date, price in zip(dates, prices)],
             district=std_district,
             room_type=std_room_type,
-            current_avg_price=float(current_avg_price),
+            current_avg_price=prices[-1],
             predicted_next_month=float(predicted_next_month),
             trend=trend,
-            confidence_interval=[float(ci_lower), float(ci_upper)],
+            confidence_interval=interval,
             change_percentage=change_pct,
             factors=factors
         )
+
+    def _legacy_forecast(self, district, room_type, prices, first_month, horizon):
+        """Older Gradient Boosting artifacts only accept two prices per step."""
+        previous, last = prices[-2:]
+        path = []
+        for step in range(horizon):
+            month = (first_month - 1 + step) % 12 + 1
+            features = self.encoder.transform_single(
+                district=district, room_type=room_type, month=month,
+                is_student_season=int(month in [8, 9, 10]), is_tet_season=int(month in [1, 2]),
+                lag_1_price=last, lag_change_rate=last / previous - 1,
+            )
+            previous, last = last, float(self.regressor.predict([features])[0])
+            if not np.isfinite(last) or last <= 0:
+                raise HTTPException(503, detail="Mô hình chưa đưa ra được dự báo phù hợp.")
+            path.append(last)
+        return round_rent(path)
 
     def get_market_overview(self) -> MarketTrendSummaryResponse:
         """Tổng quan xu hướng thị trường toàn TP.HCM theo từng quận"""
@@ -163,10 +203,13 @@ class PricePredictionService:
             raise HTTPException(503, detail="Chưa có dữ liệu tổng quan giá thuê.")
         overviews: List[DistrictPriceOverview] = []
 
+        today = datetime.now(VIETNAM).date()
         for district, stat in self.district_stats.items():
-            pred = self.predict_price_trend(district=district, room_type="phòng trọ")
+            pred = self.predict_price_trend(district=district, room_type="phòng trọ", as_of=today)
             overviews.append(DistrictPriceOverview(
                 district=district,
+                forecast_month=pred.forecast_month,
+                predicted_next_month=pred.predicted_next_month,
                 avg_price=float(stat["avg_price"]),
                 min_price=float(stat["min_price"]),
                 max_price=float(stat["max_price"]),

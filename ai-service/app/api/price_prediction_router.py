@@ -28,9 +28,10 @@ async def predict_price(
     room_type: Optional[str] = Query(default=None, examples=["phòng trọ"], description="Loại phòng (phòng trọ, chung cư mini, studio)")
 ):
     """
-    Endpoint dự đoán giá thuê trung bình tháng tới và phân tích xu hướng:
-    - Thuật toán: Hồi quy Gradient Boosting kết hợp chuỗi thời gian & tính mùa vụ.
-    - Trả về kỳ dữ liệu, kỳ dự báo, nguồn dữ liệu và khoảng giá tham khảo; không bảo đảm độ phủ 95% trên thị trường thực.
+    Dự báo giá thuê tháng kế tiếp theo giờ Việt Nam cho khu vực và loại phòng đã chọn.
+    Nếu dữ liệu cũ hơn tháng hiện tại, giá dùng để so sánh cũng là giá ước tính.
+    Mô hình dùng tối đa sáu tháng liên tiếp và mức thay đổi theo mùa học từ dữ liệu huấn luyện.
+    Khoảng giá tham khảo được tính theo sai số trên tập hiệu chỉnh.
     """
     logger.info("Price prediction requested for district=%s, room_type=%s", district, room_type)
     return price_service.predict_price_trend(district=district, room_type=room_type)
