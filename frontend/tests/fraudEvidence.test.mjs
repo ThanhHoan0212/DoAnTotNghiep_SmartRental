@@ -32,13 +32,25 @@ test('comparison values, source and unavailable duplicate evidence are preserved
 });
 
 const assessment = (score, overrides = {}) => ({ fraud_score: score, details: { analysis_version: 3,
-  price_analysis: { reference_available: true }, duplicate_analysis: { checked: true }, ...overrides } });
+  price_analysis: { reference_available: true, price_anomaly_score: 0 },
+  duplicate_analysis: { checked: true, max_similarity: .1, duplicate_score: 0 },
+  keyword_analysis: { checked: true, matched_rules: [], score: 0 },
+  ...overrides } });
 
 test('zero means few detected signals, not verified safe or poor listing quality', () => {
   const result = getFraudPresentation(assessment(0));
   assert.equal(result.level, 'low');
   assert.equal(result.title, 'Chưa thấy dấu hiệu nổi bật');
   assert.equal(result.checked, 3);
+});
+
+test('a low overall score still identifies a price warning', () => {
+  const result = getFraudPresentation(assessment(.11, {
+    price_analysis: { reference_available: true, price_anomaly_score: .25 },
+  }));
+  assert.equal(result.title, 'Mức cảnh báo thấp');
+  assert.equal(result.points, 11);
+  assert.deepEqual(result.flagged.map(item => item.key), ['price']);
 });
 
 test('missing comparisons cannot display a reassuring low assessment', () => {
@@ -59,4 +71,46 @@ test('old and invalid results request refresh without inventing numeric evidence
   assert.equal(getFraudPresentation({ fraud_score: 0 }).outdated, true);
   assert.equal(getFraudPresentation(assessment(NaN)).points, null);
   assert.equal(getFraudEvidence({ analysis_version: 2 }).outdated, true);
+});
+
+test('missing evidence stays unknown even if a placeholder component score is zero', () => {
+  const result = getFraudPresentation(assessment(0, {
+    price_analysis: { reference_available: false, price_anomaly_score: 0 },
+    duplicate_analysis: { checked: true, max_similarity: null, duplicate_score: 0 },
+    keyword_analysis: { checked: false, score: 0 },
+  }));
+  assert.equal(result.checked, 0);
+  assert.equal(result.points, null);
+  assert.deepEqual(result.checks.map(item => item.score), [null, null, null]);
+  assert.equal(result.report.quality.addressProvided, null);
+  assert.equal(getFraudPresentation(assessment(0, { keyword_analysis: undefined })).level, 'incomplete');
+});
+
+test('a strong deposit warning retains its reason and floor even with no comparison listings', () => {
+  const result = getFraudPresentation(assessment(.72, {
+    price_analysis: { reference_available: true, price_anomaly_score: .25 },
+    duplicate_analysis: { checked: false, corpus_count: 0 },
+    keyword_analysis: { checked: true, matched_rules: ['yêu cầu cọc trước'], score: .85 },
+    score_breakdown: { weights: { price: .45, duplicate: .35, keyword: .2 },
+      weighted_score: .2825, severity_floor_applied: true, severity_floor: .72, adjustment_points: 43.75 },
+  }));
+  assert.equal(result.checked, 2);
+  assert.equal(result.points, 72);
+  assert.deepEqual(result.flagged.map(item => item.key), ['keyword', 'price']);
+  assert.deepEqual(result.report.keywords.matches, ['yêu cầu cọc trước']);
+  assert.equal(result.report.weightedScore, .2825);
+  assert.equal(result.report.floorApplied, true);
+  assert.equal(result.report.floor, .72);
+  assert.equal(result.report.adjustment, 43.75);
+});
+
+test('out of range values do not produce a misleading score or mark a check as complete', () => {
+  for (const value of [-.01, 1.1, Infinity, '0']) {
+    const result = getFraudPresentation(assessment(value, {
+      keyword_analysis: { checked: true, score: value },
+    }));
+    assert.equal(result.level, 'incomplete');
+    assert.equal(result.points, null);
+    assert.equal(result.checked, 2);
+  }
 });

@@ -25,6 +25,7 @@ class SmartCaControllerTest {
     UUID id=UUID.randomUUID();
     @Test void signatureMetadataAndPdfRequireLogin() throws Exception {
         mvc.perform(get("/api/v1/contracts/"+id+"/smartca/document")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/contracts/"+id+"/smartca/document?readingCopy=true")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/contracts/"+id+"/smartca/current")).andExpect(status().isUnauthorized());
         verifyNoInteractions(signing);
     }
@@ -33,6 +34,14 @@ class SmartCaControllerTest {
         mvc.perform(get("/api/v1/contracts/"+id+"/smartca/document")).andExpect(status().isOk())
                 .andExpect(content().contentType(MediaType.APPLICATION_PDF)).andExpect(content().bytes(pdf))
                 .andExpect(header().string("Cache-Control","no-store"));
+    }
+    @Test @WithMockUser(username="party") void readingCopyHasSeparateNameAndRequiresExplicitSelection() throws Exception {
+        byte[] copy="%PDF-copy".getBytes(); when(signing.readingCopy(id,"party")).thenReturn(copy);
+        mvc.perform(get("/api/v1/contracts/"+id+"/smartca/document?readingCopy=true"))
+                .andExpect(status().isOk()).andExpect(content().bytes(copy))
+                .andExpect(header().string("Cache-Control","no-store"))
+                .andExpect(header().string("Content-Disposition","attachment; filename=contract-"+id+"-reading-copy.pdf"));
+        verify(signing, never()).document(any(),any());
     }
     @Test @WithMockUser(username="party") void noPendingRequestIsAValidEmptyResult() throws Exception {
         mvc.perform(get("/api/v1/contracts/"+id+"/smartca/current")).andExpect(status().isOk()).andExpect(jsonPath("$.success").value(true));

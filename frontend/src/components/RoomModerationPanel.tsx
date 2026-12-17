@@ -8,6 +8,13 @@ import type { RoomModeration } from '../types/moderation';
 import type { RoomStatus } from '../types/room';
 import './RoomModeration.css';
 import FraudEvidenceReport from './FraudEvidenceReport';
+import { getFraudPresentation } from '../utils/fraudEvidence';
+
+function historyAssessment(item: RoomModeration['history'][number]) {
+  if (item.aiStatus !== 'CHECKED' || !item.assessment) return 'Chưa có kết quả';
+  const { title, points, outdated } = getFraudPresentation(item.assessment);
+  return [title, points !== null && `${points}/100`, outdated && 'phiên bản cũ'].filter(Boolean).join(' · ');
+}
 
 export default function RoomModerationPanel({ roomId, admin = false, onDecision, onEdit, onResubmit, refreshKey = 0 }: {
   roomId: string; admin?: boolean; onDecision?: () => void; onEdit?: () => void; onResubmit?: () => void; refreshKey?: number;
@@ -61,7 +68,7 @@ export default function RoomModerationPanel({ roomId, admin = false, onDecision,
       <p>Trạng thái tin: <strong>{labels[data.status]}</strong> · Phiên bản {data.version}</p>
       {data.aiStatus === 'CHECKED' && data.assessment ? <>
         <FraudEvidenceReport assessment={data.assessment} />
-        <small>Đánh giá lúc {date(data.aiCheckedAt || '')}.</small>
+        {data.aiCheckedAt && <small>AI đánh giá lúc {date(data.aiCheckedAt)}.</small>}
       </> : <p className="moderation-ai">{data.aiStatus === 'UNAVAILABLE' ? 'AI tạm thời chưa đánh giá được tin này.' : 'Tin này chưa có đánh giá AI.'} Quản trị viên cần kiểm tra nội dung thủ công.</p>}
       {admin && !['RESERVED', 'RENTED'].includes(data.status) && <div className="moderation-controls">
         <button disabled={busy} onClick={() => void recheck()}>{busy ? 'Đang xử lý…' : 'Đánh giá lại bằng AI'}</button>
@@ -80,7 +87,7 @@ export default function RoomModerationPanel({ roomId, admin = false, onDecision,
       <ol className="moderation-history">{data.history.map(item => <li key={item.id}>
         <strong>{item.actorName}</strong> · {date(item.createdAt)} · Phiên bản {item.version}<br />
         {item.fromStatus ? `${labels[item.fromStatus]} → ` : ''}{labels[item.toStatus]}<p>{item.reason}</p>
-        <small>AI tại thời điểm xử lý: {item.aiStatus === 'CHECKED' && item.assessment ? `${item.assessment.risk_level}, ${Math.round(item.assessment.fraud_score * 100)}/100` : 'Chưa có kết quả'}</small>
+        <small>AI tại thời điểm xử lý: {historyAssessment(item)}</small>
       </li>)}</ol></details>
     </>}
   </section>;

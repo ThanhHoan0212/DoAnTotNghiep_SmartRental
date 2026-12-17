@@ -47,7 +47,7 @@ function App() {
         <Route path="/support" element={<ProtectedRoute><SupportResultsPage /></ProtectedRoute>} />
         <Route path="/" element={<HomePage assistantSlot={setAssistantSlot} />} />
         <Route path="/rooms" element={<RoomsPage assistantSlot={setAssistantSlot} />} />
-        <Route path="/rooms/:id" element={<RoomDetailPage />} />
+        <Route path="/rooms/:id" element={<RoomDetailPage assistantSlot={setAssistantSlot} />} />
         <Route path="/payment/vnpay-return" element={<ProtectedRoute><VnpayReturnPage /></ProtectedRoute>} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
@@ -112,7 +112,7 @@ function App() {
           path="/post-room"
           element={
             <ProtectedRoute allowedRoles={['LANDLORD', 'ADMIN']}>
-              <PostRoomPage />
+              <PostRoomPage assistantSlot={setAssistantSlot} />
             </ProtectedRoute>
           }
         />

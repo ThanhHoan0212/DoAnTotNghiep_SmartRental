@@ -175,28 +175,58 @@ public class SmartCaServiceImpl implements SmartCaService {
         Contract c=readableContract(id,email);
         var doc=documents.findById(id).orElse(null);
         if (doc==null) {
+            if (RentalAgreementText.isDraft(c)) return pdf.renderDraft(c);
             if (c.getDocumentContent()==null || c.getDocumentContent().isBlank()) throw invalid("Hợp đồng chưa có văn bản đã thống nhất.");
-            if (c.getTenantSignedAt()!=null || c.getLandlordSignedAt()!=null) {
+            if (confirmedParties(c)>0 || c.getStatus()==ContractStatus.ACTIVE) {
                 if (c.getDocumentHash()!=null && !c.getDocumentHash().equals(ContractDocument.hash(c.getDocumentContent())))
                     throw invalid("Nội dung hợp đồng không khớp hồ sơ đã ký.");
                 return pdf.renderReceipt(c, Boolean.TRUE.equals(c.getTenantSignatureSandbox()) || Boolean.TRUE.equals(c.getLandlordSignatureSandbox()));
             }
             return pdf.render(c.getContractCode(),c.getDocumentContent(),false,signingConfig.isHostedUat());
         }
-        if (!doc.getContentHash().equals(ContractDocument.hash(c.getDocumentContent()))) throw invalid("Nội dung hợp đồng không khớp PDF đã lưu.");
-        if (doc.isSandbox() && (c.getTenantSignedAt()!=null || c.getLandlordSignedAt()!=null)) return pdf.renderReceipt(c, true);
-        if (!doc.isSandbox() && doc.getRevision()>0 && pdf.verifyAll(doc.getPdfData())!=doc.getRevision()) throw invalid("Số chữ ký trong PDF không khớp hồ sơ.");
+        checkStoredDocument(c, doc);
+        if (doc.isSandbox() && confirmedParties(c)>0) return pdf.renderReceipt(c, true);
         return doc.getPdfData();
+    }
+    @Override @Transactional(readOnly=true)
+    public byte[] readingCopy(UUID id, String email) {
+        Contract c = readableContract(id, email);
+        var doc = documents.findById(id).orElseThrow(() -> invalid("Chưa có PDF gốc đã ký."));
+        if (checkStoredDocument(c, doc).count() == 0) {
+            throw invalid("Chưa thể đối chiếu thông tin ký với PDF gốc.");
+        }
+        return pdf.renderReadingCopy(c, doc.isHostedUat());
     }
     @Override @Transactional(readOnly=true)
     public Map<String,Object> documentInfo(UUID id,String email) {
         Contract c=readableContract(id,email); var doc=documents.findById(id).orElse(null);
-        if (doc!=null && (c.getDocumentContent()==null || !doc.getContentHash().equals(ContractDocument.hash(c.getDocumentContent())))) throw invalid("Nội dung hợp đồng không khớp PDF đã lưu.");
-        String mode=doc==null?(c.getTenantSignedAt()!=null||c.getLandlordSignedAt()!=null?"LEGACY":"UNSIGNED")
+        if (doc == null && RentalAgreementText.isDraft(c)) {
+            return Map.of("mode", "DRAFT", "signatureCount", 0, "integrityVerified", false,
+                    "draftContent", RentalAgreementText.draft(c), "contentHash", "");
+        }
+        String mode=doc==null?(confirmedParties(c)>0 || c.getStatus()==ContractStatus.ACTIVE?"LEGACY":"UNSIGNED")
                 :doc.isSandbox()?"SANDBOX":doc.isHostedUat()?"SMARTCA_UAT":"SMARTCA";
-        int count=doc==null||doc.isSandbox()?0:doc.getRevision();
-        boolean integrity=count>0 && pdf.verifyAll(doc.getPdfData())==count;
-        return Map.of("mode",mode,"signatureCount",count,"integrityVerified",integrity,"contentHash",c.getDocumentHash()==null?"":c.getDocumentHash());
+        var info = doc == null ? new ContractPdfSigner.SignatureInfo(0, false) : checkStoredDocument(c, doc);
+        return Map.of("mode",mode,"signatureCount",info.count(),"integrityVerified",info.count()>0,
+                "signaturesVisible",info.allVisible(),"contentHash",c.getDocumentHash()==null?"":c.getDocumentHash());
+    }
+    private static int confirmedParties(Contract c) {
+        return (c.getTenantSignedAt() == null ? 0 : 1) + (c.getLandlordSignedAt() == null ? 0 : 1);
+    }
+    private ContractPdfSigner.SignatureInfo checkStoredDocument(Contract c, ContractSigningDocument doc) {
+        if (c.getDocumentContent() == null || !doc.getContentHash().equals(ContractDocument.hash(c.getDocumentContent()))) {
+            throw invalid("Nội dung hợp đồng không khớp PDF đã lưu.");
+        }
+        int confirmed = confirmedParties(c);
+        if (c.getStatus() == ContractStatus.ACTIVE && (confirmed != 2 || doc.getRevision() != 2)) {
+            throw invalid("Bản lưu của hợp đồng có hiệu lực chưa đủ chữ ký của hai bên. Vui lòng yêu cầu kiểm tra hồ sơ.");
+        }
+        if (doc.isSandbox()) return new ContractPdfSigner.SignatureInfo(0, false);
+        if (doc.getRevision() != confirmed) throw invalid("Số chữ ký trong PDF không khớp hồ sơ.");
+        if (confirmed == 0) return new ContractPdfSigner.SignatureInfo(0, false);
+        var info = pdf.inspectSignatures(doc.getPdfData());
+        if (info.count() != confirmed) throw invalid("Số chữ ký trong PDF không khớp hồ sơ.");
+        return info;
     }
     private Contract readableContract(UUID id,String email) {
         Contract c=contractRepository.findById(id).orElseThrow(()->new AppException(ErrorCode.CONTRACT_NOT_FOUND)); User u=getUserByEmail(email);

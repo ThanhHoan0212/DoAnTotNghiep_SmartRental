@@ -8,6 +8,14 @@ import type {
   SmartCaStatusResponse,
 } from '../types/smartca';
 
+export interface SigningDocumentInfo {
+  mode: string;
+  signatureCount: number;
+  integrityVerified: boolean;
+  signaturesVisible?: boolean;
+  draftContent?: string;
+}
+
 export const smartcaService = {
   async capabilities(): Promise<SmartCaCapabilities> {
     return (await api.get<SmartCaCapabilities>('/smartca/capabilities')).data;
@@ -18,10 +26,12 @@ export const smartcaService = {
   async cancel(contractId: string, transactionId: string): Promise<SmartCaStatusResponse> {
     return (await api.post<SmartCaStatusResponse>(`/contracts/${contractId}/smartca/cancel/${transactionId}`)).data;
   },
-  async documentInfo(contractId: string): Promise<{mode: string; signatureCount: number; integrityVerified: boolean}> {
-    return (await api.get<{mode: string; signatureCount: number; integrityVerified: boolean}>(`/contracts/${contractId}/smartca/document/info`)).data;
+  async documentInfo(contractId: string): Promise<SigningDocumentInfo> {
+    return (await api.get<SigningDocumentInfo>(`/contracts/${contractId}/smartca/document/info`)).data;
   },
-  async downloadDocument(contractId: string) { return requestBlob(`/contracts/${contractId}/smartca/document`); },
+  async downloadDocument(contractId: string, readingCopy = false) {
+    return requestBlob(`/contracts/${contractId}/smartca/document${readingCopy ? '?readingCopy=true' : ''}`);
+  },
   /**
    * Khởi tạo giao dịch ký số hợp đồng qua VNPT SmartCA
    */

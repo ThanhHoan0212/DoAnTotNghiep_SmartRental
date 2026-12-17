@@ -13,7 +13,10 @@ class ContractPdfSignerTest {
     @BeforeAll static void keys() throws Exception { root=SigningTestCertificates.root(); tenant=SigningTestCertificates.leaf(root,"TEST-TENANT",2); owner=SigningTestCertificates.leaf(root,"TEST-OWNER",3); }
     byte[] base() { return pdf.render("HD-TEST","Hợp đồng thuê phòng\nGiá thuê: 4.000.000 đồng\nĐịa chỉ: Bình Thạnh",false); }
     byte[] signed(byte[] input,SigningTestCertificates.Identity signer) throws Exception {
-        var prepared=pdf.prepare(input,signer.certificate(),Instant.now());
+        boolean isTenant = signer == tenant;
+        var prepared=pdf.prepare(input,signer.certificate(),Instant.now(),isTenant,
+                isTenant ? "Nguyễn Minh Anh" : "Trần Thị Hồng",
+                isTenant ? "SP_CA_TEST_TENANT" : "SP_CA_TEST_OWNER",false);
         return pdf.complete(prepared.pdf(),prepared.attributes(),SigningTestCertificates.sign(signer,prepared.attributes()),signer.certificate(),SigningTestCertificates.pem(root.certificate()));
     }
     @Test void readableVietnameseIsEmbeddedInPdf() throws Exception {
@@ -44,13 +47,50 @@ class ContractPdfSignerTest {
     }
     @Test void twoIncrementalSignaturesPreserveBothCryptographicProofs() throws Exception {
         byte[] first=signed(base(),tenant); assertEquals(1,pdf.verifyAll(first));
+        try (var doc = Loader.loadPDF(first)) {
+            String text = new PDFTextStripper().getText(doc);
+            assertTrue(text.contains("Nguyễn Minh Anh") && text.contains("SP_CA_TEST_TENANT"), text);
+            assertFalse(text.contains("Trần Thị Hồng") || text.contains("SP_CA_TEST_OWNER"));
+        }
         byte[] both=signed(first,owner); assertEquals(2,pdf.verifyAll(both));
-        assertTrue(both.length>first.length);
+        assertArrayEquals(first, Arrays.copyOf(both, first.length));
         java.nio.file.Files.write(java.nio.file.Path.of("target/smartca-test-two-signatures.pdf"),both);
+        try (var doc = Loader.loadPDF(both)) {
+            // Page text must still identify both parties when a viewer suppresses annotations.
+            String text = new PDFTextStripper().getText(doc);
+            assertTrue(text.contains("Nguyễn Minh Anh") && text.contains("Trần Thị Hồng"), text);
+            assertTrue(text.contains("SP_CA_TEST_TENANT") && text.contains("SP_CA_TEST_OWNER"), text);
+        }
+    }
+    @Test void uatSignatureStaysOnTheLastPageOfALongAgreement() throws Exception {
+        var source = pdf.render("HD-TEST", "Nội dung thỏa thuận\n".repeat(75), false, true);
+        var prepared = pdf.prepare(source, owner.certificate(), Instant.now(), false, "Trần Thị Hồng", "SP_CA_UAT", true);
+        byte[] signed = pdf.complete(prepared.pdf(), prepared.attributes(), SigningTestCertificates.sign(owner, prepared.attributes()),
+                owner.certificate(), SigningTestCertificates.pem(root.certificate()));
+        assertEquals(1, pdf.verifyAll(signed));
+        try (var doc = Loader.loadPDF(signed)) {
+            assertTrue(doc.getNumberOfPages() > 1);
+            var reader = new PDFTextStripper();
+            reader.setStartPage(doc.getNumberOfPages());
+            String text = reader.getText(doc);
+            assertTrue(text.contains("Đã ký thử nghiệm") && text.contains("SP_CA_UAT"), text);
+            assertFalse(text.contains("Đã ký số · VNPT SmartCA"));
+        }
     }
     @Test void forgedSignatureCannotBeInserted() throws Exception {
         var p=pdf.prepare(base(),tenant.certificate(),Instant.now());
         assertThrows(AppException.class,()->pdf.complete(p.pdf(),p.attributes(),SigningTestCertificates.sign(owner,p.attributes()),tenant.certificate(),""));
+    }
+    @Test void legacyInvisibleFieldsAreReportedWithoutRewritingTheOriginal() throws Exception {
+        byte[] input = base();
+        for (var party : new SigningTestCertificates.Identity[]{tenant, owner}) {
+            var p = pdf.prepare(input, party.certificate(), Instant.now());
+            input = pdf.complete(p.pdf(), p.attributes(), SigningTestCertificates.sign(party, p.attributes()),
+                    party.certificate(), SigningTestCertificates.pem(root.certificate()));
+        }
+        byte[] original = input.clone();
+        assertEquals(new ContractPdfSigner.SignatureInfo(2, false), pdf.inspectSignatures(input));
+        assertArrayEquals(original, input);
     }
     @Test void modifiedPdfIsRejectedEvenWithAnOtherwiseValidRemoteSignature() throws Exception {
         var p=pdf.prepare(base(),tenant.certificate(),Instant.now()); byte[] altered=p.pdf().clone(); altered[7]=altered[7]=='7'?(byte)'6':(byte)'7';

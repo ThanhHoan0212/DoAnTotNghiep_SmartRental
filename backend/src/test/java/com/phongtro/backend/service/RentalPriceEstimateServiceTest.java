@@ -34,10 +34,34 @@ class RentalPriceEstimateServiceTest {
         assertEquals(2, result.knownFurnishingCount());
         assertEquals(1, result.amenityMatchCount());
         assertNull(result.lowPrice());
+        assertEquals(List.of(furnished.getId(), simple.getId()),
+                result.examples().stream().map(RentalPriceEstimateService.Example::id).toList());
+        assertEquals(1, result.examples().get(0).matchedAmenities());
 
         var other = service.estimate(new RentalPriceEstimateService.Request(
                 "Hồ Chí Minh", "Quận 7", "Phường 2", 30d, NONE, Set.of(), excluded.getId()));
         assertEquals(3_000_000L, other.estimatedPrice());
+    }
+
+    @Test
+    void examplesFavorSimilarityAndShowActualAndAreaAdjustedPrices() {
+        var closest = room("Phường 7", "Phòng có ban công", 5_000_000d, Set.of());
+        var smaller = room("Phường 7", "Phòng có gác", 3_000_000d, Set.of());
+        smaller.setArea(20d);
+        var other = room("Phường 5", "Phòng", 3_000_000d, Set.of());
+        var cheap = room("Phường 4", "Phòng nhỏ", 1_000_000d, Set.of());
+        cheap.setArea(15d);
+        when(rooms.findRentalPriceComparables("Hồ Chí Minh", "Quận 7", 15, 60))
+                .thenReturn(List.of(cheap, other, smaller, closest));
+        var result = service.estimate(new RentalPriceEstimateService.Request(
+                "Hồ Chí Minh", "Quận 7", "7", 30d, UNKNOWN, Set.of(), null));
+        assertEquals(4, result.sampleCount());
+        assertEquals(3, result.examples().size());
+        assertEquals(closest.getId(), result.examples().get(0).id());
+        assertEquals(new RentalPriceEstimateService.Example(smaller.getId(), "Phòng có gác",
+                "Phường 7", 20d, 3_000_000d, 4_500_000L, 0), result.examples().get(1));
+        assertNotNull(result.lowPrice());
+        assertNotNull(result.highPrice());
     }
 
     @Test
@@ -76,6 +100,7 @@ class RentalPriceEstimateServiceTest {
                 "Hồ Chí Minh", "Quận 7", null, 30d, UNKNOWN, Set.of(), null));
         assertNull(result.estimatedPrice());
         assertEquals(0, result.sampleCount());
+        assertTrue(result.examples().isEmpty());
     }
 
     private static Room room(String ward, String title, double price, Set<Amenity> amenities) {

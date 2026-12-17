@@ -27,7 +27,23 @@ const contract = {
   landlordSignTxnId: 'GD-1', tenantSignTxnId: 'GD-2',
   tenantSignedAt: '2026-12-01T17:30:00Z',
 };
-const render = (extra, mode) => renderToStaticMarkup(createElement(Document, { contract: { ...contract, ...extra }, mode }));
+const render = (extra, mode, draftContent) => renderToStaticMarkup(createElement(Document, { contract: { ...contract, ...extra }, mode, draftContent }));
+
+test('draft pages use the server preview without signatures, certified data or a content hash', () => {
+  const content = ['HỢP ĐỒNG THUÊ PHÒNG TRỌ', 'Điều 1. Phòng thuê', ...Array(44).fill('Nội dung'),
+    'Điều 9. Thỏa thuận bổ sung', 'Một xe máy.'].join('\n');
+  const html = render({ documentContent: undefined }, 'DRAFT', content);
+  assert.equal(html.match(/DỰ THẢO/g)?.length, 2);
+  assert.match(html, /Một xe máy/);
+  assert.doesNotMatch(html, /Chữ ký các bên|GD-2|hash-123|Đã ký/);
+});
+
+test('a stored contract takes precedence over a draft even if the preview request is stale', () => {
+  const html = render({}, 'DRAFT', 'Nội dung dự kiến');
+  assert.match(html, /Nội dung đã chốt/);
+  assert.match(html, /hash-123/);
+  assert.doesNotMatch(html, /DỰ THẢO|Nội dung dự kiến/);
+});
 
 test('a pending signature has no transaction details and cannot look signed', () => {
   const html = render({}, 'SANDBOX');
@@ -38,6 +54,20 @@ test('a pending signature has no transaction details and cannot look signed', ()
   assert.match(html, /GD-2/);
   assert.match(html, /00:30:00/);
   assert.match(html, /Trang 1\/1/);
+  assert.match(html, /Chữ ký Bên B/);
+  assert.doesNotMatch(html, /Chữ ký Bên A/);
+});
+
+test('active agreement shows both signature blocks and the activation time in the reading copy', () => {
+  const active = { status: 'ACTIVE', activatedAt: '2026-12-02T02:01:03Z' };
+  const html = render({ ...active, landlordSignedAt: active.activatedAt }, 'SMARTCA');
+  assert.match(html, /id="contract-signatures-heading"/);
+  assert.match(html, /Có hiệu lực từ 09:01:03/);
+  assert.match(html, /Bản đọc hợp đồng/);
+  assert.match(html, /Chữ ký Bên A · Bên cho thuê/);
+  assert.match(html, /Chữ ký Bên B · Bên thuê/);
+  assert.equal(html.match(/class="contract-signed-name"/g)?.length, 2);
+  assert.doesNotMatch(render(active, 'LEGACY'), /Chữ ký Bên A|Có hiệu lực từ/);
 });
 
 test('both signers appear together on the final page with the hash and signing mode', () => {

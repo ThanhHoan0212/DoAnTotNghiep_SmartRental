@@ -1,28 +1,91 @@
-.fraud-evidence { color:#263b32; line-height:1.65; margin-top:16px; }
-.fraud-evidence section { background:#fff; border:1px solid #dce6df; border-radius:10px; padding:16px; margin:12px 0; }
-.fraud-evidence h4 { font-size:15px; margin:0 0 10px; }
-.fraud-evidence p { margin:8px 0; }
-.fraud-evidence small { display:block; font-size:12px; color:#586c60; }
-.fraud-reference-note { background:#fff7e5; border-radius:6px; padding:10px; }
-.fraud-price-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:12px 0; }
-.fraud-price-grid div { border:1px solid #e2eae5; border-radius:8px; padding:12px; }
-.fraud-price-grid dt { color:#5c6e63; font-size:12px; }
-.fraud-price-grid dd { font-size:16px; font-weight:700; margin:4px 0 0; overflow-wrap:anywhere; }
-.fraud-score-table { overflow-x:auto; }
-.fraud-score-table table { border-collapse:collapse; width:100%; font-size:12px; }
-.fraud-score-table th,.fraud-score-table td { padding:8px; text-align:left; border-bottom:1px solid #e2eae5; }
-.fraud-score-table th { background:#f4f8f5; }
-.fraud-evidence summary { cursor:pointer; font-weight:600; }
-.fraud-evidence li { margin:6px 0; }
-.fraud-evidence-legacy { padding:12px; background:#fff7e5; border-radius:8px; }
-.fraud-summary { border:1px solid #cbd9e7; border-left:4px solid #4b739a; background:#f3f7fc; border-radius:10px; padding:16px; line-height:1.65; }
-.fraud-summary-heading { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px 16px; }
-.fraud-summary-heading strong { font-size:18px; }
-.fraud-summary-heading b { font-size:22px; white-space:nowrap; }
-.fraud-summary p { margin:8px 0; }
-.fraud-summary-medium,.fraud-summary-incomplete { border-color:#c19b36; background:#fffaeb; }
-.fraud-summary-high { border-color:#c45555; background:#fff3f3; }
-.fraud-coverage { font-size:13px; }
-.fraud-score-legend { display:flex; flex-wrap:wrap; gap:6px 16px; font-size:12px; font-weight:600; padding:10px 0; border-top:1px solid #ccd5dc; border-bottom:1px solid #ccd5dc; }
-.fraud-scoring-details { margin:12px 0; border:1px solid #dce6df; padding:16px; border-radius:10px; background:#fff; }
-@media(max-width:480px) { .fraud-price-grid { grid-template-columns:1fr; } .fraud-evidence section { padding:12px; } }
+.listing-check, .fraud-evidence {
+  color: var(--sr-ink);
+  border: 1px solid var(--sr-line);
+  border-radius: 14px;
+  background: #fff;
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.listing-check { margin: 24px 0; }
+.listing-check-header, .fraud-summary-heading, .fraud-check-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.listing-check-header { padding: 18px; gap: 14px; justify-content: space-between; }
+.listing-check-header > div { flex: 1 1 265px; }
+.listing-check-header h2 { margin: 0; font-size: 17px; color: var(--sr-green-dark); padding: 0; }
+.listing-check-header p, .listing-check-feedback { margin: 4px 0 0; color: var(--sr-muted); font-size: 13px; }
+.listing-check-feedback { margin: 0 18px 16px; }
+.listing-check-feedback[role=alert] { color: var(--sr-error); }
+.listing-check .btn { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; min-height: 44px; }
+.listing-check .btn:disabled { opacity: .65; cursor: default; }
+.fraud-evidence { margin: 14px 0; }
+.listing-check .fraud-evidence { border: 0; border-top: 1px solid var(--sr-line); border-radius: 0; margin: 0; }
+.fraud-evidence p { margin: 5px 0 0; font-size: 14px; line-height: 1.55; }
+.fraud-evidence .fraud-caption { font-size: 12px; color: var(--sr-muted); }
+.fraud-evidence a { color: var(--sr-green-dark); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.fraud-evidence a svg { vertical-align: middle; }
+.fraud-summary { padding: 18px; background: var(--sr-soft); color: var(--sr-ink); border-radius: inherit; }
+.fraud-summary-heading { color: var(--sr-green-dark); }
+.fraud-summary-heading strong { flex: 1 1 auto; min-width: 0; font-size: 17px; }
+.fraud-summary-high { background: var(--sr-error-bg); }
+.fraud-summary-high .fraud-summary-heading { color: #992f2c; }
+.fraud-summary-medium { background: #fff8e7; }
+.fraud-summary-medium .fraud-summary-heading { color: #80500b; }
+.fraud-summary-incomplete { background: #f2f5f7; }
+.fraud-summary-incomplete .fraud-summary-heading { color: #394f63; }
+.fraud-points { margin-left: auto; white-space: nowrap; font-size: 13px; }
+.fraud-points b { font-size: 23px; line-height: 1; font-variant-numeric: tabular-nums; }
+.fraud-scale {
+  height: 7px; margin: 16px 5px 8px; position: relative; border-radius: 5px;
+  background: linear-gradient(to right, #479672 0 35%, #d69b31 35% 65%, #ce625b 65%);
+}
+.fraud-scale i {
+  position: absolute; top: 50%; transform: translate(-50%, -50%); border-radius: 50%;
+  width: 14px; height: 14px; background: #1c3028; border: 2px solid #fff; box-shadow: 0 0 0 1px #1c302844;
+}
+.fraud-score-legend { display: grid; grid-template-columns: 35fr 30fr 35fr; gap: 4px; font-size: 12px; color: #546357; margin-bottom: 12px; }
+.fraud-score-legend span:nth-child(2) { text-align: center; }
+.fraud-score-legend span:last-child { text-align: right; }
+.fraud-score-legend [aria-current] { color: var(--sr-ink); font-weight: 700; }
+.fraud-evidence .fraud-floor { padding: 9px 0 3px; border-top: 1px solid #25352922; font-size: 13px; }
+.fraud-evidence .fraud-checks { margin: 0; padding: 0 18px; list-style: none; }
+.fraud-check { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; padding: 15px 0; }
+.fraud-check + .fraud-check { border-top: 1px solid var(--sr-line); }
+.fraud-check > svg { margin-top: 2px; color: var(--sr-muted); }
+.fraud-check-heading { justify-content: space-between; font-size: 15px; }
+.fraud-check-heading span { padding: 3px 8px; border-radius: 6px; color: #266548; background: #eaf5ed; font-size: 12px; font-weight: 600; }
+.fraud-check-flag .fraud-check-heading span { color: #80500b; background: #fff3d6; }
+.fraud-check-flag > svg { color: #99600c; }
+.fraud-check-missing .fraud-check-heading span { color: #475969; background: #edf1f4; }
+.fraud-evidence .fraud-advice { font-size: 13px; color: #654713; }
+.fraud-evidence .fraud-quality { margin: 0 18px 14px; }
+.fraud-evidence details { border-top: 1px solid var(--sr-line); }
+.fraud-evidence summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; padding: 13px 18px; list-style: none; font-weight: 600; color: var(--sr-green-dark); }
+.fraud-evidence summary::-webkit-details-marker { display: none; }
+.fraud-evidence details[open] summary svg { transform: rotate(180deg); }
+.fraud-detail { padding: 0 18px 16px; }
+.fraud-detail > strong { display: block; margin-top: 12px; }
+.fraud-detail ul { padding-left: 20px; margin: 6px 0; }
+.fraud-detail li + li { margin-top: 6px; }
+.fraud-detail, .fraud-detail p { font-size: 13px; }
+.fraud-calculation { margin: 12px 0; padding: 6px 12px; background: var(--sr-canvas); border-radius: 8px; }
+.fraud-calculation > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; padding: 6px 0; }
+.fraud-calculation > div + div { border-top: 1px solid var(--sr-line); }
+.fraud-calculation dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+@container (max-width: 490px) {
+  .listing-check-header, .fraud-summary { padding: 14px; }
+  .listing-check .btn { width: 100%; justify-content: center; }
+  .fraud-summary-heading strong { flex-basis: 0; }
+  .fraud-points { flex-basis: 100%; margin: 5px 0 0; }
+  .fraud-score-legend b { display: block; }
+  .fraud-evidence .fraud-checks { padding-inline: 14px; }
+  .fraud-check { display: block; }
+  .fraud-check > svg { display: none; }
+  .fraud-evidence summary, .fraud-detail { padding-inline: 14px; }
+  .fraud-calculation > div { display: block; }
+}
