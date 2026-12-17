@@ -44,11 +44,14 @@ public class SmartCaController {
     }
     @GetMapping("/api/v1/contracts/{id}/smartca/document")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<byte[]> document(@PathVariable UUID id,Authentication auth) {
+    public ResponseEntity<byte[]> document(@PathVariable UUID id, Authentication auth,
+                                            @RequestParam(defaultValue = "false") boolean readingCopy) {
+        byte[] pdf = readingCopy ? smartCaService.readingCopy(id, auth.getName()) : smartCaService.document(id, auth.getName());
+        String filename = "contract-" + id + (readingCopy ? "-reading-copy.pdf" : ".pdf");
         return ResponseEntity.ok().contentType(org.springframework.http.MediaType.APPLICATION_PDF)
                 .cacheControl(org.springframework.http.CacheControl.noStore())
-                .header("Content-Disposition","attachment; filename=contract-"+id+".pdf")
-                .header("X-Content-Type-Options","nosniff").body(smartCaService.document(id,auth.getName()));
+                .header("Content-Disposition","attachment; filename=" + filename)
+                .header("X-Content-Type-Options","nosniff").body(pdf);
     }
 
     @Operation(summary = "Khởi tạo giao dịch ký số hợp đồng qua VNPT SmartCA")

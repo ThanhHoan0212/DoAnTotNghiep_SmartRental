@@ -25,6 +25,15 @@ test('PDF download returns original server blob instead of rebuilding signature 
   assert.equal(blob.type, 'application/pdf'); assert.equal(await blob.text(), '%PDF-original-signed-bytes');
   assert.equal(calls[0].path, '/contracts/contract-id/smartca/document');
 });
+test('only the explicit reading copy action requests a separate version of the PDF', async () => {
+  const { api, calls } = service();
+  await api.downloadDocument('contract-id', true);
+  await api.downloadDocument('contract-id');
+  assert.deepEqual(calls.map(call => call.path), [
+    '/contracts/contract-id/smartca/document?readingCopy=true',
+    '/contracts/contract-id/smartca/document',
+  ]);
+});
 test('certificate selection is sent at initiation and simulation confirmation needs no PIN', async () => {
   const { api, calls } = service();
   await api.initiate('contract-id', { serialNumber:'certificate-serial' });

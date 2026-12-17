@@ -15,13 +15,15 @@ import RoomLocation from "../components/RoomLocation";
 import type { RoomDetail } from "../types/room";
 import type { Contract } from "../types/contract";
 
-export default function RoomDetailPage() {
+type RoomDetailProps = { assistantSlot: (node: HTMLDivElement | null) => void };
+
+export default function RoomDetailPage({ assistantSlot }: RoomDetailProps) {
   const { id } = useParams<{ id: string }>();
   const { user } = useAuth();
-  return <RoomDetailContent key={id + ':' + (user?.id || 'guest')} />;
+  return <RoomDetailContent key={id + ':' + (user?.id || 'guest')} assistantSlot={assistantSlot} />;
 }
 
-function RoomDetailContent() {
+function RoomDetailContent({ assistantSlot }: RoomDetailProps) {
   const { confirmAction } = useAppDialog();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -227,10 +229,13 @@ function RoomDetailContent() {
   return (
     <main className="page room-detail-page">
       <div className="container">
-        <Link to="/rooms" className="back-link">
-          <ArrowLeft size={18} />
-          Quay lại danh sách
-        </Link>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
+          <Link to="/rooms" className="back-link" style={{ marginBottom: 0 }}>
+            <ArrowLeft size={18} />
+            Quay lại danh sách
+          </Link>
+          <div ref={assistantSlot} />
+        </div>
 
         {/* Thông báo gửi yêu cầu thuê phòng thành công */}
         {createdContract && request?.id === createdContract.id && request.status === 'PENDING' && (

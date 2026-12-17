@@ -356,9 +356,9 @@ export default function ContractDetailPage() {
               type="button"
               className="btn btn-outline btn-sm"
               onClick={() => setShowPdfModal(true)}
-              title="Xem hợp đồng gốc / đã ký khổ A4"
+              title="Xem văn bản khổ A4"
             >
-              <FileText size={14} /> Xem hợp đồng
+              <FileText size={14} /> {contract.documentContent ? 'Xem hợp đồng' : 'Xem dự thảo'}
             </button>
             <button
               type="button"
@@ -753,7 +753,7 @@ export default function ContractDetailPage() {
             {/* Điều khoản hợp đồng & Phụ lục */}
             <div className="info-section-card">
               <h3 className="section-header-title">
-                <FileCheck size={18} color="#0284c7" /> Điều khoản thỏa thuận & Phụ lục kèm theo
+                <FileCheck size={18} color="#0284c7" /> {contract.documentContent ? 'Thỏa thuận bổ sung' : 'Đề xuất trong yêu cầu thuê'}
               </h3>
               <div
                 style={{
@@ -767,8 +767,7 @@ export default function ContractDetailPage() {
                   whiteSpace: 'pre-line',
                 }}
               >
-                {contract.terms ||
-                  'Hai bên cam kết thực hiện đầy đủ nghĩa vụ thuê nhà theo Bộ luật Dân sự 2015 và Luật Nhà ở. Người thuê có trách nhiệm thanh toán tiền thuê đúng hạn, giữ gìn tài sản gắn liền với phòng. Chủ nhà đảm bảo quyền sử dụng ổn định cho người thuê.'}
+                {contract.terms?.trim() || 'Không có nội dung bổ sung trong yêu cầu thuê.'}
               </div>
               {(contract.tenantSignedAt || contract.landlordSignedAt) && <ContractSignatures contract={contract} />}
               <div style={{ marginTop: '16px', display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
@@ -777,7 +776,7 @@ export default function ContractDetailPage() {
                   className="btn btn-outline"
                   onClick={() => setShowPdfModal(true)}
                 >
-                  <Eye size={15} /> Xem toàn bộ văn bản hợp đồng gốc
+                  <Eye size={15} /> {contract.documentContent ? 'Xem toàn bộ hợp đồng' : 'Xem dự thảo hợp đồng'}
                 </button>
                 <button
                   type="button"
@@ -1447,7 +1446,9 @@ export default function ContractDetailPage() {
                     <div className="doc-card-info">
                       <h4>Hợp đồng thuê phòng trọ</h4>
                       <p>
-                        Văn bản hợp đồng chính thức, bao gồm thông tin các bên, quyền và nghĩa vụ, giá thuê, tiền cọc và chữ ký số xác thực.
+                        {contract.documentContent
+                          ? 'Xem nội dung đã chốt, thông tin hai bên và tình trạng ký của từng người.'
+                          : 'Đọc dự thảo và đối chiếu tiền thuê, tiền cọc, phí dịch vụ cùng thỏa thuận bổ sung trước khi thanh toán.'}
                       </p>
                     </div>
                   </div>

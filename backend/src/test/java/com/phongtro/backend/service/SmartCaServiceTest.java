@@ -104,6 +104,26 @@ class SmartCaServiceTest {
         assertEquals(activated, contract.getActivatedAt());
         verify(provider, times(2)).confirmSign(any(), any(), any(), any(), any(), anyBoolean());
     }
+    @Test void previewDoesNotCreateSigningEvidenceOrReplaceStoredContent() throws Exception {
+        when(contracts.findById(contract.getId())).thenReturn(Optional.of(contract));
+        contract.setStatus(ContractStatus.PENDING);
+        contract.setDocumentContent(null);
+        contract.setDepositPaidAt(null);
+        var info = service.documentInfo(contract.getId(), tenant.getEmail());
+        assertEquals("DRAFT", info.get("mode"));
+        assertTrue(info.get("draftContent").toString().contains("Điều 12."));
+        try (var draft = org.apache.pdfbox.Loader.loadPDF(service.document(contract.getId(), owner.getEmail()))) {
+            assertTrue(new org.apache.pdfbox.text.PDFTextStripper().getText(draft).contains("DỰ THẢO"));
+        }
+        assertNull(contract.getDocumentContent());
+        assertTrue(documentStore.isEmpty());
+        contract.setDocumentContent("Existing snapshot");
+        assertFalse(service.documentInfo(contract.getId(), tenant.getEmail()).containsKey("draftContent"));
+        try (var saved = org.apache.pdfbox.Loader.loadPDF(service.document(contract.getId(), owner.getEmail()))) {
+            String text = new org.apache.pdfbox.text.PDFTextStripper().getText(saved);
+            assertTrue(text.contains("Existing snapshot") && !text.contains("Điều 12."));
+        }
+    }
     @Test void simulatedPdfShowsOnlyConfirmedPartiesWithoutChangingSigningSource() throws Exception {
         when(contracts.findById(contract.getId())).thenReturn(Optional.of(contract));
         var id = initiate(tenant).getTransactionId();
@@ -119,6 +139,7 @@ class SmartCaServiceTest {
         try (var doc = org.apache.pdfbox.Loader.loadPDF(service.document(contract.getId(), tenant.getEmail()))) {
             String text = new org.apache.pdfbox.text.PDFTextStripper().getText(doc);
             assertTrue(text.contains("Đã ký mô phỏng") && text.contains("Owner") && text.contains("Tenant"), text);
+            assertTrue(text.contains("CHỮ KÝ BÊN A") && text.contains("CHỮ KÝ BÊN B"), text);
             assertTrue(text.contains(id) && text.contains(second), text);
             assertFalse(text.contains("Chưa ký"));
             assertTrue(doc.getSignatureDictionaries().isEmpty());
@@ -247,6 +268,8 @@ class SmartCaServiceTest {
         User stranger=User.builder().id(UUID.randomUUID()).email("stranger@example.test").status(UserStatus.ACTIVE).role(Role.TENANT).build();
         when(users.findByEmail(stranger.getEmail())).thenReturn(Optional.of(stranger));
         assertThrows(AppException.class,()->service.document(contract.getId(),stranger.getEmail()));
+        assertThrows(AppException.class,()->service.readingCopy(contract.getId(),stranger.getEmail()));
+        assertThrows(AppException.class,()->service.readingCopy(contract.getId(),tenant.getEmail()));
     }
     @org.junit.jupiter.api.io.TempDir java.nio.file.Path temp;
     SigningTestCertificates.Identity tenantKey,ownerKey;
@@ -291,6 +314,62 @@ class SmartCaServiceTest {
         assertEquals(ContractStatus.ACTIVE,contract.getStatus()); assertEquals(RoomStatus.RENTED,room.getStatus());
         assertTrue(service.getSigningStatus(contract.getId(),tenant.getEmail(),id).isVerified());
         assertEquals("Agreed immutable text",contract.getDocumentContent());
+    }
+    @Test void readingCopyShowsConfirmedSignersWithoutReplacingSignedBytes() throws Exception {
+        realSigning();
+        String tenantId = initiate(tenant).getTransactionId();
+        service.getSigningStatus(contract.getId(), tenant.getEmail(), tenantId);
+        try (var doc = org.apache.pdfbox.Loader.loadPDF(service.readingCopy(contract.getId(), owner.getEmail()))) {
+            String text = new org.apache.pdfbox.text.PDFTextStripper().getText(doc);
+            assertTrue(text.contains("BẢN ĐỌC") && text.contains("Chưa ký") && text.contains(tenantId), text);
+            assertTrue(doc.getSignatureDictionaries().isEmpty());
+        }
+        String ownerId = initiate(owner).getTransactionId();
+        service.getSigningStatus(contract.getId(), owner.getEmail(), ownerId);
+        byte[] original = service.document(contract.getId(), tenant.getEmail()).clone();
+        try (var doc = org.apache.pdfbox.Loader.loadPDF(service.readingCopy(contract.getId(), tenant.getEmail()))) {
+            String text = new org.apache.pdfbox.text.PDFTextStripper().getText(doc);
+            assertTrue(text.contains(tenantId) && text.contains(ownerId) && text.contains("BẢN ĐỌC"), text);
+            assertFalse(text.contains("Chưa ký"));
+            assertTrue(doc.getSignatureDictionaries().isEmpty());
+        }
+        assertArrayEquals(original, service.document(contract.getId(), owner.getEmail()));
+        contract.setDocumentContent("Changed");
+        assertThrows(AppException.class, () -> service.readingCopy(contract.getId(), owner.getEmail()));
+    }
+    @Test void activeAgreementShowsBothSignaturesOnTheOriginalEvenWithoutAnnotations() throws Exception {
+        realSigning();
+        DepositFinalizer.apply(contract, room, "DEPOSIT-TEST");
+        String first = initiate(owner).getTransactionId();
+        service.getSigningStatus(contract.getId(), owner.getEmail(), first);
+        var firstRevision = service.document(contract.getId(), tenant.getEmail());
+        String second = initiate(tenant).getTransactionId();
+        service.getSigningStatus(contract.getId(), tenant.getEmail(), second);
+        assertEquals(ContractStatus.ACTIVE, contract.getStatus());
+        var info = service.documentInfo(contract.getId(), owner.getEmail());
+        assertEquals(true, info.get("integrityVerified"));
+        assertEquals(true, info.get("signaturesVisible"));
+        assertEquals(2, info.get("signatureCount"));
+        var stored = documentStore.get(contract.getId());
+        byte[] original = service.document(contract.getId(), tenant.getEmail());
+        assertArrayEquals(stored.getPdfData(), original);
+        assertArrayEquals(firstRevision, Arrays.copyOf(original, firstRevision.length));
+        try (var doc = org.apache.pdfbox.Loader.loadPDF(original)) {
+            assertEquals(2, doc.getSignatureDictionaries().size());
+            var reader = new org.apache.pdfbox.text.PDFTextStripper();
+            reader.setStartPage(doc.getNumberOfPages());
+            String page = reader.getText(doc);
+            for (String label : List.of("CHỮ KÝ BÊN A", "CHỮ KÝ BÊN B", "Owner", "Tenant", first, second)) {
+                assertTrue(page.contains(label), page);
+            }
+        }
+        // A stale signed file or a stale revision must never be offered as the full original.
+        stored.setPdfData(firstRevision);
+        assertThrows(AppException.class, () -> service.document(contract.getId(), owner.getEmail()));
+        stored.setRevision(1);
+        assertThrows(AppException.class, () -> service.documentInfo(contract.getId(), owner.getEmail()));
+        assertThrows(AppException.class, () -> service.document(contract.getId(), tenant.getEmail()));
+        assertThrows(AppException.class, () -> service.readingCopy(contract.getId(), tenant.getEmail()));
     }
     @Test void forgedRemoteSignatureCannotActivateOrModifyThePdf() throws Exception {
         realSigning(); String id=initiate(tenant).getTransactionId();

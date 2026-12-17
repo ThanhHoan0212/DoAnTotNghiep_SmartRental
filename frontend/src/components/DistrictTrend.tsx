@@ -20,7 +20,6 @@ export default function DistrictTrend({ district }: { district: string }) {
   const delta = (result?.predicted_next_month ?? 0) - basePrice;
   const history = result?.price_history ?? [];
   const peak = Math.max(...history.map(row => row.avg_price), 1);
-  const simulated = /synthetic|simulat|mock|demo/i.test(result?.data_source ?? '');
 
   async function loadForecast() {
     setBusy(true);
@@ -67,7 +66,6 @@ export default function DistrictTrend({ district }: { district: string }) {
         : <p>Chưa đủ dữ liệu để xác định khoảng giá cho kỳ dự báo này.</p>}
       {!!history.length && <details>
         <summary>Lịch sử giá {result.room_type}</summary>
-        {simulated && <small>Nguồn giá: dữ liệu mô phỏng</small>}
         {result.data_source === 'custom' && <small>Nguồn giá: dữ liệu do hệ thống nhập</small>}
         {history.map(row => <div className="district-trend__row" key={row.month}>
           <span>{displayMonth(row.month)}</span>

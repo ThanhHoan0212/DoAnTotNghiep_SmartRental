@@ -25,16 +25,30 @@ import java.util.*;
 @Service
 public class ContractPdfSigner {
     public record Prepared(byte[] pdf, byte[] attributes, String hash) {}
+    public record SignatureInfo(int count, boolean allVisible) {}
     public byte[] render(String code, String content, boolean sandbox) {
         return render(code, content, sandbox, false);
     }
     public byte[] render(String code, String content, boolean sandbox, boolean hostedUat) {
         return render(code, content, sandbox, hostedUat, null);
     }
-    public byte[] renderReceipt(Contract contract, boolean sandbox) {
-        return render(contract.getContractCode(), contract.getDocumentContent(), sandbox, false, contract);
+    public byte[] renderDraft(Contract contract) {
+        var preview = new ContractPdfLayout.Receipt(contract, null, "DỰ THẢO - CHƯA XÁC NHẬN ĐẶT CỌC, CHƯA KÝ");
+        return render(contract.getContractCode(), RentalAgreementText.draft(contract), false, false, preview);
     }
-    private byte[] render(String code, String content, boolean sandbox, boolean hostedUat, Contract receipt) {
+    public byte[] renderReceipt(Contract contract, boolean sandbox) {
+        var receipt = new ContractPdfLayout.Receipt(contract,
+                sandbox ? "Đã ký mô phỏng" : "Đã ghi nhận ký (hồ sơ cũ)",
+                sandbox ? null : "BẢN GHI NHẬN LỊCH SỬ KÝ - KHÔNG CÓ CHỮ KÝ SỐ TRONG TỆP NÀY");
+        return render(contract.getContractCode(), contract.getDocumentContent(), sandbox, false, receipt);
+    }
+    public byte[] renderReadingCopy(Contract contract, boolean hostedUat) {
+        var receipt = new ContractPdfLayout.Receipt(contract,
+                hostedUat ? "Đã ký thử nghiệm · SmartCA UAT" : "Đã ký số trên bản gốc · SmartCA",
+                "BẢN ĐỌC" + (hostedUat ? " THỬ NGHIỆM (UAT)" : "") + " - CHỮ KÝ SỐ CHỈ CÓ TRONG PDF GỐC");
+        return render(contract.getContractCode(), contract.getDocumentContent(), false, hostedUat, receipt);
+    }
+    private byte[] render(String code, String content, boolean sandbox, boolean hostedUat, ContractPdfLayout.Receipt receipt) {
         try {
             return new ContractPdfLayout().render(code, content, sandbox, hostedUat, receipt);
         } catch (IOException | IllegalArgumentException ex) {
@@ -108,6 +122,9 @@ public class ContractPdfSigner {
     }
     /** Checks every revision's CMS, plus the latest signature covers the entire current PDF. */
     public int verifyAll(byte[] pdf) {
+        return inspectSignatures(pdf).count();
+    }
+    public SignatureInfo inspectSignatures(byte[] pdf) {
         try (var doc = Loader.loadPDF(pdf)) {
             List<PDSignature> signatures = doc.getSignatureDictionaries();
             if (signatures.isEmpty()) throw new GeneralSecurityException();
@@ -125,7 +142,14 @@ public class ContractPdfSigner {
                 }
             }
             if (latest != pdf.length) throw new GeneralSecurityException("Unsigned trailing revision");
-            return signatures.size();
+            // Old originals can contain valid CMS signatures with invisible, zero-sized widgets.
+            long visible = doc.getSignatureFields().stream().filter(field -> field.getSignature() != null)
+                    .filter(field -> field.getWidgets().stream().anyMatch(widget -> {
+                        var box = widget.getRectangle();
+                        return box != null && box.getWidth() > 0 && box.getHeight() > 0
+                                && !widget.isHidden() && !widget.isNoView() && widget.getNormalAppearanceStream() != null;
+                    })).count();
+            return new SignatureInfo(signatures.size(), visible == signatures.size());
         } catch (Exception ex) { throw invalid("PDF không vượt qua kiểm tra tính toàn vẹn chữ ký."); }
     }
     private static void checkRange(int[] r, int length, boolean latest) throws GeneralSecurityException {

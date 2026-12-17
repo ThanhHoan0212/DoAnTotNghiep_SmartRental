@@ -86,6 +86,53 @@
   border-color: #94a3b8;
 }
 
+.contract-pdf-signing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 20px 14px;
+}
+
+#contract-signatures-heading { margin: 16px 0 4px; }
+.agreement-activation { color: #36574b; margin: 0; }
+.agreement-sheet .contract-signing { margin-top: 12px; }
+.agreement-toolbar, .agreement-toolbar .contract-pdf-actions, .agreement-toolbar .contract-pdf-title-info { flex-wrap: wrap; }
+
+.contract-pdf-note {
+  margin: 0;
+  padding: 12px 20px;
+  color: var(--sr-ink);
+  font-size: 14px;
+}
+.contract-pdf-note[role=alert] { color: var(--sr-error); }
+.contract-pdf-title-info .contract-pdf-status-tag { background: var(--sr-soft); color: var(--sr-green-dark); }
+.contract-pdf-text {
+  background: white;
+  padding: 24px;
+  width: min(100%, 794px);
+  border-radius: 8px;
+  font: 14px/1.65 var(--sr-font);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.agreement-sheet .contract-page-body { font: 13px/21px Arial, sans-serif; color: #1c2624; overflow-wrap: anywhere; }
+.agreement-line { white-space: pre-wrap; }
+.agreement-title { text-align: center; font-size: 21px; line-height: 40px; font-weight: 700; color: #154d3a; }
+.agreement-title + .agreement-body { margin-bottom: 5px; color: #475e52; font-size: 12px; text-align: center; }
+.agreement-heading { font-size: 14px; font-weight: 700; padding: 5px 10px; margin-bottom: 5px; color: #154d3a; background: #edf5f0; border-left: 3px solid #216c4d; }
+.agreement-space { height: 10px; }
+.agreement-draft { padding: 4px 10px; margin-bottom: 8px; background: #fdf4dd; color: #774110; font-size: 12px; font-weight: 700; }
+
+@media screen and (max-width: 860px) {
+  .contract-pdf-modal .contract-pdf-scroll-container { padding: 10px; }
+  .contract-pdf-modal .contract-pages-stack { width: 100%; }
+  .contract-pdf-modal .agreement-sheet { min-width: 0; width: 100%; height: auto; min-height: 0; max-height: none; padding: 18px; }
+  .agreement-sheet .contract-signing { grid-template-columns: 1fr; }
+  .agreement-sheet .contract-page-body { font-size: 14px; line-height: 1.6; }
+  .agreement-sheet .agreement-title { font-size: 17px; line-height: 1.5; margin: 8px 0; }
+  .agreement-sheet .agreement-body + .agreement-body { margin-top: 6px; }
+}
+
 .contract-pdf-btn-primary {
   background: #167c5a;
   border-color: #167c5a;
@@ -125,6 +172,14 @@
     flex-wrap: wrap;
     gap: 6px;
   }
+}
+@media screen and (max-width: 540px) {
+  .agreement-toolbar { padding: 10px 12px; }
+  .agreement-toolbar .contract-pdf-title-info { width: 100%; flex-wrap: nowrap; }
+  .agreement-toolbar .contract-pdf-title-info > svg { display: none; }
+  .contract-pdf-title-info #agreement-title { font-size: 13px; overflow-wrap: anywhere; }
+  #agreement-title + .contract-pdf-status-tag { flex-shrink: 0; max-width: 38%; padding: 3px 6px; }
+  .agreement-toolbar .contract-pdf-btn { padding: 6px 9px; font-size: 12px; }
 }
 
 /* Authentic A4 Paper styling with fixed geometry (ISO 210mm x 297mm @ 96DPI: 794px x 1123px) */

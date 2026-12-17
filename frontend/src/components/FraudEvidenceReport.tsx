@@ -1,70 +1,140 @@
+import { Banknote, Copy, HandCoins, ChevronDown, ExternalLink } from 'lucide-react';
 import type { FraudCheckResponse } from '../types/ai';
-import { getFraudEvidence } from '../utils/fraudEvidence';
+import { getFraudPresentation, type FraudPresentation } from '../utils/fraudEvidence';
 import FraudScoreSummary from './FraudScoreSummary';
 import './FraudEvidenceReport.css';
 
-const money = (value: number | null) => value === null ? 'Chưa có dữ liệu' : `${Math.round(value).toLocaleString('vi-VN')} đ`;
-const percent = (value: number | null) => value === null ? '—' : `${value.toLocaleString('vi-VN', { maximumFractionDigits: 2 })}%`;
-const source = (value: string) => ({ synthetic: 'Dữ liệu mô phỏng dùng để thử nghiệm', observed: 'Thông tin từ các tin đăng được dùng để so sánh', mixed: 'Dữ liệu mô phỏng và thông tin tin đăng' }[value] || 'Chưa có thông tin về nguồn dữ liệu');
+const format = (n: number) => n.toLocaleString('vi-VN', { maximumFractionDigits: 2 });
+const money = (n: number) => `${format(Math.round(n))} đ`;
+const source = (key: string) => ({
+  synthetic: 'Dữ liệu mô phỏng', observed: 'Dữ liệu từ tin đăng', mixed: 'Dữ liệu mô phỏng và tin đăng',
+}[key] || 'Chưa rõ nguồn dữ liệu');
 
-export default function FraudEvidenceReport({ assessment }: { assessment: FraudCheckResponse }) {
-  const report = getFraudEvidence(assessment.details);
-  if (!report) return <FraudScoreSummary assessment={assessment} />;
-  const { price, duplicate, keywords, quality } = report;
-  const components = [
-    { label: 'Chênh lệch giá thuê', score: price.available ? price.score : null, weight: report.weights.price },
-    { label: 'Mức độ giống tin khác', score: duplicate.checked ? duplicate.score : null, weight: report.weights.duplicate },
-    { label: 'Yêu cầu đặt cọc', score: keywords.score, weight: report.weights.keyword },
-  ];
-  return <div className="fraud-evidence" aria-label="Chi tiết đánh giá AI">
-    <FraudScoreSummary assessment={assessment} />
-    {assessment.reasons?.length > 0 && <section><h4>Những điểm cần lưu ý</h4><ul>{assessment.reasons.map((reason, i) => <li key={i}>{reason}</li>)}</ul></section>}
-    <section><h4>Những việc cần kiểm tra thêm</h4><ol>{report.actions.map(item => <li key={item}>{item}</li>)}</ol></section>
-    <section>
-      <h4>Giá thuê so với các phòng trong khu vực</h4>
-      <dl className="fraud-price-grid">
-        <div><dt>Giá thuê mỗi tháng</dt><dd>{money(price.current)}</dd></div>
-        <div><dt>Diện tích</dt><dd>{price.area === null ? 'Chưa có dữ liệu' : `${price.area.toLocaleString('vi-VN')} m²`}</dd></div>
-      </dl>
-      {price.available ? <>
-        <p><strong>Giá ước tính cho phòng có cùng diện tích: {money(price.reference)}/tháng</strong></p>
-        {price.percent !== null && <p className="fraud-price-difference">Giá trong tin này <strong>{price.percent === 0 ? 'tương đương mức ước tính' : `${price.percent > 0 ? 'cao hơn' : 'thấp hơn'} ${percent(Math.abs(price.percent))} so với mức ước tính`}</strong>{price.difference !== null && price.difference !== 0 ? ` (khoảng ${money(Math.abs(price.difference))}/tháng)` : ''}.</p>}
-        <details><summary>Mức giá so sánh này được tính như thế nào?</summary>
-          <small>Nguồn giá: {source(price.source)}{price.samples !== null ? ` · ${price.samples} phòng tại ${price.district}` : ''}</small>
-          {price.range && <p>Khi tính về cùng diện tích, một nửa số phòng trong dữ liệu có giá từ {money(price.range[0])} đến {money(price.range[1])}/tháng.</p>}
-          <p>Hệ thống sắp xếp giá mỗi mét vuông của các phòng trong quận, lấy mức ở giữa rồi tính theo diện tích của phòng này. Giá thực tế có thể khác tùy vị trí, nội thất và tiện ích.</p>
-          <small>{price.asOf ? `Thời điểm thu thập thông tin: ${price.asOf}.` : 'Chưa có thông tin xác nhận thời điểm thu thập dữ liệu.'}</small>
-        </details>
-      </> : <p>Chưa có đủ thông tin về giá phòng tại khu vực này để so sánh. Cần kiểm tra thêm các phòng gần đó có diện tích và tiện ích tương tự.</p>}
-    </section>
-    <section>
-      <h4>Nội dung có giống tin khác không?</h4>
-      {duplicate.checked ? <>
-        <p>Đã so sánh với {duplicate.count ?? '—'} tin. Mức độ giống với tin gần nhất: <strong>{percent(duplicate.similarity === null ? null : duplicate.similarity * 100)}</strong>.</p>
-        {duplicate.score !== null && duplicate.score > 0 && duplicate.title && <p>Tin có nội dung giống cần xem lại: “{duplicate.title}”{duplicate.id && <> · <a href={`/rooms/${encodeURIComponent(duplicate.id)}`} target="_blank" rel="noreferrer">Xem tin gốc</a></>}.</p>}
-      </> : <p>Hiện chưa thể so sánh nội dung với các tin khác. Chưa có kết quả để xác định tin có bị trùng hay không.</p>}
-      <p>{quality.descriptionLength ? 'Đã có mô tả phòng' : 'Chưa có mô tả phòng'} · {quality.imageCount ?? 0} ảnh được cung cấp · {quality.addressProvided ? 'Đã có địa chỉ' : 'Chưa có địa chỉ'}.</p>
-      <small>Ảnh phòng, địa chỉ thực tế và quyền cho thuê cần được kiểm tra thêm.</small>
-    </section>
-    <details className="fraud-scoring-details">
-      <summary>Xem cách tính điểm cảnh báo</summary>
-      {!report.outdated && <p>Điểm được tổng hợp từ ba nội dung dưới đây. Mỗi nội dung có mức ảnh hưởng khác nhau. Nếu có dấu hiệu cần chú ý, điểm tổng ít nhất là 35; nếu có dấu hiệu mạnh, điểm tổng ít nhất là 72.</p>}
-      <div className="fraud-score-table"><table><thead><tr><th>Nội dung kiểm tra</th><th>Mức ảnh hưởng</th><th>Điểm / 100</th><th>Điểm được cộng</th></tr></thead>
-        <tbody>{components.map(item => <tr key={item.label}><td>{item.label}</td><td>{percent(item.weight === null ? null : item.weight * 100)}</td><td>{item.score === null ? 'Chưa đánh giá' : (item.score * 100).toLocaleString('vi-VN', { maximumFractionDigits: 2 })}</td><td>{item.score === null || item.weight === null ? '—' : `${(item.score * item.weight * 100).toLocaleString('vi-VN', { maximumFractionDigits: 2 })} điểm`}</td></tr>)}</tbody>
-      </table></div>
-      {report.weightedScore !== null && <p>Tổng điểm trước điều chỉnh: {(report.weightedScore * 100).toLocaleString('vi-VN', { maximumFractionDigits: 2 })}/100.</p>}
-      {report.floorApplied && <p>Có dấu hiệu cần lưu ý nên điểm tổng được nâng lên ít nhất {(report.floor ?? .72) * 100}/100.</p>}
-      {report.adjustment !== null && <p>Điều chỉnh mức cảnh báo và làm tròn: {report.adjustment >= 0 ? '+' : ''}{report.adjustment.toLocaleString('vi-VN')} điểm. Kết quả: {Math.round(assessment.fraud_score * 100)}/100.</p>}
-      {!report.outdated && <>
-        <p>Điểm của từng nội dung được tính như sau, trước khi nhân với mức ảnh hưởng:</p>
-        <ul>
-          <li>Giá thấp hơn ít nhất 20% hoặc cao hơn ít nhất 20% so với mức ước tính: 25 điểm; thấp hơn ít nhất 35% hoặc cao hơn ít nhất 50%: 55 điểm; thấp hơn ít nhất 55% hoặc cao hơn ít nhất 150%: 85 điểm. Nếu đạt nhiều mức, lấy mức cao nhất. AI có thể tăng điểm khi phát hiện thêm bất thường về giá và diện tích.</li>
-          <li>Nội dung giống tin khác từ 75%: 35 điểm; từ 88%: 65 điểm.</li>
-          <li>Có cách diễn đạt yêu cầu đặt cọc cần lưu ý: 85 điểm.</li>
-        </ul>
-        <p>Cách tính này chỉ hỗ trợ sàng lọc tin đăng và cần được đánh giá thêm bằng dữ liệu thực tế.</p>
+const icons = { price: Banknote, duplicate: Copy, keyword: HandCoins };
+type Check = FraudPresentation['checks'][number];
+type Report = NonNullable<FraudPresentation['report']>;
+
+function Finding({ check, report, draft }: { check: Check; report: Report; draft: boolean }) {
+  const { price, duplicate, keywords } = report;
+  const { key, score } = check;
+  const flagged = score !== null && score > 0;
+  if (key === 'price') {
+    if (score === null) return <p>Chưa đủ dữ liệu để so sánh giá{price.district && ` tại ${price.district}`}. Hãy đối chiếu với phòng gần đó có diện tích tương tự.</p>;
+    return <>
+      <p>{price.current !== null && <strong>{money(price.current)}/tháng{price.area !== null && ` cho ${format(price.area)} m²`}. </strong>}
+        {price.percent !== null && price.percent !== 0
+          ? <>{price.percent > 0 ? 'Cao hơn' : 'Thấp hơn'} <strong>{format(Math.abs(price.percent))}%</strong>
+            {price.difference !== null && ` (${money(Math.abs(price.difference))})`} so với mức tham chiếu</>
+          : price.percent === 0 ? 'Bằng mức tham chiếu' : 'Mức tham chiếu'}{price.reference !== null && ` ${money(price.reference)}/tháng`}{price.district && ` tại ${price.district}`}.</p>
+      <p className="fraud-caption">{source(price.source)}{price.samples !== null && ` từ ${format(price.samples)} mẫu`}. Giá thực tế còn tùy vị trí, nội thất và tiện ích.</p>
+      {flagged && <p className="fraud-advice">{draft
+        ? <>Kiểm tra đơn vị giá và diện tích. Nếu giá đã đúng, hãy giải thích các khoản phí trong mô tả. <a href="#listing-price">Xem lại giá</a></>
+        : 'Đối chiếu giá, diện tích và các khoản phí với thông tin chủ nhà cung cấp.'}</p>}
+    </>;
+  }
+  if (key === 'duplicate') {
+    if (score === null || duplicate.similarity === null) return <p>{duplicate.count === 0 ? 'Chưa có tin khác để đối chiếu.' : 'Chưa đối chiếu được với các tin khác.'} Chưa thể kết luận về độ trùng lặp.</p>;
+    return <>
+      <p>Mức tương đồng cao nhất là <strong>{format(duplicate.similarity * 100)}%</strong>{duplicate.count !== null && ` trong ${format(duplicate.count)} tin đã so sánh`}.
+        {duplicate.source !== 'observed' && ` ${source(duplicate.source)}.`}</p>
+      {flagged && <>
+        <p>{duplicate.title && <>Tin tương tự “{duplicate.title}”. </>}
+          {duplicate.id && duplicate.source === 'observed' && <a href={`/rooms/${encodeURIComponent(duplicate.id)}`} target="_blank" rel="noreferrer">
+            Xem tin để đối chiếu <ExternalLink size={13} aria-hidden="true" /></a>}</p>
+        <p className="fraud-advice">{draft
+          ? <>Nêu đặc điểm riêng của phòng, vị trí và tiện ích thực tế. <a href="#listing-description">Sửa mô tả</a></>
+          : 'So sánh địa chỉ và thông tin liên hệ để phân biệt tin đăng lại với các tin dùng chung mẫu.'}</p>
       </>}
-    </details>
-    <details><summary>Những điều AI chưa thể xác minh</summary><ul>{report.limitations.map(item => <li key={item}>{item}</li>)}</ul></details>
-  </div>;
+    </>;
+  }
+  if (score === null) return <p>Chưa có kết quả rà soát yêu cầu đặt cọc trong tiêu đề và mô tả.</p>;
+  if (!flagged) return <p>Chưa thấy cách diễn đạt đáng ngờ về tiền cọc trong tiêu đề và mô tả.</p>;
+  return <>
+    <p>Phát hiện dấu hiệu {keywords.matches.length ? keywords.matches.join(', ') : 'yêu cầu đặt cọc cần xác minh'}.</p>
+    <p className="fraud-advice">{draft
+      ? <>Ghi rõ số tiền, thời điểm và điều kiện hoàn cọc. Xem lại <a href="#listing-title">tiêu đề</a> và <a href="#listing-description">mô tả</a>.</>
+      : 'Xác minh thời điểm yêu cầu chuyển tiền và điều kiện hoàn cọc với chủ nhà.'}</p>
+  </>;
+}
+
+function Scoring({ result }: { result: FraudPresentation }) {
+  const { report, checks, points } = result;
+  if (!report || report.outdated) return null;
+  return <details>
+    <summary>Cách tính điểm cảnh báo <ChevronDown size={17} aria-hidden="true" /></summary>
+    <div className="fraud-detail">
+      <p>Mỗi điểm thành phần được nhân với trọng số tương ứng.
+        {result.missing.length > 0 && ' Mục thiếu dữ liệu chưa được đánh giá. Các mục còn lại vẫn có thể tạo cảnh báo.'}</p>
+      <dl className="fraud-calculation">
+        {checks.map(({ key, label, score, weight }) => <div key={key}>
+          <dt>{label}</dt>
+          <dd>{score === null ? 'Chưa đánh giá' : weight === null ? 'Thiếu trọng số'
+            : `${format(score * 100)} × ${format(weight * 100)}% = ${format(score * weight * 100)} điểm`}</dd>
+        </div>)}
+        {points !== null && <>
+          {report.weightedScore !== null && <div><dt>Tổng trước điều chỉnh</dt><dd>{format(report.weightedScore * 100)} điểm</dd></div>}
+          {report.adjustment !== null && report.adjustment !== 0 && <div>
+            <dt>{report.floorApplied ? 'Áp dụng mức sàn và làm tròn' : 'Làm tròn'}</dt>
+            <dd>{report.adjustment > 0 && '+'}{format(report.adjustment)} điểm</dd>
+          </div>}
+          <div><dt>Điểm cuối cùng</dt><dd>{points}/100</dd></div>
+        </>}
+      </dl>
+      <p>Nếu một mục đạt từ 55 điểm, tổng ít nhất là 35. Nếu một mục đạt từ 75 điểm, tổng ít nhất là 72. Hệ thống giữ tổng cao hơn mức sàn.</p>
+      <ul>
+        <li>Giá thấp hơn mức tham chiếu từ 20%, 35%, 55% tương ứng 25, 55, 85 điểm. Với giá cao hơn, các ngưỡng là 20%, 50%, 150%. Mô hình có thể tăng điểm nếu giá và diện tích bất thường.</li>
+        <li>Độ tương đồng từ 75% được tính 35 điểm, từ 88% được tính 65 điểm.</li>
+        <li>Khớp một hoặc nhiều quy tắc cảnh báo về tiền cọc được tính 85 điểm.</li>
+      </ul>
+    </div>
+  </details>;
+}
+
+export default function FraudEvidenceReport({ assessment, draft = false }: { assessment: FraudCheckResponse; draft?: boolean }) {
+  const result = getFraudPresentation(assessment);
+  const { report, checks } = result;
+  const { price, quality } = report ?? {};
+  return <section className="fraud-evidence" aria-label="Đánh giá rủi ro tin đăng bằng AI">
+    <FraudScoreSummary result={result} />
+    {report && price && quality && <>
+      <ul className="fraud-checks">
+        {checks.map(check => {
+          const Icon = icons[check.key];
+          const state = check.score === null ? 'missing' : check.score > 0 ? 'flag' : 'clear';
+          return <li key={check.key} className={`fraud-check fraud-check-${state}`}>
+            <Icon size={19} aria-hidden="true" />
+            <div>
+              <div className="fraud-check-heading">
+                <strong>{check.label}</strong>
+                <span>{{ missing: 'Thiếu dữ liệu', flag: 'Cần xem lại', clear: 'Chưa có cảnh báo' }[state]}</span>
+              </div>
+              <Finding check={check} report={report} draft={draft} />
+            </div>
+          </li>;
+        })}
+      </ul>
+      <p className="fraud-caption fraud-quality">
+        {quality.descriptionLength === 0 && 'Thiếu mô tả. '}
+        {quality.imageCount === 0 && 'Chưa có ảnh phòng. '}
+        {quality.addressProvided === false && 'Thiếu địa chỉ. '}
+        AI chưa xác minh ảnh, địa chỉ thực tế và quyền cho thuê.
+      </p>
+      <Scoring result={result} />
+    </>}
+    {(report || assessment.reasons?.length > 0) && <details>
+      <summary>Căn cứ và giới hạn đánh giá <ChevronDown size={17} aria-hidden="true" /></summary>
+      <div className="fraud-detail">
+        {price?.available && <>
+          <p>Giá tham chiếu lấy trung vị giá mỗi m² trong quận nhân với diện tích phòng.
+            {price.medianPerM2 !== null && price.area !== null && price.reference !== null &&
+              ` ${money(price.medianPerM2)}/m² × ${format(price.area)} m² ≈ ${money(price.reference)}/tháng.`}</p>
+          {price.range && <p>Một nửa số phòng trong mẫu có giá từ {money(price.range[0])} đến {money(price.range[1])}/tháng khi quy về cùng diện tích.</p>}
+          <p>{price.asOf ? `Thời điểm thu thập dữ liệu giá ${price.asOf}.` : 'Chưa xác định được thời điểm thu thập dữ liệu giá.'}</p>
+        </>}
+        {assessment.reasons?.length > 0 && <><strong>Ghi nhận của AI</strong><ul>{assessment.reasons.map((reason, i) => <li key={i}>{reason}</li>)}</ul></>}
+        {!!report?.actions.length && <><strong>Việc cần xác minh</strong><ul>{report.actions.map((action, i) => <li key={i}>{action}</li>)}</ul></>}
+        {!!report?.limitations.length && <><strong>Giới hạn</strong><ul>{report.limitations.map((note, i) => <li key={i}>{note}</li>)}</ul></>}
+      </div>
+    </details>}
+  </section>;
 }

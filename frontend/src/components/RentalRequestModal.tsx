@@ -159,7 +159,7 @@ export const RentalRequestModal: React.FC<RentalRequestModalProps> = ({
                   <span>Yêu cầu xác thực danh tính điện tử eKYC</span>
                 </div>
                 <div style={{ lineHeight: 1.5, color: '#78350f' }}>
-                  Để hợp đồng thuê phòng có giá trị pháp lý và bảo vệ quyền lợi đặt cọc của bạn, hệ thống yêu cầu xác thực người dùng thật qua CCCD &amp; nhận diện khuôn mặt (VNPT eKYC &gt; 85%). Sau khi chủ phòng chấp nhận, bạn mới có thể thanh toán cọc và ký hợp đồng.
+                  SmartRental yêu cầu xác thực danh tính trước khi gửi yêu cầu thuê. Sau khi chủ phòng đồng ý, hãy đọc dự thảo và kiểm tra các khoản phí trước khi đặt cọc.
                 </div>
                 <button
                   type="button"
@@ -350,20 +350,22 @@ export const RentalRequestModal: React.FC<RentalRequestModalProps> = ({
                 }}
               />
               <span style={{ fontSize: '12px', color: '#64748b', marginTop: '4px', display: 'block' }}>
-                Bằng chữ: <strong>{depositAmount ? depositAmount.toLocaleString('vi-VN') : 0} đồng</strong>
+                Tiền cọc được ghi riêng với tiền thuê tháng đầu.
               </span>
             </div>
 
             {/* Ghi chú / Điều khoản mong muốn */}
             <div style={{ marginBottom: '18px' }}>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
-                Ghi chú / Yêu cầu gửi tới Chủ nhà:
+              <label htmlFor="rental-terms" style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
+                Đề xuất thỏa thuận bổ sung (Điều 9)
               </label>
               <textarea
+                id="rental-terms"
+                aria-describedby="rental-terms-help"
                 value={terms}
                 onChange={(e) => setTerms(e.target.value)}
                 rows={3}
-                placeholder="Ví dụ: Dự kiến 2 người ở, có 1 xe máy, dọn vào cuối tuần này..."
+                placeholder="Ví dụ, tiền thuê đã gồm internet và một chỗ để xe máy."
                 style={{
                   width: '100%',
                   padding: '10px 12px',
@@ -374,6 +376,9 @@ export const RentalRequestModal: React.FC<RentalRequestModalProps> = ({
                   resize: 'vertical',
                 }}
               />
+              <small id="rental-terms-help" style={{ display: 'block', color: '#475569', marginTop: 4 }}>
+                Nội dung này sẽ được đưa vào hợp đồng để hai bên xem trước khi ký. Hãy ghi rõ các khoản phí, tiện ích đi kèm hoặc điều kiện bàn giao cần thống nhất.
+              </small>
             </div>
 
             {/* Bảng tóm tắt tài chính */}
@@ -391,7 +396,7 @@ export const RentalRequestModal: React.FC<RentalRequestModalProps> = ({
                 <strong style={{ color: '#0f172a' }}>{room.price?.toLocaleString('vi-VN')} đ/tháng</strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px', color: '#475569' }}>
-                <span>Tiền cọc giữ phòng (hoàn lại khi hết HĐ):</span>
+                <span>Tiền đặt cọc đề xuất</span>
                 <strong style={{ color: '#0f172a' }}>{depositAmount?.toLocaleString('vi-VN')} đ</strong>
               </div>
               <div
@@ -404,7 +409,7 @@ export const RentalRequestModal: React.FC<RentalRequestModalProps> = ({
                   color: '#167c5a',
                 }}
               >
-                <span>Tổng khoản tiền chuẩn bị đợt đầu:</span>
+                <span>Dự tính tiền cọc và một tháng thuê</span>
                 <span>{(room.price + depositAmount).toLocaleString('vi-VN')} đ</span>
               </div>
             </div>

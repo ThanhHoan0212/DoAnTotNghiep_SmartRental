@@ -9,6 +9,7 @@ import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceDictionary;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream;
 import org.apache.pdfbox.pdmodel.interactive.form.PDSignatureField;
+import org.apache.pdfbox.util.Matrix;
 
 import java.awt.Color;
 import java.io.ByteArrayOutputStream;
@@ -37,6 +38,7 @@ final class ContractPdfLayout {
     private static final Color INK = new Color(28, 38, 36);
     private static final Color MUTED = new Color(74, 91, 85);
     private static final Color GREEN = new Color(21, 77, 58);
+    private static final Color SIGNATURE_BLUE = new Color(26, 64, 137);
     private static final Color PALE_GREEN = new Color(237, 245, 240);
     private static final Color RULE = new Color(190, 209, 198);
     private static final Color AMBER = new Color(119, 65, 16);
@@ -78,31 +80,40 @@ final class ContractPdfLayout {
 
     private record Row(String text, Style style, float top, float paddingTop, float paddingBottom) {}
 
-    byte[] render(String code, String content, boolean sandbox, boolean hostedUat, Contract receipt) throws IOException {
+    record Receipt(Contract contract, String signedLabel, String banner) {}
+
+    byte[] render(String code, String content, boolean sandbox, boolean hostedUat, Receipt receipt) throws IOException {
         try (var document = new PDDocument()) {
+            String banner = receipt != null && receipt.banner() != null ? receipt.banner()
+                    : hostedUat ? "BẢN THỬ NGHIỆM - VNPT SMARTCA DEMO (UAT)"
+                    : sandbox ? "BẢN MÔ PHỎNG - KHÔNG CHỨA CHỮ KÝ SỐ SMARTCA THẬT" : null;
             var fonts = new Fonts(loadFont(document, "Regular"), loadFont(document, "Bold"));
-            document.getDocumentInformation().setTitle("Hợp đồng thuê phòng " + code);
+            boolean draft = receipt != null && RentalAgreementText.isDraft(receipt.contract());
+            String reference = (draft ? "Mã yêu cầu " : "Mã hợp đồng ") + code;
+            document.getDocumentInformation().setTitle((draft ? "Dự thảo " : "Hợp đồng thuê phòng ") + code);
             var pages = paginate(content, fonts);
             var last = pages.get(pages.size() - 1);
-            if (!last.isEmpty()) {
+            if (!draft && !last.isEmpty()) {
                 Row row = last.get(last.size() - 1);
                 if (row.top() - row.style().leading - row.paddingTop() - row.paddingBottom()
                         < BOTTOM + BOX_HEIGHT + 16) pages.add(List.of());
             }
-            document.getDocumentInformation().setCustomMetadataValue(SIGNING_AREA, "1");
+            if (receipt == null) document.getDocumentInformation().setCustomMetadataValue(SIGNING_AREA, "1");
             for (int i = 0; i < pages.size(); i++) {
                 var page = new PDPage(PDRectangle.A4);
                 document.addPage(page);
                 try (var stream = new PDPageContentStream(document, page)) {
-                    drawPage(stream, fonts, pages.get(i), code, sandbox, hostedUat, i + 1, pages.size());
-                    if (i == pages.size() - 1) {
+                    drawPage(stream, fonts, pages.get(i), reference, banner, i + 1, pages.size());
+                    if (!draft && i == pages.size() - 1) {
+                        Contract contract = receipt == null ? null : receipt.contract();
                         for (boolean tenant : new boolean[]{false, true}) {
-                            Instant at = receipt == null ? null : tenant ? receipt.getTenantSignedAt() : receipt.getLandlordSignedAt();
-                            String name = at == null ? "" : (tenant ? receipt.getTenant() : receipt.getLandlord()).getFullName();
-                            String txn = at == null ? "" : tenant ? receipt.getTenantSignTxnId() : receipt.getLandlordSignTxnId();
+                            Instant at = contract == null ? null : tenant ? contract.getTenantSignedAt() : contract.getLandlordSignedAt();
+                            var signer = at == null ? null : tenant ? contract.getTenant() : contract.getLandlord();
+                            String name = signer == null ? "" : signer.getFullName();
+                            String txn = at == null ? "" : tenant ? contract.getTenantSignTxnId() : contract.getLandlordSignTxnId();
                             drawBox(stream, fonts, xFor(tenant), BOTTOM, tenant, name,
-                                    at == null ? (receipt == null ? "" : "Chưa ký") : sandbox ? "Đã ký mô phỏng" : "Đã ghi nhận ký (hồ sơ cũ)",
-                                    at == null ? "" : SIGN_TIME.format(at) + " (GMT+7)", txn);
+                                    at == null ? (receipt == null ? "" : "Chưa ký") : receipt.signedLabel(),
+                                    at == null ? "" : SIGN_TIME.format(at) + " (GMT+7)", txn, sandbox || hostedUat);
                         }
                     }
                 }
@@ -118,28 +129,59 @@ final class ContractPdfLayout {
     }
 
     private static void drawBox(PDPageContentStream stream, Fonts fonts, float x, float y, boolean tenant,
-                                String name, String status, String when, String reference) throws IOException {
-        rectangle(stream, PALE_GREEN, x, y, BOX_WIDTH, BOX_HEIGHT);
-        rectangle(stream, GREEN, x, y + BOX_HEIGHT - 3, BOX_WIDTH, 3);
-        write(stream, fonts.bold, 9, GREEN, x + 10, y + 84, tenant ? "BÊN B · BÊN THUÊ" : "BÊN A · BÊN CHO THUÊ");
-        write(stream, fonts.bold, 10, INK, x + 10, y + 68, status);
-        if (name != null && !name.isBlank()) {
-            var lines = wrap(name.replaceAll("\\p{Cc}", " ").strip(), fonts.bold, 9, BOX_WIDTH - 20);
-            for (int i = 0; i < Math.min(2, lines.size()); i++)
-                write(stream, fonts.bold, 9, INK, x + 10, y + 53 - i * 12, lines.get(i));
+                                String name, String status, String when, String reference, boolean demo) throws IOException {
+        boolean signed = !when.isEmpty();
+        Color accent = !signed ? MUTED : demo ? AMBER : GREEN;
+        rectangle(stream, signed && demo ? PALE_AMBER : PALE_GREEN, x, y, BOX_WIDTH, BOX_HEIGHT);
+        rectangle(stream, accent, x, y + BOX_HEIGHT - 3, BOX_WIDTH, 3);
+        String role = tenant ? "BÊN B · BÊN THUÊ" : "BÊN A · BÊN CHO THUÊ";
+        write(stream, fonts.bold, 9, accent, x + 10, y + 86, signed ? "CHỮ KÝ " + role : role);
+        if (!signed) {
+            write(stream, fonts.regular, 10, MUTED, x + 10, y + 53, status);
+            return;
         }
-        write(stream, fonts.regular, 8, MUTED, x + 10, y + 25, when);
+        drawSigningMark(stream, accent, x + 11, y + 55);
+        String signer = name == null || name.isBlank() ? "Chưa có họ tên" : name.replaceAll("\\p{Cc}", " ").strip();
+        float maxWidth = BOX_WIDTH - 54;
+        float size = Math.max(10, Math.min(14, maxWidth / width(fonts.bold, 1, signer)));
+        var lines = wrap(signer, fonts.bold, size, maxWidth);
+        for (int i = 0; i < Math.min(2, lines.size()); i++) {
+            write(stream, fonts.bold, size, SIGNATURE_BLUE, x + 41, y + (lines.size() == 1 ? 61 : 68) - i * 13, lines.get(i));
+        }
+        rectangle(stream, accent, x + 10, y + 48, BOX_WIDTH - 20, 0.5f);
+        write(stream, fonts.bold, 9, accent, x + 10, y + 35, status);
+        write(stream, fonts.regular, 8, MUTED, x + 10, y + 22, when);
         if (reference != null && !reference.isBlank()) {
             stream.beginText();
             stream.setFont(fonts.regular, 7);
-            stream.newLineAtOffset(x + 10, y + 11);
+            stream.newLineAtOffset(x + 10, y + 9);
             // Keep transaction IDs copyable even when the font would substitute an "ff" ligature.
             stream.showTextWithPositioning(wrap(reference, fonts.regular, 7, BOX_WIDTH - 20).get(0).split(""));
             stream.endText();
         }
     }
 
-    // The widget is part of the revision sent to SmartCA. Never rewrite an already signed PDF.
+    private static void drawSigningMark(PDPageContentStream stream, Color color, float x, float y) throws IOException {
+        stream.saveGraphicsState();
+        stream.setStrokingColor(color);
+        stream.setLineWidth(1.5f);
+        stream.setLineJoinStyle(1);
+        stream.setLineCapStyle(1);
+        stream.moveTo(x + 10, y + 22);
+        stream.lineTo(x + 19, y + 18);
+        stream.lineTo(x + 19, y + 11);
+        stream.curveTo(x + 19, y + 6, x + 15, y + 2, x + 10, y);
+        stream.curveTo(x + 5, y + 2, x + 1, y + 6, x + 1, y + 11);
+        stream.lineTo(x + 1, y + 18);
+        stream.closeAndStroke();
+        stream.moveTo(x + 6, y + 11);
+        stream.lineTo(x + 9, y + 8);
+        stream.lineTo(x + 14, y + 14);
+        stream.stroke();
+        stream.restoreGraphicsState();
+    }
+
+    // Both representations must be part of the same revision sent to SmartCA.
     static void showSignature(PDDocument doc, PDSignatureField field, boolean tenant, String name,
                               String transactionId, boolean uat) throws IOException {
         if (!"1".equals(doc.getDocumentInformation().getCustomMetadataValue(SIGNING_AREA))) return;
@@ -150,8 +192,16 @@ final class ContractPdfLayout {
         var fonts = new Fonts(loadFont(doc, "Regular"), loadFont(doc, "Bold"));
         try (var stream = new PDPageContentStream(doc, appearance)) {
             drawBox(stream, fonts, 0, 0, tenant, name, uat ? "Đã ký thử nghiệm · SmartCA UAT" : "Đã ký số · VNPT SmartCA",
-                    "Mã giao dịch ký", transactionId);
+                    "Yêu cầu ký " + SIGN_TIME.format(field.getSignature().getSignDate().toInstant()) + " (GMT+7)", transactionId, uat);
         }
+        // Viewers and print drivers may skip annotations. Reuse the exact widget artwork
+        // in the page content before hashing, leaving all prior signed bytes untouched.
+        var page = doc.getPage(doc.getNumberOfPages() - 1);
+        try (var stream = new PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true)) {
+            stream.transform(Matrix.getTranslateInstance(xFor(tenant), BOTTOM));
+            stream.drawForm(appearance);
+        }
+        page.getCOSObject().setNeedToBeUpdated(true);
         var dictionary = new PDAppearanceDictionary();
         dictionary.setNormalAppearance(appearance);
         widget.setAppearance(dictionary);
@@ -186,7 +236,7 @@ final class ContractPdfLayout {
             var lines = wrap(line, fonts.forStyle(style), style.size, panel ? WIDTH - 2 * PANEL_INSET : WIDTH);
             float before = gap + style.before;
             float minimumBlockHeight = lines.size() * style.leading;
-            if (panel) minimumBlockHeight += 24 + Style.BODY.leading;
+            if (panel) minimumBlockHeight += 10 + 4 * Style.BODY.leading;
             boolean followsHeading = !page.isEmpty() && page.get(page.size() - 1).style() == Style.SECTION_TITLE;
             // Keep short paragraphs intact and leave room for text under a section heading.
             if (!page.isEmpty() && (panel || !followsHeading && lines.size() <= 3) && minimumBlockHeight < TOP - BOTTOM
@@ -254,18 +304,15 @@ final class ContractPdfLayout {
         return lines;
     }
 
-    private static void drawPage(PDPageContentStream stream, Fonts fonts, List<Row> page, String code,
-                                 boolean sandbox, boolean hostedUat, int pageNumber, int total) throws IOException {
+    private static void drawPage(PDPageContentStream stream, Fonts fonts, List<Row> page, String reference,
+                                 String banner, int pageNumber, int total) throws IOException {
         write(stream, fonts.bold, 12, GREEN, LEFT, 795, "SmartRental");
-        String reference = "Mã hợp đồng " + code;
         writeRight(stream, fonts.regular, 9, MUTED, 796, reference);
         rule(stream, 782);
 
-        if (sandbox || hostedUat) {
+        if (banner != null) {
             rectangle(stream, PALE_AMBER, LEFT, 758, WIDTH, 17);
-            write(stream, fonts.bold, 8.5f, AMBER, LEFT + PANEL_INSET, 764,
-                    hostedUat ? "BẢN THỬ NGHIỆM - VNPT SMARTCA DEMO (UAT)"
-                            : "BẢN MÔ PHỎNG - KHÔNG CHỨA CHỮ KÝ SỐ SMARTCA THẬT");
+            write(stream, fonts.bold, 8.5f, AMBER, LEFT + PANEL_INSET, 764, banner);
         }
 
         for (Row row : page) {
@@ -314,7 +361,10 @@ final class ContractPdfLayout {
         stream.beginText();
         stream.setFont(font, size);
         stream.newLineAtOffset(x, y);
-        stream.showText(text);
+        // The embedded font's fi/fl/ff ligatures have no Unicode mapping in PDFBox.
+        // Keep the letters searchable and copyable in names, email addresses and amenities.
+        if (text.indexOf('f') >= 0) stream.showTextWithPositioning(text.split("(?<=f)"));
+        else stream.showText(text);
         stream.endText();
     }
 }

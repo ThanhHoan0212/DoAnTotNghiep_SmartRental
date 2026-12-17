@@ -131,6 +131,17 @@ export interface RentalPriceEstimate {
   sameWardCount: number;
   knownFurnishingCount: number;
   amenityMatchCount: number;
+  examples?: RentalPriceExample[];
+}
+
+export interface RentalPriceExample {
+  id: string;
+  title: string;
+  ward?: string | null;
+  area: number;
+  price: number;
+  adjustedPrice: number;
+  matchedAmenities: number;
 }
 
 export interface DistrictOverview {
