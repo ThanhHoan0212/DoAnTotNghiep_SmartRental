@@ -14,7 +14,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@WebMvcTest({AdminController.class, SupportController.class})
+@WebMvcTest({AdminController.class, SupportController.class, RoomController.class})
 @Import({SecurityConfig.class, CorsConfig.class, JwtAuthenticationFilter.class,
         JwtAuthenticationEntryPoint.class, CustomAccessDeniedHandler.class})
 class AdminAuthorizationTest {
@@ -22,6 +22,7 @@ class AdminAuthorizationTest {
     @MockBean AdminOperationsService operations;
     @MockBean AdminAnalyticsService analytics;
     @MockBean RoomService roomService;
+    @MockBean RoomViewService roomViewService;
     @MockBean JwtTokenProvider tokens;
     @MockBean UserDetailsServiceImpl details;
 
@@ -39,6 +40,23 @@ class AdminAuthorizationTest {
     @Test @WithMockUser(roles = "ADMIN") void adminCanReadReports() throws Exception {
         mvc.perform(get("/api/v1/admin/analytics")).andExpect(status().isOk());
     }
+
+    private static final String NEW_ROOM = """
+            {"title":"Phòng trọ Bình Thạnh","price":3500000,"area":25,
+             "address":"123 Điện Biên Phủ","district":"Bình Thạnh"}
+            """;
+
+    @Test @WithMockUser(roles = "ADMIN") void adminCannotCreateRoom() throws Exception {
+        mvc.perform(post("/api/v1/rooms").contentType("application/json").content(NEW_ROOM))
+                .andExpect(status().isForbidden());
+        org.mockito.Mockito.verifyNoInteractions(roomService);
+    }
+
+    @Test @WithMockUser(roles = "LANDLORD") void landlordCanSubmitRoom() throws Exception {
+        mvc.perform(post("/api/v1/rooms").contentType("application/json").content(NEW_ROOM))
+                .andExpect(status().isCreated());
+    }
+
     @Test void anonymousCannotSubmitComplaints() throws Exception {
         mvc.perform(post("/api/v1/complaints").contentType("application/json").content("{}"))
                 .andExpect(status().isUnauthorized());

@@ -16,27 +16,28 @@ export default function Header() {
   const [badgeState, setBadgeState] = useState({ owner: '', data: EMPTY_BADGES });
   const headerRef = useRef<HTMLElement>(null);
   const navigate = useNavigate();
-  const isLandlord = user?.role === 'LANDLORD' || user?.role === 'ADMIN';
+  const isLandlord = user?.role === 'LANDLORD';
   const badges = badgeState.owner === user?.id ? badgeState.data : EMPTY_BADGES;
   const closeMenus = () => { setDropdownOpen(false); setNavigationOpen(false); };
 
   useEffect(() => {
     if (!isAuthenticated || !user?.id) return;
-    let active = true;
+    let generation = 0;
     const owner = user.id;
     const refresh = async () => {
+      const request = ++generation;
       try {
         const data = await notificationService.getNavBadges();
-        if (active) setBadgeState({ owner, data });
+        if (request === generation) setBadgeState({ owner, data });
       } catch { /* Navigation remains usable when badge refresh fails. */ }
     };
     void refresh();
-    const interval = window.setInterval(refresh, 20000);
-    window.addEventListener('smartrental:notifications-updated', refresh);
+    const unsubscribe = notificationService.onUpdate(refresh);
+    const disconnect = notificationService.watchUpdates();
     return () => {
-      active = false;
-      window.clearInterval(interval);
-      window.removeEventListener('smartrental:notifications-updated', refresh);
+      generation++;
+      unsubscribe();
+      disconnect();
     };
   }, [isAuthenticated, user?.id]);
 
@@ -72,7 +73,7 @@ export default function Header() {
       <nav id="site-navigation" className={`nav site-navigation ${navigationOpen ? 'is-open' : ''}`} aria-label="Điều hướng chính">
         <NavLink to="/rooms" onClick={closeMenus}>Tìm phòng</NavLink>
         <NavLink to="/favorites" onClick={closeMenus}>Đã lưu</NavLink>
-        {isLandlord && <NavLink to="/my-rooms" onClick={closeMenus}>Tin của tôi</NavLink>}
+        {(isLandlord || user?.role === 'ADMIN') && <NavLink to="/my-rooms" onClick={closeMenus}>Tin của tôi</NavLink>}
         {isLandlord && <NavLink to="/post-room" className="navigation-post" onClick={closeMenus}>Đăng tin mới</NavLink>}
         {isAuthenticated && <>
           <NavLink to="/contracts" className="nav-item-badge-wrap" onClick={closeMenus}>Hợp đồng{count(badges.newContractsCount, 'hợp đồng mới')}</NavLink>
@@ -82,7 +83,7 @@ export default function Header() {
       </nav>
       <div className="header-actions">
         {isLandlord && <Link to="/post-room" className="btn btn-primary header-post" onClick={closeMenus}>Đăng tin</Link>}
-        {isAuthenticated && <NotificationBell />}
+        {isAuthenticated && <NotificationBell key={user?.id} unreadCount={badges.totalUnreadCount} />}
         {isAuthenticated && user ? <div className="user-menu">
           <button type="button" className="header-account" onClick={() => { setDropdownOpen(!dropdownOpen); setNavigationOpen(false); }}
             aria-label={`Tài khoản ${user.fullName}`} aria-expanded={dropdownOpen} aria-controls="header-account-menu">

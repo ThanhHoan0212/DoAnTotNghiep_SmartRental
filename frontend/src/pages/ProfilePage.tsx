@@ -345,7 +345,11 @@ export default function ProfilePage() {
                   <div style={{ fontSize: '13px', color: user?.isIdentityVerified ? '#15803d' : '#b45309', marginTop: '2px' }}>
                     {user?.isIdentityVerified
                       ? `Số CCCD: ${user.idCardNumber || '***'} • Chủ thẻ: ${user.idCardName || user.fullName} • Ngày duyệt: ${user.ekycVerifiedAt ? new Date(user.ekycVerifiedAt).toLocaleDateString('vi-VN') : 'Đã xác thực'}`
-                      : 'Bạn cần hoàn tất định danh eKYC qua CCCD và khuôn mặt (> 85%) để đăng tin hoặc gửi yêu cầu thuê phòng.'}
+                      : user?.role === 'LANDLORD'
+                        ? 'Bạn cần xác thực danh tính bằng CCCD và ảnh khuôn mặt trước khi đăng tin.'
+                        : user?.role === 'TENANT'
+                          ? 'Bạn cần xác thực danh tính bằng CCCD và ảnh khuôn mặt trước khi gửi yêu cầu thuê phòng.'
+                          : 'Bạn có thể xác thực danh tính bằng CCCD và ảnh khuôn mặt.'}
                   </div>
                 </div>
               </div>

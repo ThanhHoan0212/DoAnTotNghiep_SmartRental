@@ -77,10 +77,10 @@ type MyRoomsProps = { assistantSlot: (node: HTMLDivElement | null) => void };
 
 export default function MyRoomsPage({ assistantSlot }: MyRoomsProps) {
   const { user } = useAuth();
-  return user ? <MyRooms key={user.id} assistantSlot={assistantSlot} /> : null;
+  return user ? <MyRooms key={user.id} assistantSlot={assistantSlot} canCreate={user.role === 'LANDLORD'} /> : null;
 }
 
-function MyRooms({ assistantSlot }: MyRoomsProps) {
+function MyRooms({ assistantSlot, canCreate }: MyRoomsProps & { canCreate: boolean }) {
   const { confirmAction } = useAppDialog();
   const [params, setParams] = useSearchParams();
   const [revision, setRevision] = useState(0);
@@ -185,7 +185,7 @@ function MyRooms({ assistantSlot }: MyRoomsProps) {
     }
   }
 
-  const post = <Link className="btn btn-primary" to="/post-room"><Plus size={19} />Đăng phòng mới</Link>;
+  const post = canCreate && <Link className="btn btn-primary" to="/post-room"><Plus size={19} />Đăng phòng mới</Link>;
   const empty = result.rooms?.length === 0;
   return <main className="container my-rooms">
     <header className="listings-header">
@@ -248,7 +248,7 @@ function MyRooms({ assistantSlot }: MyRoomsProps) {
     {loading && !result.rooms && <div className="page-loading" role="status"><span className="page-loading-indicator" /> Đang tải tin đăng…</div>}
     {result.rooms && <section className={`listings-results${list ? ' is-list' : ''}`} aria-label="Danh sách tin đăng" aria-busy={loading}>
       {!visible.length && <div className="listings-empty">
-        {empty ? <><HousePlus /><h2>Bạn chưa đăng phòng nào</h2><p>Tạo tin đầu tiên để người thuê tìm thấy phòng của bạn.</p>{post}</>
+        {empty ? <><HousePlus /><h2>Chưa có tin đăng</h2>{canCreate && <p>Tạo tin đầu tiên để người thuê tìm thấy phòng của bạn.</p>}{post}</>
           : <><SearchX /><h2>Không có tin phù hợp</h2><p>Thử từ khóa khác hoặc xem tất cả tin đăng.</p>
             <button className="btn btn-outline" onClick={() => change({ status: '', q: '' })}>Xóa bộ lọc</button></>}
       </div>}

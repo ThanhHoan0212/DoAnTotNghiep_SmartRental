@@ -15,6 +15,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 
@@ -41,6 +42,9 @@ class NotificationServiceTest {
 
     @Mock
     private UserRepository userRepository;
+
+    @Mock
+    private ApplicationEventPublisher events;
 
     @InjectMocks
     private NotificationServiceImpl notificationService;
@@ -107,6 +111,7 @@ class NotificationServiceTest {
 
         // Xác nhận đã lưu log cho 3 kênh
         verify(channelLogRepository, times(3)).save(any(NotificationChannelLog.class));
+        verify(events).publishEvent(new NotificationStream.Changed(recipient.getId()));
     }
 
     @Test
@@ -132,6 +137,33 @@ class NotificationServiceTest {
 
         assertNull(result);
         verify(notificationRepository, never()).save(any(Notification.class));
+        verifyNoInteractions(events);
+    }
+
+    @Test
+    void disabledInAppKeepsDeliveryLogsWithoutSignallingTheInbox() {
+        when(userRepository.findById(recipient.getId())).thenReturn(Optional.of(recipient));
+        when(preferenceRepository.findByUserId(recipient.getId())).thenReturn(Optional.of(
+                NotificationPreference.builder().user(recipient).inAppEnabled(false).smsEnabled(false).build()));
+        when(notificationRepository.save(any(Notification.class))).thenAnswer(i -> i.getArgument(0));
+
+        var saved = notificationService.sendNotification(SendNotificationCommand.builder()
+                .recipientId(recipient.getId()).type(NotificationType.SYSTEM).title("Tin").content("Mới").build());
+
+        assertEquals("EMAIL", saved.getChannelsSent());
+        verifyNoInteractions(events);
+    }
+
+    @Test
+    void bulkReadAndDeleteSignalOnlyWhenSomethingChanged() {
+        when(userRepository.findByEmail(recipient.getEmail())).thenReturn(Optional.of(recipient));
+        when(notificationRepository.markAllAsReadByRecipientId(recipient.getId())).thenReturn(2, 0);
+        when(notificationRepository.deleteAllReadByRecipientId(recipient.getId())).thenReturn(2, 0);
+        for (int i = 0; i < 2; i++) {
+            notificationService.markAllAsRead(recipient.getEmail());
+            notificationService.deleteAllRead(recipient.getEmail());
+        }
+        verify(events, times(2)).publishEvent(new NotificationStream.Changed(recipient.getId()));
     }
 
     @Test
@@ -168,6 +200,7 @@ class NotificationServiceTest {
         assertNotNull(resp);
         assertTrue(resp.isRead());
         assertNotNull(resp.readAt());
+        verify(events).publishEvent(new NotificationStream.Changed(recipient.getId()));
     }
 
     @Test
@@ -199,6 +232,8 @@ class NotificationServiceTest {
 
         assertEquals(2, count);
         verify(notificationRepository, atLeast(2)).save(any(Notification.class));
+        verify(events).publishEvent(new NotificationStream.Changed(recipient.getId()));
+        verify(events).publishEvent(new NotificationStream.Changed(admin.getId()));
     }
 
     @Test
@@ -223,9 +258,11 @@ class NotificationServiceTest {
     @DisplayName("Đánh dấu tất cả thông báo của một loại là đã đọc")
     void testMarkTypeAsRead_Success() {
         when(userRepository.findByEmail(recipient.getEmail())).thenReturn(Optional.of(recipient));
+        when(notificationRepository.markAllAsReadByRecipientIdAndType(recipient.getId(), NotificationType.CONTRACT)).thenReturn(1);
 
         notificationService.markTypeAsRead(NotificationType.CONTRACT, recipient.getEmail());
 
         verify(notificationRepository).markAllAsReadByRecipientIdAndType(recipient.getId(), NotificationType.CONTRACT);
+        verify(events).publishEvent(new NotificationStream.Changed(recipient.getId()));
     }
 }

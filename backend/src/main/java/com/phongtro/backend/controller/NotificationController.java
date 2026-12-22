@@ -4,15 +4,21 @@ import com.phongtro.backend.common.ApiResponse;
 import com.phongtro.backend.common.PageResponse;
 import com.phongtro.backend.dto.notification.NotificationDtos.*;
 import com.phongtro.backend.entity.NotificationType;
+import com.phongtro.backend.security.UserPrincipal;
 import com.phongtro.backend.service.NotificationService;
+import com.phongtro.backend.service.NotificationStream;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.List;
 import java.util.UUID;
@@ -24,6 +30,16 @@ import java.util.UUID;
 public class NotificationController {
 
     private final NotificationService notificationService;
+    private final NotificationStream notificationStream;
+
+    @Operation(summary = "Theo dõi thay đổi thông báo của tài khoản đang đăng nhập")
+    @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public ResponseEntity<SseEmitter> stream(@AuthenticationPrincipal UserPrincipal user) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore().noTransform())
+                .header("X-Accel-Buffering", "no")
+                .body(notificationStream.subscribe(user.getId()));
+    }
 
     @Operation(summary = "Lấy danh sách thông báo của tôi (có phân trang và lọc)")
     @GetMapping

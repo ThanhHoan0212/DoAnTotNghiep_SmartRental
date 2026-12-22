@@ -59,7 +59,7 @@ export const roomService = {
   },
 
   /**
-   * Đăng tin phòng trọ mới (dành cho Chủ nhà & Admin)
+   * Đăng tin phòng trọ mới (chỉ dành cho chủ nhà đã xác thực danh tính)
    */
   async createRoom(data: CreateRoomRequest): Promise<RoomDetail> {
     const res = await api.post<RoomDetail>('/rooms', data);
