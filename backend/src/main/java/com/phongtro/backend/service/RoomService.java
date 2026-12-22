@@ -19,6 +19,8 @@ public interface RoomService {
 
     RoomResponse getRoomDetail(UUID roomId, String viewerEmail);
 
+    RoomResponse getRoomDetailForAdmin(UUID roomId, String adminEmail);
+
     PageResponse<RoomSummaryResponse> getApprovedRooms(
             int page,
             int size,

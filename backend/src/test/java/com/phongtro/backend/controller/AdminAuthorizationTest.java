@@ -41,6 +41,12 @@ class AdminAuthorizationTest {
         mvc.perform(get("/api/v1/admin/analytics")).andExpect(status().isOk());
     }
 
+    @Test @WithMockUser(roles = "TENANT") void rentalPeriodsAreRestrictedToAdmins() throws Exception {
+        mvc.perform(get("/api/v1/rooms/admin/all")).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/admin/rooms/{id}", java.util.UUID.randomUUID())).andExpect(status().isForbidden());
+        org.mockito.Mockito.verifyNoInteractions(roomService);
+    }
+
     private static final String NEW_ROOM = """
             {"title":"Phòng trọ Bình Thạnh","price":3500000,"area":25,
              "address":"123 Điện Biên Phủ","district":"Bình Thạnh"}

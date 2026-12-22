@@ -230,6 +230,17 @@ public class RoomServiceImpl implements RoomService {
 
     @Override
     @Transactional(readOnly = true)
+    public RoomResponse getRoomDetailForAdmin(UUID roomId, String adminEmail) {
+        RoomResponse detail = getRoomDetail(roomId, adminEmail);
+        if (detail.getStatus() == RoomStatus.RENTED) {
+            contractRepository.findActiveRentalPeriods(List.of(roomId)).stream()
+                    .findFirst().ifPresent(detail::setRentalPeriod);
+        }
+        return detail;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public PageResponse<RoomSummaryResponse> getApprovedRooms(
             int page,
             int size,
@@ -315,6 +326,14 @@ public class RoomServiceImpl implements RoomService {
 
         Page<Room> roomPage = roomRepository.findAll(spec, pageable);
         Page<RoomSummaryResponse> dtoPage = roomPage.map(roomMapper::toRoomSummaryResponse);
+        Map<UUID, RoomSummaryResponse> rented = new HashMap<>();
+        dtoPage.forEach(room -> {
+            if (room.getStatus() == RoomStatus.RENTED) rented.put(room.getId(), room);
+        });
+        if (!rented.isEmpty()) {
+            contractRepository.findActiveRentalPeriods(rented.keySet())
+                    .forEach(period -> rented.get(period.roomId()).setRentalPeriod(period));
+        }
         return PageResponse.from(dtoPage);
     }
 

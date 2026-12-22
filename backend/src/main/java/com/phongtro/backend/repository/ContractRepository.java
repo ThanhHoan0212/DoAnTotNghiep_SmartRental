@@ -1,6 +1,7 @@
 package com.phongtro.backend.repository;
 
 import com.phongtro.backend.dto.response.RentalRequestState;
+import com.phongtro.backend.dto.response.RoomRentalPeriod;
 import com.phongtro.backend.entity.Contract;
 import com.phongtro.backend.entity.ContractStatus;
 import com.phongtro.backend.entity.Room;
@@ -46,6 +47,14 @@ public interface ContractRepository extends JpaRepository<Contract, UUID> {
     Page<Contract> findByStatusOrderByCreatedAtDesc(ContractStatus status, Pageable pageable);
 
     Page<Contract> findAllByOrderByCreatedAtDesc(Pageable pageable);
+
+    @Query("""
+            select new com.phongtro.backend.dto.response.RoomRentalPeriod(
+                c.room.id, c.startDate, c.endDate, c.agreedEndDate, c.activatedAt)
+            from Contract c
+            where c.room.id in :roomIds and c.status = com.phongtro.backend.entity.ContractStatus.ACTIVE
+            """)
+    List<RoomRentalPeriod> findActiveRentalPeriods(@Param("roomIds") Collection<UUID> roomIds);
 
     // Load only the request fields shown to its sender. Keep pending requests even past the 24h window.
     @Query("""

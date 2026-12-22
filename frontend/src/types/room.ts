@@ -2,6 +2,13 @@ import type { User } from './auth';
 
 export type RoomStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'HIDDEN' | 'RESERVED' | 'RENTED';
 
+export interface RoomRentalPeriod {
+  startDate: string;
+  endDate: string;
+  agreedEndDate?: string | null;
+  activatedAt?: string | null;
+}
+
 export interface Amenity {
   active?: boolean;
   aliases?: string[];
@@ -22,6 +29,7 @@ export interface RoomImageRequest {
 }
 
 export interface RoomSummary {
+  rentalPeriod?: RoomRentalPeriod;
   id: string;
   title: string;
   price: number;
@@ -46,6 +54,7 @@ export interface RentalRequestState {
 }
 
 export interface RoomDetail {
+  rentalPeriod?: RoomRentalPeriod;
   myRentalRequest?: RentalRequestState | null;
   id: string;
   landlord: User;
