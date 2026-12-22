@@ -175,8 +175,9 @@ class RoomServiceTest {
     }
 
     @Test
-    @DisplayName("Admin đăng tin vẫn cần kiểm duyệt thủ công")
-    void createRoom_ByAdmin_Success_PendingStatus() {
+    @DisplayName("Quản trị viên đã xác thực danh tính vẫn không được đăng tin")
+    void createRoom_ByVerifiedAdmin_ThrowsUnauthorizedException() {
+        sampleAdmin.setIdentityVerified(true);
         CreateRoomRequest request = CreateRoomRequest.builder()
                 .title("Phòng trọ Bình Thạnh")
                 .price(3500000.0)
@@ -186,15 +187,12 @@ class RoomServiceTest {
                 .build();
 
         when(userRepository.findByEmail(sampleAdmin.getEmail())).thenReturn(Optional.of(sampleAdmin));
-        when(roomMapper.toEntity(eq(request), eq(sampleAdmin))).thenReturn(sampleRoom);
-        when(roomRepository.save(any(Room.class))).thenReturn(sampleRoom);
-        when(roomMapper.toRoomResponse(any(Room.class))).thenReturn(sampleRoomResponse);
 
-        RoomResponse response = roomService.createRoom(request, sampleAdmin.getEmail());
+        AppException ex = assertThrows(AppException.class, () ->
+                roomService.createRoom(request, sampleAdmin.getEmail()));
 
-        assertNotNull(response);
-        assertEquals(RoomStatus.PENDING, sampleRoom.getStatus());
-        verify(roomRepository, times(1)).save(sampleRoom);
+        assertEquals(ErrorCode.UNAUTHORIZED, ex.getErrorCode());
+        verify(roomRepository, never()).save(any());
     }
 
     @Test

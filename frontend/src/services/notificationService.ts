@@ -1,4 +1,5 @@
-import { api } from './api';
+import { api, BASE_URL } from './api';
+import { watchNotificationStream } from './notificationStream';
 import type {
   NotificationItem,
   NotificationPreferences,
@@ -9,6 +10,25 @@ import type {
 import type { PageResponse } from './roomService';
 
 export const notificationService = {
+  watchUpdates() {
+    return watchNotificationStream(`${BASE_URL}/notifications/stream`, () => {
+      window.dispatchEvent(new Event('smartrental:notifications-updated'));
+    });
+  },
+
+  // Coalesce the local action, its server acknowledgement and bursts of new items.
+  onUpdate(refresh: () => void) {
+    let pending: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      pending ??= setTimeout(() => { pending = undefined; refresh(); }, 80);
+    };
+    window.addEventListener('smartrental:notifications-updated', schedule);
+    return () => {
+      clearTimeout(pending);
+      window.removeEventListener('smartrental:notifications-updated', schedule);
+    };
+  },
+
   async getMyNotifications(
     page = 0,
     size = 15,

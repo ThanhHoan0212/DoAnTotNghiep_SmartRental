@@ -29,7 +29,7 @@ export default function AdminRooms() {
     try { setEditing((await api.get<RoomDetail>(`/admin/rooms/${id}`)).data); } catch (err) { setError(message(err)); } finally { setBusy(false); }
   }
   return <>
-    <div className="admin-page-title"><div><h1>Quản lý phòng cho thuê</h1><p>Kiểm duyệt và cập nhật tin đăng trong toàn hệ thống.</p></div><Link className="admin-primary" to="/post-room">+ Đăng phòng</Link></div>
+    <div className="admin-page-title"><div><h1>Quản lý phòng cho thuê</h1><p>Kiểm duyệt và cập nhật tin đăng trong toàn hệ thống.</p></div></div>
     <form className="admin-filters" onSubmit={e => { e.preventDefault(); setDistrict(districtInput.trim()); setPage(0); }}>
       <label>Trạng thái<select value={status} onChange={e => { setStatus(e.target.value); setPage(0); }}><option value="">Tất cả trạng thái</option>{['PENDING','APPROVED','REJECTED','HIDDEN','RESERVED','RENTED'].map(s => <option key={s} value={s}>{labels[s]}</option>)}</select></label>
       <label>Quận / huyện<input value={districtInput} onChange={e => setDistrictInput(e.target.value)} placeholder="Nhập quận / huyện" /></label><button type="submit">Lọc tin đăng</button>

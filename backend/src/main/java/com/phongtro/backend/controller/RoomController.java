@@ -74,9 +74,9 @@ public class RoomController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('LANDLORD', 'ADMIN')")
+    @PreAuthorize("hasRole('LANDLORD')")
     @SecurityRequirement(name = "BearerAuth")
-    @Operation(summary = "Đăng tin phòng trọ mới", description = "Dành cho Chủ nhà (LANDLORD) hoặc Admin đăng tin phòng trọ mới kèm hình ảnh và tiện ích")
+    @Operation(summary = "Đăng tin phòng trọ mới", description = "Chỉ chủ nhà (LANDLORD) đã xác thực danh tính mới được đăng tin phòng trọ.")
     public ResponseEntity<ApiResponse<RoomResponse>> createRoom(
             Authentication authentication,
             @Valid @RequestBody CreateRoomRequest request) {

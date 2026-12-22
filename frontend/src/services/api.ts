@@ -2,7 +2,7 @@ import type { ApiResponse, TokenRefreshResponse } from '../types/auth';
 import { ApiError, parseApiResponse } from './apiResponse';
 export { ApiError } from './apiResponse';
 
-const BASE_URL = import.meta.env.VITE_API_URL || '/api/v1';
+export const BASE_URL = import.meta.env.VITE_API_URL || '/api/v1';
 
 const REQUEST_TIMEOUT_MS = 30000;
 let refreshing: Promise<string | null> | null = null;

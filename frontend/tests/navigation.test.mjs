@@ -42,12 +42,18 @@ test('tenants keep access to rental management without landlord posting actions'
   assert.match(html, /Tài khoản Người thuê/);
 });
 
-for (const role of ['LANDLORD', 'ADMIN']) {
-  test(`${role} keeps listing and posting entry points after menu cleanup`, async () => {
-    const html = await renderHeader({ id: role, role, fullName: 'Chủ phòng', isIdentityVerified: true });
-    assert.match(html, /href="\/my-rooms"/);
-    assert.match(html, /href="\/post-room"/);
-    assert.match(html, /Đã xác minh danh tính/);
-    assert.match(html, /aria-label="Điều hướng chính"/);
-  });
-}
+test('landlords can manage and post listings', async () => {
+  const html = await renderHeader({ id: 'owner', role: 'LANDLORD', fullName: 'Chủ phòng', isIdentityVerified: true });
+  assert.match(html, /href="\/my-rooms"/);
+  assert.match(html, /href="\/post-room"/);
+  assert.match(html, /Đã xác minh danh tính/);
+  assert.match(html, /aria-label="Điều hướng chính"/);
+});
+
+test('verified admins can manage existing listings without posting actions', async () => {
+  const html = await renderHeader({ id: 'admin', role: 'ADMIN', fullName: 'Quản trị viên', isIdentityVerified: true });
+  assert.match(html, /href="\/my-rooms"/);
+  assert.doesNotMatch(html, /href="\/post-room"/);
+  assert.match(html, /Đã xác minh danh tính/);
+  assert.match(html, /aria-label="Điều hướng chính"/);
+});

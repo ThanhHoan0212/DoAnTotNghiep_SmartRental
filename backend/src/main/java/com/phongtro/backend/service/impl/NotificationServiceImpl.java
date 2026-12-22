@@ -10,8 +10,10 @@ import com.phongtro.backend.repository.NotificationPreferenceRepository;
 import com.phongtro.backend.repository.NotificationRepository;
 import com.phongtro.backend.repository.UserRepository;
 import com.phongtro.backend.service.NotificationService;
+import com.phongtro.backend.service.NotificationStream.Changed;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -30,10 +32,15 @@ public class NotificationServiceImpl implements NotificationService {
     private final NotificationPreferenceRepository preferenceRepository;
     private final NotificationChannelLogRepository channelLogRepository;
     private final UserRepository userRepository;
+    private final ApplicationEventPublisher events;
 
     @Override
     @Transactional
     public Notification sendNotification(SendNotificationCommand cmd) {
+        return sendNotification(cmd, true);
+    }
+
+    private Notification sendNotification(SendNotificationCommand cmd, boolean sendInApp) {
         User recipient = userRepository.findById(cmd.recipientId())
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND, "Không tìm thấy người nhận thông báo."));
 
@@ -55,7 +62,7 @@ public class NotificationServiceImpl implements NotificationService {
         List<String> deliveredChannels = new ArrayList<>();
 
         // 1. Kênh IN_APP (Hệ thống web)
-        boolean deliverInApp = pref.isInAppEnabled();
+        boolean deliverInApp = sendInApp && pref.isInAppEnabled();
         Notification notification = null;
         if (deliverInApp) {
             deliveredChannels.add("IN_APP");
@@ -145,7 +152,9 @@ public class NotificationServiceImpl implements NotificationService {
         }
 
         notification.setChannelsSent(String.join(",", deliveredChannels));
-        return notificationRepository.save(notification);
+        Notification saved = notificationRepository.save(notification);
+        if (deliverInApp) events.publishEvent(new Changed(recipient.getId()));
+        return saved;
     }
 
     @Override
@@ -154,16 +163,8 @@ public class NotificationServiceImpl implements NotificationService {
         User user = getUser(email);
         Pageable pageable = PageRequest.of(Math.max(0, page), Math.max(1, size));
 
-        Page<Notification> pageData;
-        if (type != null && Boolean.TRUE.equals(unreadOnly)) {
-            pageData = notificationRepository.findByRecipientIdAndTypeAndIsReadOrderByCreatedAtDesc(user.getId(), type, false, pageable);
-        } else if (type != null) {
-            pageData = notificationRepository.findByRecipientIdAndTypeOrderByCreatedAtDesc(user.getId(), type, pageable);
-        } else if (Boolean.TRUE.equals(unreadOnly)) {
-            pageData = notificationRepository.findByRecipientIdAndIsReadOrderByCreatedAtDesc(user.getId(), false, pageable);
-        } else {
-            pageData = notificationRepository.findByRecipientIdOrderByCreatedAtDesc(user.getId(), pageable);
-        }
+        Page<Notification> pageData = notificationRepository.findInbox(
+                user.getId(), type, Boolean.TRUE.equals(unreadOnly), pageable);
 
         return PageResponse.<NotificationResponse>builder()
                 .content(pageData.getContent().stream().map(this::toResponse).toList())
@@ -215,6 +216,7 @@ public class NotificationServiceImpl implements NotificationService {
             notif.setRead(true);
             notif.setReadAt(Instant.now());
             notif = notificationRepository.save(notif);
+            events.publishEvent(new Changed(user.getId()));
         }
 
         return toResponse(notif);
@@ -224,14 +226,18 @@ public class NotificationServiceImpl implements NotificationService {
     @Transactional
     public void markAllAsRead(String email) {
         User user = getUser(email);
-        notificationRepository.markAllAsReadByRecipientId(user.getId());
+        if (notificationRepository.markAllAsReadByRecipientId(user.getId()) > 0) {
+            events.publishEvent(new Changed(user.getId()));
+        }
     }
 
     @Override
     @Transactional
     public void markTypeAsRead(NotificationType type, String email) {
         User user = getUser(email);
-        notificationRepository.markAllAsReadByRecipientIdAndType(user.getId(), type);
+        if (notificationRepository.markAllAsReadByRecipientIdAndType(user.getId(), type) > 0) {
+            events.publishEvent(new Changed(user.getId()));
+        }
     }
 
     @Override
@@ -246,13 +252,16 @@ public class NotificationServiceImpl implements NotificationService {
         }
 
         notificationRepository.delete(notif);
+        events.publishEvent(new Changed(user.getId()));
     }
 
     @Override
     @Transactional
     public void deleteAllRead(String email) {
         User user = getUser(email);
-        notificationRepository.deleteAllReadByRecipientId(user.getId());
+        if (notificationRepository.deleteAllReadByRecipientId(user.getId()) > 0) {
+            events.publishEvent(new Changed(user.getId()));
+        }
     }
 
     @Override
@@ -319,7 +328,7 @@ public class NotificationServiceImpl implements NotificationService {
                     .forceSms(req.sendSms())
                     .build();
 
-            sendNotification(cmd);
+            sendNotification(cmd, !Boolean.FALSE.equals(req.sendInApp()));
             count++;
         }
 

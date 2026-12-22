@@ -1,8 +1,10 @@
 package com.phongtro.backend.exception;
 
 import com.phongtro.backend.common.ApiResponse;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -11,6 +13,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -97,7 +100,13 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ApiResponse<Object>> handleGeneralException(Exception ex) {
+    public ResponseEntity<ApiResponse<Object>> handleGeneralException(Exception ex, HttpServletResponse servletResponse) {
+        if (ex instanceof IOException && servletResponse.isCommitted() && servletResponse.getContentType() != null
+                && servletResponse.getContentType().startsWith(MediaType.TEXT_EVENT_STREAM_VALUE)) {
+            // A disconnected SSE client cannot receive a JSON error response.
+            log.debug("SSE client disconnected: {}", ex.getMessage());
+            return null;
+        }
         log.error("Unhandled exception caught: ", ex);
         ApiResponse<Object> response = ApiResponse.builder()
                 .success(false)

@@ -14,8 +14,7 @@ import { notificationService } from '../services/notificationService';
 import type { NotificationItem, NotificationType } from '../types/notification';
 import './NotificationBell.css';
 
-export const NotificationBell: React.FC = () => {
-  const [unreadCount, setUnreadCount] = useState<number>(0);
+export const NotificationBell: React.FC<{ unreadCount: number }> = ({ unreadCount }) => {
   const [isOpen, setIsOpen] = useState<boolean>(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [activeTab, setActiveTab] = useState<'ALL' | 'UNREAD'>('ALL');
@@ -24,10 +23,6 @@ export const NotificationBell: React.FC = () => {
   const [loadError, setLoadError] = useState('');
   const dropdownRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
-
-  // Load unread count on mount & every 30s
-  const fetchUnreadCount = useCallback(() => notificationService.getUnreadCount()
-    .then(setUnreadCount).catch(() => undefined), []);
 
   const dropdownRequest = useRef(0);
   const fetchDropdownNotifications = useCallback(() => {
@@ -49,25 +44,14 @@ export const NotificationBell: React.FC = () => {
   }, [activeTab]);
 
   useEffect(() => {
-    fetchUnreadCount();
-    const interval = setInterval(fetchUnreadCount, 30000);
-    const handleSync = () => {
-      fetchUnreadCount();
-      if (isOpen) fetchDropdownNotifications();
-    };
-    window.addEventListener('smartrental:notifications-updated', handleSync);
-    return () => {
-      clearInterval(interval);
-      window.removeEventListener('smartrental:notifications-updated', handleSync);
-    };
-  }, [isOpen, fetchUnreadCount, fetchDropdownNotifications]);
-
-  useEffect(() => {
+    if (!isOpen) return;
     const pendingRequests = dropdownRequest;
-    if (isOpen) {
-      fetchDropdownNotifications();
-    }
-    return () => { pendingRequests.current++; };
+    void fetchDropdownNotifications();
+    const unsubscribe = notificationService.onUpdate(fetchDropdownNotifications);
+    return () => {
+      unsubscribe();
+      pendingRequests.current++;
+    };
   }, [isOpen, fetchDropdownNotifications]);
 
   // Click outside to close
@@ -91,8 +75,6 @@ export const NotificationBell: React.FC = () => {
     setActionError('');
     try {
       await notificationService.markAllAsRead();
-      setUnreadCount(0);
-      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
       window.dispatchEvent(new Event('smartrental:notifications-updated'));
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Chưa đánh dấu được thông báo. Vui lòng thử lại.');
@@ -103,10 +85,6 @@ export const NotificationBell: React.FC = () => {
     try {
       if (!notif.isRead) {
         await notificationService.markAsRead(notif.id);
-        setUnreadCount((c) => Math.max(0, c - 1));
-        setNotifications((prev) =>
-          prev.map((n) => (n.id === notif.id ? { ...n, isRead: true } : n))
-        );
         window.dispatchEvent(new Event('smartrental:notifications-updated'));
       }
     } catch {

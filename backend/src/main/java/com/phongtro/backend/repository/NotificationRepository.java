@@ -15,28 +15,30 @@ import java.util.UUID;
 @Repository
 public interface NotificationRepository extends JpaRepository<Notification, UUID> {
 
-    Page<Notification> findByRecipientIdOrderByCreatedAtDesc(UUID recipientId, Pageable pageable);
+    // Null is the legacy in-app default. Other rows may exist solely for email/SMS logs.
+    String INBOX = " WHERE n.recipient.id = :recipientId AND (n.channelsSent IS NULL OR n.channelsSent LIKE '%IN_APP%')";
 
-    Page<Notification> findByRecipientIdAndTypeOrderByCreatedAtDesc(UUID recipientId, NotificationType type, Pageable pageable);
+    @Query("SELECT n FROM Notification n" + INBOX +
+            " AND (:type IS NULL OR n.type = :type) AND (:unreadOnly = false OR n.isRead = false)" +
+            " ORDER BY n.createdAt DESC, n.id DESC")
+    Page<Notification> findInbox(@Param("recipientId") UUID recipientId, @Param("type") NotificationType type,
+                                 @Param("unreadOnly") boolean unreadOnly, Pageable pageable);
 
-    Page<Notification> findByRecipientIdAndIsReadOrderByCreatedAtDesc(UUID recipientId, boolean isRead, Pageable pageable);
+    @Query("SELECT count(n) FROM Notification n" + INBOX + " AND n.isRead = false")
+    long countByRecipientIdAndIsReadFalse(@Param("recipientId") UUID recipientId);
 
-    Page<Notification> findByRecipientIdAndTypeAndIsReadOrderByCreatedAtDesc(
-            UUID recipientId, NotificationType type, boolean isRead, Pageable pageable);
-
-    long countByRecipientIdAndIsReadFalse(UUID recipientId);
-
-    long countByRecipientIdAndTypeAndIsReadFalse(UUID recipientId, NotificationType type);
-
-    @Modifying
-    @Query("UPDATE Notification n SET n.isRead = true, n.readAt = CURRENT_TIMESTAMP WHERE n.recipient.id = :recipientId AND n.isRead = false")
-    void markAllAsReadByRecipientId(@Param("recipientId") UUID recipientId);
+    @Query("SELECT count(n) FROM Notification n" + INBOX + " AND n.type = :type AND n.isRead = false")
+    long countByRecipientIdAndTypeAndIsReadFalse(@Param("recipientId") UUID recipientId, @Param("type") NotificationType type);
 
     @Modifying
-    @Query("UPDATE Notification n SET n.isRead = true, n.readAt = CURRENT_TIMESTAMP WHERE n.recipient.id = :recipientId AND n.type = :type AND n.isRead = false")
-    void markAllAsReadByRecipientIdAndType(@Param("recipientId") UUID recipientId, @Param("type") NotificationType type);
+    @Query("UPDATE Notification n SET n.isRead = true, n.readAt = CURRENT_TIMESTAMP" + INBOX + " AND n.isRead = false")
+    int markAllAsReadByRecipientId(@Param("recipientId") UUID recipientId);
 
     @Modifying
-    @Query("DELETE FROM Notification n WHERE n.recipient.id = :recipientId AND n.isRead = true")
-    void deleteAllReadByRecipientId(@Param("recipientId") UUID recipientId);
+    @Query("UPDATE Notification n SET n.isRead = true, n.readAt = CURRENT_TIMESTAMP" + INBOX + " AND n.type = :type AND n.isRead = false")
+    int markAllAsReadByRecipientIdAndType(@Param("recipientId") UUID recipientId, @Param("type") NotificationType type);
+
+    @Modifying
+    @Query("DELETE FROM Notification n" + INBOX + " AND n.isRead = true")
+    int deleteAllReadByRecipientId(@Param("recipientId") UUID recipientId);
 }

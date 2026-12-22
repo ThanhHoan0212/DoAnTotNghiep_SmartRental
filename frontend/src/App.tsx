@@ -111,7 +111,7 @@ function App() {
         <Route
           path="/post-room"
           element={
-            <ProtectedRoute allowedRoles={['LANDLORD', 'ADMIN']}>
+            <ProtectedRoute allowedRoles={['LANDLORD']}>
               <PostRoomPage assistantSlot={setAssistantSlot} />
             </ProtectedRoute>
           }

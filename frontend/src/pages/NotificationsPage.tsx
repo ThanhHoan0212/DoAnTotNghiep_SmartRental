@@ -62,7 +62,6 @@ export const NotificationsPage: React.FC = () => {
         setTotalElements(listRes.totalElements || 0);
         setUnreadCount(countRes);
         setLoadError('');
-        setActionError('');
       }).catch(() => {
         if (generation === requestGeneration.current) setLoadError('Chưa tải được thông báo. Vui lòng thử lại.');
       }).finally(() => {
@@ -72,9 +71,10 @@ export const NotificationsPage: React.FC = () => {
 
   useEffect(() => {
     const pendingRequests = requestGeneration;
-    fetchNotifications();
-    return () => { pendingRequests.current++; };
-  }, [fetchNotifications]);
+    void fetchNotifications();
+    const unsubscribe = notificationService.onUpdate(fetchNotifications);
+    return () => { unsubscribe(); pendingRequests.current++; };
+  }, [fetchNotifications, user?.id]);
 
   const changeType = (type: NotificationType | '') => {
     if (type !== selectedType) setLoading(true);
@@ -87,10 +87,6 @@ export const NotificationsPage: React.FC = () => {
       setActionError('');
       await notificationService.markAsRead(notif.id);
       window.dispatchEvent(new Event('smartrental:notifications-updated'));
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === notif.id ? { ...n, isRead: true } : n))
-      );
-      setUnreadCount((c) => Math.max(0, c - 1));
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Không thể đánh dấu đã đọc.');
     }
@@ -101,8 +97,6 @@ export const NotificationsPage: React.FC = () => {
       setActionError('');
       await notificationService.markAllAsRead();
       window.dispatchEvent(new Event('smartrental:notifications-updated'));
-      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
-      setUnreadCount(0);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Không thể đánh dấu tất cả đã đọc.');
     }
@@ -119,8 +113,6 @@ export const NotificationsPage: React.FC = () => {
       setActionError('');
       await notificationService.deleteNotification(id);
       window.dispatchEvent(new Event('smartrental:notifications-updated'));
-      setNotifications((prev) => prev.filter((n) => n.id !== id));
-      setTotalElements((t) => Math.max(0, t - 1));
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Không thể xóa thông báo.');
     }
@@ -137,7 +129,6 @@ export const NotificationsPage: React.FC = () => {
       setActionError('');
       await notificationService.deleteAllRead();
       window.dispatchEvent(new Event('smartrental:notifications-updated'));
-      await fetchNotifications();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Không thể xóa thông báo đã đọc.');
     }

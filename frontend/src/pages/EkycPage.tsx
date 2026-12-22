@@ -25,6 +25,7 @@ import type { EkycVerificationResponse, EkycPersonalInfo, EkycStatusResponse } f
 export default function EkycPage() {
   const { showNotice } = useAppDialog();
   const { user, refreshUser, isLoading: isAuthLoading } = useAuth();
+  const isLandlord = user?.role === 'LANDLORD';
 
   // Trạng thái định danh eKYC hiện tại của tài khoản
   const [ekycStatus, setEkycStatus] = useState<EkycStatusResponse | null>(null);
@@ -671,10 +672,7 @@ export default function EkycPage() {
                 Toàn bộ đặc quyền thành viên đã được kích hoạt:
               </div>
               <ul style={{ margin: 0, paddingLeft: '22px', color: '#047857', fontSize: '14px', lineHeight: 1.7 }}>
-                <li>
-                  <strong>Đăng tin cho thuê:</strong> Được phép đăng tải và quản lý danh sách phòng trọ cho thuê
-                  trên toàn hệ thống mà không bị giới hạn.
-                </li>
+                {isLandlord && <li>Bạn có thể đăng và quản lý tin cho thuê phòng của mình.</li>}
                 <li>
                   <strong>Hợp đồng & Đặt cọc an toàn:</strong> Đủ điều kiện tạo và ký kết hợp đồng điện tử có tính
                   pháp lý bảo vệ quyền lợi hai bên.
@@ -696,13 +694,13 @@ export default function EkycPage() {
                 marginBottom: '24px',
               }}
             >
-              <Link
+              {isLandlord && <Link
                 to="/post-room"
                 className="btn btn-primary"
                 style={{ padding: '12px 24px', fontSize: '14px', fontWeight: 600 }}
               >
                 Đăng tin phòng trọ ngay
-              </Link>
+              </Link>}
               <Link
                 to="/rooms"
                 className="btn btn-outline"
@@ -1972,7 +1970,7 @@ export default function EkycPage() {
                     Bạn có thể tiếp tục
                   </div>
                   <ul style={{ margin: 0, paddingLeft: '20px', color: '#047857', fontSize: '13px', lineHeight: 1.6 }}>
-                    <li>Được phép đăng tin cho thuê phòng trọ (dành cho Chủ nhà).</li>
+                    {isLandlord && <li>Bạn có thể đăng tin cho thuê phòng trọ.</li>}
                     <li>Được phép gửi yêu cầu thuê phòng và thực hiện hợp đồng đặt cọc an toàn.</li>
                     <li>Huy hiệu chứng nhận <strong>✓ eKYC</strong> hiển thị công khai trên hồ sơ tăng độ tin cậy 100%.</li>
                   </ul>
@@ -1980,9 +1978,9 @@ export default function EkycPage() {
 
                 {/* Nút hành động sau khi thành công */}
                 <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
-                  <Link to="/post-room" className="btn btn-primary" style={{ padding: '12px 24px', fontSize: '14px' }}>
+                  {isLandlord && <Link to="/post-room" className="btn btn-primary" style={{ padding: '12px 24px', fontSize: '14px' }}>
                     Đăng tin phòng trọ ngay
-                  </Link>
+                  </Link>}
                   <Link to="/rooms" className="btn btn-outline" style={{ padding: '12px 24px', fontSize: '14px' }}>
                     Tìm phòng trọ
                   </Link>

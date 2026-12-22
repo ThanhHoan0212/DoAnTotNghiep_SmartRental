@@ -14,7 +14,7 @@ import ImageUploader from '../components/ImageUploader';
 export default function PostRoomPage({ assistantSlot }: { assistantSlot: (node: HTMLDivElement | null) => void }) {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const isVerified = Boolean(user?.isIdentityVerified || user?.role === 'ADMIN');
+  const isVerified = Boolean(user?.isIdentityVerified);
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
