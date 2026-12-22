@@ -3,13 +3,26 @@ import { Link } from 'react-router-dom';
 import { Badge, Empty, LoadState, Modal, Pager } from '../../components/AdminShared';
 import { useRemote } from '../../hooks/useRemote';
 import { useAppDialog } from '../../context/appDialogContext';
-import { date, labels, message, money } from '../../services/adminFormat';
+import { date, labels, message, money, rentalTime } from '../../services/adminFormat';
 import RoomModerationPanel from '../../components/RoomModerationPanel';
 import RoomEditForm from '../../components/RoomEditForm';
 import { roomService } from '../../services/roomService';
 import { api } from '../../services/api';
 import type { PageResponse } from '../../services/roomService';
 import type { RoomDetail, RoomSummary } from '../../types/room';
+
+function RentalTime({ room, detailed = false }: { room: RoomSummary | RoomDetail; detailed?: boolean }) {
+  if (room.status !== 'RENTED') return null;
+  const period = room.rentalPeriod;
+  if (!period) return <div className="admin-rental-time">Chưa có thông tin kỳ thuê</div>;
+  const { duration, start, end } = rentalTime(period);
+  return <div className="admin-rental-time">
+    <strong>{duration}</strong>
+    <span><time dateTime={period.startDate}>{start}</time> – <time dateTime={period.agreedEndDate ?? period.endDate}>{end}</time></span>
+    {period.agreedEndDate && <span>Kết thúc sớm theo thỏa thuận</span>}
+    {detailed && period.activatedAt && <span>Hợp đồng kích hoạt lúc <time dateTime={period.activatedAt}>{date(period.activatedAt)}</time> (giờ Việt Nam)</span>}
+  </div>;
+}
 
 export default function AdminRooms() {
   const { confirmAction } = useAppDialog();
@@ -36,8 +49,10 @@ export default function AdminRooms() {
     </form>
     {error && !editing && <div className="admin-alert" role="alert">{error}</div>}{success && <p className="admin-success" role="status">{success}</p>}
     <LoadState loading={loading} error={loadError} retry={() => setRevision(x => x + 1)} />
-    {data && <div className="admin-panel"><div className="admin-table-wrap"><table><thead><tr><th>Phòng cho thuê</th><th>Giá / diện tích</th><th>Trạng thái</th><th>Ngày đăng</th><th>Thao tác</th></tr></thead><tbody>
-      {data.content.map(room => <tr key={room.id}><td><Link className="admin-title-link" to={`/rooms/${room.id}`}>{room.title}</Link><small>{room.address} · {room.district}</small></td><td><strong>{money(room.price)}</strong><small>{room.area} m² · {room.viewCount} lượt xem</small></td><td><Badge value={room.status} /></td><td>{date(room.createdAt)}</td><td><div className="admin-row-actions">
+    {data && <div className="admin-panel"><div className="admin-table-wrap"><table><thead><tr><th>Phòng cho thuê</th><th>Giá / diện tích</th><th>Trạng thái{data.content.some(room => room.status === 'RENTED') && ' / Thời gian thuê'}</th><th>Ngày đăng</th><th>Thao tác</th></tr></thead><tbody>
+      {data.content.map(room => <tr key={room.id}><td><Link className="admin-title-link" to={`/rooms/${room.id}`}>{room.title}</Link><small>{room.address} · {room.district}</small></td><td><strong>{money(room.price)}</strong><small>{room.area} m² · {room.viewCount} lượt xem</small></td>
+      <td><Badge value={room.status} /><RentalTime room={room} /></td>
+      <td>{date(room.createdAt)}</td><td><div className="admin-row-actions">
         <button disabled={busy} onClick={() => void edit(room.id)}>Xem hồ sơ / kiểm duyệt</button>
         {!['RESERVED','RENTED'].includes(room.status) && <button className="admin-danger" disabled={busy} onClick={async () => {
           if (!await confirmAction({
@@ -56,6 +71,7 @@ export default function AdminRooms() {
     <p className="admin-note">Phòng đang giữ chỗ hoặc đã cho thuê được quản lý trạng thái thông qua hợp đồng.</p>
     {editing && <Modal title={editMode ? 'Chỉnh sửa và gửi duyệt lại' : 'Hồ sơ kiểm duyệt phòng'} close={() => { if (!busy) setEditing(null); }}>
       <h3>{editing.title}</h3>
+      <RentalTime room={editing} detailed />
       <p>Chủ nhà: <strong>{editing.landlord.fullName}</strong> · {editing.landlord.email} · {editing.landlord.isIdentityVerified ? 'Đã xác minh danh tính' : 'Chưa xác minh danh tính'}</p>
       <p>{editing.address}, {editing.ward}, {editing.district}, {editing.city}</p>
       <p>{money(editing.price)} · {editing.area} m²</p>

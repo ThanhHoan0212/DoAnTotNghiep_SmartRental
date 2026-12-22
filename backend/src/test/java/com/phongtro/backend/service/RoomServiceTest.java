@@ -2,7 +2,9 @@ package com.phongtro.backend.service;
 
 import com.phongtro.backend.dto.request.CreateRoomRequest;
 import com.phongtro.backend.dto.request.UpdateRoomRequest;
+import com.phongtro.backend.dto.response.RoomRentalPeriod;
 import com.phongtro.backend.dto.response.RoomResponse;
+import com.phongtro.backend.dto.response.RoomSummaryResponse;
 import com.phongtro.backend.entity.*;
 import com.phongtro.backend.exception.AppException;
 import com.phongtro.backend.exception.ErrorCode;
@@ -19,7 +21,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -58,6 +65,59 @@ class RoomServiceTest {
     private User sampleAdmin;
     private Room sampleRoom;
     private RoomResponse sampleRoomResponse;
+
+    private RoomRentalPeriod period(UUID id) {
+        return new RoomRentalPeriod(id, LocalDate.parse("2026-09-01"), LocalDate.parse("2027-09-01"),
+                LocalDate.parse("2027-02-03"), Instant.parse("2026-08-20T20:00:00Z"));
+    }
+
+    @Test
+    void adminLoadsOnlyRentedPeriodsInOneQueryAndKeepsPageOrder() {
+        Room other = Room.builder().id(UUID.randomUUID()).status(RoomStatus.RENTED).build();
+        Room reserved = Room.builder().id(UUID.randomUUID()).status(RoomStatus.RESERVED).build();
+        sampleRoom.setStatus(RoomStatus.RENTED);
+        when(roomRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(sampleRoom, reserved, other)));
+        when(roomMapper.toRoomSummaryResponse(any())).thenAnswer(invocation -> {
+            Room room = invocation.getArgument(0);
+            return RoomSummaryResponse.builder().id(room.getId()).status(room.getStatus()).build();
+        });
+        var rentedIds = Set.of(sampleRoom.getId(), other.getId());
+        when(contractRepository.findActiveRentalPeriods(rentedIds))
+                .thenReturn(List.of(period(other.getId()), period(sampleRoom.getId())));
+
+        var rows = roomService.getAllRoomsForAdmin(0, 10, null, null).getContent();
+        assertEquals(period(sampleRoom.getId()), rows.get(0).getRentalPeriod());
+        assertNull(rows.get(1).getRentalPeriod());
+        assertEquals(period(other.getId()), rows.get(2).getRentalPeriod());
+        verify(contractRepository).findActiveRentalPeriods(rentedIds);
+        verifyNoMoreInteractions(contractRepository);
+    }
+
+    @Test
+    void noContractLookupForPendingRooms() {
+        when(roomRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(sampleRoom)));
+        when(roomMapper.toRoomSummaryResponse(sampleRoom))
+                .thenReturn(RoomSummaryResponse.builder().status(RoomStatus.PENDING).build());
+        assertNull(roomService.getAllRoomsForAdmin(0, 10, RoomStatus.PENDING, null)
+                .getContent().get(0).getRentalPeriod());
+        verifyNoInteractions(contractRepository);
+    }
+
+    @Test
+    void onlyAdminDetailIncludesTheActiveRentalPeriod() {
+        UUID id = sampleRoom.getId();
+        sampleRoom.setStatus(RoomStatus.RENTED);
+        when(roomRepository.findByIdWithDetails(id)).thenReturn(Optional.of(sampleRoom));
+        when(roomMapper.toRoomResponse(sampleRoom)).thenAnswer(invocation ->
+                RoomResponse.builder().id(id).status(RoomStatus.RENTED).build());
+        when(contractRepository.findActiveRentalPeriods(List.of(id))).thenReturn(List.of(period(id)));
+        assertNull(roomService.getRoomDetail(id, null).getRentalPeriod());
+        assertNull(roomService.getRoomDetail(id, sampleTenant.getEmail()).getRentalPeriod());
+        assertEquals(period(id), roomService.getRoomDetailForAdmin(id, sampleAdmin.getEmail()).getRentalPeriod());
+        verify(contractRepository).findActiveRentalPeriods(List.of(id));
+    }
 
     @Test
     void rejectIncompleteOrInvalidCoordinates() {

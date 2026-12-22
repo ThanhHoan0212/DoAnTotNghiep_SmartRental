@@ -1,5 +1,6 @@
 package com.phongtro.backend.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.phongtro.backend.entity.RoomStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
@@ -57,6 +58,10 @@ public class RoomResponse {
 
     @Schema(description = "Trạng thái tin đăng", example = "APPROVED")
     private RoomStatus status;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(description = "Thời gian thuê theo hợp đồng đang hiệu lực, chỉ dành cho quản trị viên")
+    private RoomRentalPeriod rentalPeriod;
 
     @Schema(description = "Yêu cầu của chính người xem đang xử lý hoặc còn trong hạn chờ 24 giờ")
     private RentalRequestState myRentalRequest;

@@ -1,5 +1,10 @@
 .admin-shell { display:grid; grid-template-columns:244px minmax(0,1fr); min-height:calc(100vh - 72px); background:#f4f7f8; color:#20312e; }
 .admin-sidebar,.admin-chart { min-width:0; }
+.admin-rental-time { display:grid; gap:3px; margin-top:6px; font-size:12px; line-height:1.5; color:#52685c; font-variant-numeric:tabular-nums; }
+.admin-rental-time strong { color:#20312e; font-size:13px; }
+.admin-rental-time time { white-space:nowrap; }
+.admin-dialog .admin-rental-time { padding:12px 15px; margin:12px 0; background:#f1f8f5; border-radius:8px; font-size:14px; }
+.admin-dialog .admin-rental-time strong { font-size:15px; }
 .support-result { background:#fff; overflow-wrap:anywhere; }
 .support-result h3 { font-size:15px; margin:18px 0 8px; }
 .support-result .admin-response h3 { margin-top:0; }
